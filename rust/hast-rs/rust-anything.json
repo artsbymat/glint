@@ -1,0 +1,30 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../oracle/generated",
+  "unit": "hast.ts",
+  "language": "ts",
+  "kind": "napi",
+  "crate_name": "hast-rs",
+  "exports": [
+    {
+      "name": "hast",
+      "file": "hast.ts",
+      "line": 136,
+      "params": [
+        {
+          "name": "raw",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": []
+}
