@@ -1,0 +1,13 @@
+# Reuse the gated port without linking another N-API module into markdown_rs.node.
+[package]
+name = "quartz-path-core"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "../src/port.rs"
+
+[dependencies]
+unicode-normalization = "0.1"
+url = "2"
