@@ -479,6 +479,93 @@ impl<'a> Document<'a> {
         }
         out
     }
+    fn merge_split_wikilinks(&self, mut children: Vec<V>) -> Vec<V> {
+        if !children
+            .iter()
+            .any(|c| typ(c) == "text" && s(c, "value").contains("[["))
+        {
+            return children;
+        }
+        let mut out = Vec::with_capacity(children.len());
+        let mut i = 0;
+        while i < children.len() {
+            if typ(&children[i]) == "text" {
+                let a_i = self.byte(&children[i], "start");
+                let b_i = self.byte(&children[i], "end");
+                let raw_i = if a_i <= b_i && b_i <= self.src.len() {
+                    self.slice(a_i, b_i)
+                } else {
+                    ""
+                };
+                if let Some(pos) = raw_i.rfind("[[")
+                    && !raw_i[pos + 2..].contains("]]")
+                {
+                    let open_rel = if pos > 0 && raw_i.as_bytes()[pos - 1] == b'!' {
+                        pos - 1
+                    } else {
+                        pos
+                    };
+                    let escaped = if open_rel > 0 {
+                        raw_i.as_bytes()[open_rel - 1] == b'\\'
+                    } else {
+                        a_i > 0 && self.src.as_bytes()[a_i - 1] == b'\\'
+                    };
+                    if !escaped && !raw_i[open_rel..].contains('\n') {
+                        let span_start = a_i + open_rel;
+                        let mut matched = None;
+                        for (k, node_k) in children.iter().enumerate().skip(i + 1) {
+                            if typ(node_k) == "break" {
+                                break;
+                            }
+                            let a_k = self.byte(node_k, "start");
+                            let b_k = self.byte(node_k, "end");
+                            if a_k > b_k || b_k > self.src.len() {
+                                break;
+                            }
+                            let raw_k = self.slice(a_k, b_k);
+                            if raw_k.contains('\n') {
+                                break;
+                            }
+                            if typ(node_k) == "text"
+                                && let Some(close_rel) = raw_k.find("]]")
+                            {
+                                let span_end = a_k + close_rel + 2;
+                                let full_raw = self.slice(span_start, span_end);
+                                let inner_off = if full_raw.starts_with("![[") { 3 } else { 2 };
+                                let inner = &full_raw[inner_off..full_raw.len() - 2];
+                                if !full_raw.contains('\n')
+                                    && !inner.is_empty()
+                                    && !inner.contains("[[")
+                                {
+                                    matched = Some((k, span_end, b_k, open_rel, full_raw));
+                                }
+                                break;
+                            }
+                        }
+                        if let Some((k, span_end, b_k, open_rel, full_raw)) = matched {
+                            if open_rel > 0 {
+                                out.push(self.text(a_i, span_start, &raw_i[..open_rel]));
+                            }
+                            let mut wn = wiki(full_raw);
+                            wn["position"] = self.pos(span_start, span_end);
+                            out.push(wn);
+                            if span_end < b_k {
+                                let tail = self.slice(span_end, b_k);
+                                children[k] = self.text(span_end, b_k, tail);
+                                i = k;
+                            } else {
+                                i = k + 1;
+                            }
+                            continue;
+                        }
+                    }
+                }
+            }
+            out.push(children[i].clone());
+            i += 1;
+        }
+        out
+    }
     fn byte(&self, n: &V, side: &str) -> usize {
         self.units.partition_point(|x| *x < offset(n, side))
     }
@@ -1319,6 +1406,9 @@ impl<'a> Document<'a> {
                     }
                 }
                 c = merged;
+                if kind != "link" {
+                    c = self.merge_split_wikilinks(c);
+                }
             }
             if kind == "paragraph"
                 && let Some(last) = c.last()
@@ -1482,16 +1572,36 @@ fn wiki(raw: &str) -> V {
     n
 }
 pub fn parse_ofm(source: String) -> Result<String, String> {
-    let src = source.strip_prefix('\u{feff}').unwrap_or(&source);
-    let mut opts = markdown::ParseOptions::gfm();
+    parse_ofm_with_math(source, true)
+}
+
+pub fn parse_ofm_with_math(source: String, math: bool) -> Result<String, String> {
+    parse_markdown(source, math, true, true)
+}
+
+pub fn parse_markdown(source: String, math: bool, ofm: bool, gfm: bool) -> Result<String, String> {
+    Ok(parse_markdown_value(&source, math, ofm, gfm)?.to_string())
+}
+/// Markdown to MDAST, as a value. The build used to serialize the tree here only to parse
+/// it right back.
+pub fn parse_markdown_value(source: &str, math: bool, ofm: bool, gfm: bool) -> Result<V, String> {
+    let src = source.strip_prefix('\u{feff}').unwrap_or(source);
+    let mut opts = if gfm {
+        markdown::ParseOptions::gfm()
+    } else {
+        markdown::ParseOptions::default()
+    };
     opts.constructs.frontmatter = true;
-    opts.constructs.math_flow = true;
-    opts.constructs.math_text = true;
+    opts.constructs.math_flow = math;
+    opts.constructs.math_text = math;
     opts.gfm_strikethrough_single_tilde = false;
     let ast = markdown::to_mdast(src, &opts).map_err(|_| "invalid markdown")?;
     let tree = serde_json::to_value(ast).map_err(|_| "invalid mdast")?;
+    if !ofm {
+        return Ok(tree);
+    }
     let mut doc = Document::new(src);
     let mut root = doc.node(tree, "").pop().ok_or("no tree")?;
     sorted(&mut root);
-    Ok(root.to_string())
+    Ok(root)
 }
