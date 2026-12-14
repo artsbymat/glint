@@ -115,7 +115,7 @@ pub fn content_candidate(path: String, ignored: Vec<String>, dotted: bool) -> Re
         && (!dotted || path.rsplit('/').next().is_some_and(|s| s.contains('.'))))
 }
 
-fn slugify_path(path: &str) -> String {
+pub fn slugify_path(path: &str) -> String {
     let mut name = String::new();
     for c in path.nfc() {
         match c {
@@ -160,7 +160,7 @@ fn decode(s: &str) -> Option<String> {
 pub fn link_path_decodes(target: String) -> Result<bool, String> {
     Ok(decode(target.split('#').next().unwrap_or_default()).is_some())
 }
-fn heading(s: &str) -> String {
+pub fn heading(s: &str) -> String {
     static RANGES: std::sync::LazyLock<Vec<(u32, u32)>> = std::sync::LazyLock::new(|| {
         include_str!("anchor-ranges.txt")
             .lines()
@@ -180,7 +180,7 @@ fn heading(s: &str) -> String {
         .collect::<String>()
         .replace(' ', "-")
 }
-fn anchor(s: &str) -> (&str, String) {
+pub fn anchor(s: &str) -> (&str, String) {
     let mut parts = s.split('#');
     let file = parts.next().unwrap_or_default();
     let a = match parts.next() {
@@ -216,11 +216,11 @@ fn internal(s: &str) -> Result<String, String> {
 pub fn transform_internal_link(target: String) -> Result<String, String> {
     internal(&decode(&target).unwrap_or(target))
 }
-fn shortest<'a>(
+fn shortest<'a, S: AsRef<str>>(
     folder: &str,
     target: &str,
     is_folder: bool,
-    slugs: &'a [String],
+    slugs: &'a [S],
 ) -> Option<&'a str> {
     let multi = target.contains('/');
     let under = format!("{folder}/");
@@ -229,7 +229,7 @@ fn shortest<'a>(
     let ix_tail = format!("/{ix}");
     let mut hits = slugs
         .iter()
-        .map(String::as_str)
+        .map(AsRef::as_ref)
         .filter(|s| {
             *s == target
                 || s.ends_with(&tail)
@@ -240,7 +240,7 @@ fn shortest<'a>(
         hits.extend(
             slugs
                 .iter()
-                .map(String::as_str)
+                .map(AsRef::as_ref)
                 .filter(|s| s.strip_suffix("/index").is_some_and(|p| ends(p, target))),
         );
     }
@@ -314,18 +314,26 @@ pub fn transform_link(
     strategy: String,
     slugs: Vec<String>,
 ) -> Result<String, String> {
-    let decoded = decode(&target);
-    let raw = decoded.as_deref().unwrap_or(&target);
+    transform_link_slice(&src, &target, &strategy, &slugs)
+}
+pub fn transform_link_slice<S: AsRef<str>>(
+    src: &str,
+    target: &str,
+    strategy: &str,
+    slugs: &[S],
+) -> Result<String, String> {
+    let decoded = decode(target);
+    let raw = decoded.as_deref().unwrap_or(target);
     let rel = internal(raw)?;
     let index = format!("{src}/index");
-    let effective = if !ends(&src, "index") && slugs.contains(&index) {
+    let effective = if !ends(src, "index") && slugs.iter().any(|s| s.as_ref() == index) {
         index
     } else {
-        src.clone()
+        src.to_owned()
     };
     let folder = is_folder_path(rel.clone())?;
     if strategy == "relative" || rel.starts_with("../") || raw.starts_with("./") {
-        let fallback = match decoded.as_deref().and_then(|s| folder_note(&src, s)) {
+        let fallback = match decoded.as_deref().and_then(|s| folder_note(src, s)) {
             Some(note) => internal(&note)?,
             None => rel.clone(),
         };
@@ -336,8 +344,8 @@ pub fn transform_link(
         let (slug, hash) = anchor(&joined);
         let slug = strip(slug);
         let ix = join_segments(vec![slug.into(), "index".into()])?;
-        if !slugs.iter().any(|s| s == slug || s == &ix)
-            && let Some(found) = shortest(&base, slug, folder, &slugs)
+        if !slugs.iter().any(|s| s.as_ref() == slug || s.as_ref() == ix)
+            && let Some(found) = shortest(&base, slug, folder, slugs)
         {
             return Ok(resolve_relative(effective, found.into())? + &hash);
         }
@@ -348,7 +356,7 @@ pub fn transform_link(
     let base = effective.rsplit_once('/').map_or("", |(p, _)| p);
     if strategy == "shortest"
         && !raw.starts_with('/')
-        && let Some(found) = shortest(base, slug, folder, &slugs)
+        && let Some(found) = shortest(base, slug, folder, slugs)
     {
         return Ok(resolve_relative(effective, found.into())? + &hash);
     }
