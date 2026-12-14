@@ -326,6 +326,10 @@ pub fn parse_gfm(source: String) -> Output {
     Ok(parse(&source)?.to_string())
 }
 pub fn to_hast(source: String) -> Output {
+    Ok(to_hast_value(source)?.to_string())
+}
+/// MDAST source string to a HAST value, without serializing the result to JSON.
+pub fn to_hast_value(source: String) -> Result<V, String> {
     let raw = serde_json::from_str::<V>(&source)
         .ok()
         .filter(|n| n["type"] == "root" && n["children"].is_array());
@@ -338,7 +342,12 @@ pub fn to_hast(source: String) -> Output {
     if fallback {
         canonical(&mut out)
     }
-    Ok(out.to_string())
+    Ok(out)
+}
+/// An already-parsed MDAST root to HAST. Matches the value path of `to_hast`, which is
+/// what the build always takes, without serializing and reparsing the tree.
+pub fn to_hast_tree(tree: &V) -> V {
+    State::default().one(tree, &V::Null, 0)
 }
 fn s<'a>(n: &'a V, key: &str) -> &'a str {
     n[key].as_str().unwrap_or_default()
@@ -739,21 +748,33 @@ fn suffix(i: usize) -> String {
         String::new()
     }
 }
-pub fn smart(value: String, prev: String, next: String, mut word: String, after: String) -> Output {
+pub fn smart(value: String, prev: String, next: String, word: String, after: String) -> Output {
+    Ok(smart_value(&value, &prev, &next, word, &after)
+        .map(|v| v.to_string())
+        .unwrap_or_default())
+}
+/// `smart`, returning `[replacement, word]` without the JSON round-trip.
+pub fn smart_value(
+    value: &str,
+    prev: &str,
+    next: &str,
+    mut word: String,
+    after: &str,
+) -> Option<V> {
     let quote = |s: &str| matches!(s, "'" | "\"");
     let punct = |s: &str| matches!(s, "PunctuationNode" | "SymbolNode");
     let open = |s: &str| if s == "'" { "‘" } else { "“" };
-    let replacement = match value.as_str() {
+    let replacement = match value {
         "``" => "“",
         "''" => "”",
         "--" => "—",
         v if v.len() >= 3 && v.bytes().all(|b| b == b'.') => "…",
         v if quote(v) => {
-            let boundary = prev == "WhiteSpaceNode" || punct(&prev);
+            let boundary = prev == "WhiteSpaceNode" || punct(prev);
             let decade = matches!(word.as_bytes(), [b'0'..=b'9', b'0'..=b'9', b's']);
-            let close = if punct(&next) && after != "WordNode" {
+            let close = if punct(next) && after != "WordNode" {
                 true
-            } else if punct(&next) && quote(&word) {
+            } else if punct(next) && quote(&word) {
                 word = open(&word).into();
                 false
             } else if !next.is_empty() && decade {
@@ -774,7 +795,7 @@ pub fn smart(value: String, prev: String, next: String, mut word: String, after:
         }
         v => v,
     };
-    Ok(json!([replacement, word]).to_string())
+    Some(json!([replacement, word]))
 }
 pub fn callout_frame(
     kind: String,
@@ -783,8 +804,12 @@ pub fn callout_frame(
     fold: String,
     body: bool,
 ) -> Output {
-    let collapse = matches!(fold.as_str(), "+" | "-");
-    let mut classes = vec!["callout", &kind];
+    Ok(callout_frame_value(&kind, &extra, &title, &fold, body).to_string())
+}
+/// `calloutFrame`, returning `[children, data]` without the JSON round-trip.
+pub fn callout_frame_value(kind: &str, extra: &str, title: &str, fold: &str, body: bool) -> V {
+    let collapse = matches!(fold, "+" | "-");
+    let mut classes = vec!["callout", kind];
     let mut icon = String::new();
     if collapse {
         classes.push("is-collapsible");
@@ -807,7 +832,7 @@ pub fn callout_frame(
     if !extra.is_empty() {
         p["data-callout-metadata"] = json!(extra)
     }
-    Ok(json!([c,{"hName":"div","hProperties":p}]).to_string())
+    json!([c,{"hName":"div","hProperties":p}])
 }
 fn escape(v: &str) -> String {
     v.replace('&', "&amp;")
@@ -816,39 +841,44 @@ fn escape(v: &str) -> String {
         .replace('"', "&quot;")
 }
 pub fn wiki(fp: String, anchor: String, label: String, embed: bool) -> Output {
+    Ok(wiki_value(&fp, &anchor, &label, embed)?.to_string())
+}
+/// `wiki`, returning the node without the JSON round-trip.
+pub fn wiki_value(fp: &str, anchor: &str, label: &str, embed: bool) -> Result<V, String> {
     let block = if anchor.is_empty() {
         String::new()
     } else if anchor.starts_with('^') {
         format!("#{anchor}")
     } else {
-        format!("#{}", heading(&anchor))
+        format!("#{}", heading(anchor))
     };
     if embed {
         let strip = fp
             .rsplit('/')
             .next()
             .is_some_and(|v| v.len() > 3 && v.to_ascii_lowercase().ends_with(".md"));
-        let url = escape(&slugify_file_path(fp, strip)?);
+        let url = escape(&slugify_file_path(fp.to_owned(), strip)?);
         let b = escape(&block);
-        let alias = escape(&label);
+        let alias = escape(label);
         let html = format!(
             r#"<div class="transclude internal-embed markdown-embed inline-embed is-loaded" data-url="{url}" data-block="{b}" data-embed-alias="{alias}"><a href="{url}{b}" class="transclude-inner">Transclude of {url}{b}</a></div>"#
         );
-        return Ok(
-            json!({"type":"html","data":{"hProperties":{"transclude":true}},"value":html})
-                .to_string(),
-        );
+        return Ok(json!({"type":"html","data":{"hProperties":{"transclude":true}},"value":html}));
     }
     let display = if !label.is_empty() {
         label
     } else if fp.is_empty() {
         anchor
     } else if anchor.is_empty() {
-        fp.clone()
+        fp
     } else {
-        format!("{fp} > {anchor}")
+        return Ok(
+            json!({"type":"link","url":format!("{fp}{block}"),"children":[text(&format!("{fp} > {anchor}"))],"data":{"hProperties":{"dataWikilink":true}}}),
+        );
     };
-    Ok(json!({"type":"link","url":fp+&block,"children":[text(&display)],"data":{"hProperties":{"dataWikilink":true}}}).to_string())
+    Ok(
+        json!({"type":"link","url":format!("{fp}{block}"),"children":[text(display)],"data":{"hProperties":{"dataWikilink":true}}}),
+    )
 }
 pub fn media(src: String, alt: String, width: String, height: String) -> Output {
     let mut p = json!({"className":["internal-embed","media-embed","image-embed","is-loaded"],"src":src,"alt":alt});
