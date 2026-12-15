@@ -47,75 +47,96 @@ fn text(n: &V, page: bool, r: &mut Vec<V>) -> String {
     let mut after = false;
     for c in children {
         let v = text(c, page, r);
-        let block = page
-            && c["type"] == "element"
-            && matches!(
-                s(&c["tagName"]),
-                "address"
-                    | "article"
-                    | "aside"
-                    | "blockquote"
-                    | "br"
-                    | "caption"
-                    | "dd"
-                    | "details"
-                    | "div"
-                    | "dl"
-                    | "dt"
-                    | "figcaption"
-                    | "figure"
-                    | "footer"
-                    | "h1"
-                    | "h2"
-                    | "h3"
-                    | "h4"
-                    | "h5"
-                    | "h6"
-                    | "header"
-                    | "hr"
-                    | "li"
-                    | "main"
-                    | "nav"
-                    | "ol"
-                    | "p"
-                    | "pre"
-                    | "section"
-                    | "summary"
-                    | "table"
-                    | "tbody"
-                    | "td"
-                    | "tfoot"
-                    | "th"
-                    | "thead"
-                    | "tr"
-                    | "ul"
-            );
-        if (block || after)
-            && !v.is_empty()
-            && !out.is_empty()
-            && !out.ends_with(space)
-            && !v.starts_with(space)
-        {
-            out.push('\n')
-        }
-        out.push_str(&v);
-        if block || !v.is_empty() {
-            after = block
-        }
+        push_text(&mut out, &mut after, v, block_text(c, page));
     }
     out
 }
-fn missing(slugs: &V, full: &str) -> bool {
+/// Same walk as `text`, but raw HTML nodes are rewritten by `map` instead of being
+/// copied verbatim. The build used to deep-clone the whole tree just to replace them.
+pub fn text_value_with_raw(node: &V, map: &dyn Fn(&str) -> String) -> String {
+    fn walk(n: &V, map: &dyn Fn(&str) -> String) -> String {
+        let Some(children) = n["children"].as_array() else {
+            let value = n.get("value");
+            if n["type"] == "raw" {
+                return value.and_then(V::as_str).map(map).unwrap_or_default();
+            }
+            // `text` with `page` reports a missing value as nothing, not "undefined".
+            return value.map(|v| literal(Some(v))).unwrap_or_default();
+        };
+        let mut out = String::new();
+        let mut after = false;
+        for c in children {
+            let v = walk(c, map);
+            push_text(&mut out, &mut after, v, block_text(c, true));
+        }
+        out
+    }
+    walk(node, map)
+}
+fn block_text(c: &V, page: bool) -> bool {
+    page && c["type"] == "element"
+        && matches!(
+            s(&c["tagName"]),
+            "address"
+                | "article"
+                | "aside"
+                | "blockquote"
+                | "br"
+                | "caption"
+                | "dd"
+                | "details"
+                | "div"
+                | "dl"
+                | "dt"
+                | "figcaption"
+                | "figure"
+                | "footer"
+                | "h1"
+                | "h2"
+                | "h3"
+                | "h4"
+                | "h5"
+                | "h6"
+                | "header"
+                | "hr"
+                | "li"
+                | "main"
+                | "nav"
+                | "ol"
+                | "p"
+                | "pre"
+                | "section"
+                | "summary"
+                | "table"
+                | "tbody"
+                | "td"
+                | "tfoot"
+                | "th"
+                | "thead"
+                | "tr"
+                | "ul"
+        )
+}
+fn push_text(out: &mut String, after: &mut bool, v: String, block: bool) {
+    if (block || *after)
+        && !v.is_empty()
+        && !out.is_empty()
+        && !out.ends_with(space)
+        && !v.starts_with(space)
+    {
+        out.push('\n')
+    }
+    out.push_str(&v);
+    if block || !v.is_empty() {
+        *after = block
+    }
+}
+fn missing<'a>(mut slugs: impl Iterator<Item = &'a str>, full: &str) -> bool {
     if matches!(full, "index" | "404") || full.starts_with("tags/") || full.starts_with("static/") {
         return false;
     }
     let dir = full.strip_suffix("/index").map(|p| format!("{p}/"));
-    if slugs
-        .as_array()
-        .into_iter()
-        .flatten()
-        .any(|v| v == full || dir.as_ref().is_some_and(|p| s(v).starts_with(p)))
-    {
+    if slugs.any(|v| v == full || dir.as_ref().is_some_and(|p| v.starts_with(p.as_str()))) {
         return false;
     }
     let Some((_, ext)) = full.rsplit_once('.') else {
@@ -123,24 +144,126 @@ fn missing(slugs: &V, full: &str) -> bool {
     };
     !(1..=10).contains(&ext.len())||!ext.as_bytes()[0].is_ascii_alphabetic()||!ext.bytes().all(|b|b.is_ascii_alphanumeric())||"avif bmp gif jpeg jpg png svg webp flac m4a mp3 ogg wav 3gp mkv mov mp4 ogv webm pdf canvas base".split_whitespace().any(|x|x.eq_ignore_ascii_case(ext))
 }
-fn link(mut n: V, o: &V, x: &V) -> Option<V> {
-    let mut outgoing = vec![];
+/// The link-resolution context, borrowed once per document. Building it per link made the
+/// build serialize and re-clone every slug in the site for each link it resolved.
+pub struct ResolveCtx<'a> {
+    pub file_slug: &'a str,
+    pub path_slug: &'a str,
+    pub strategy: &'a str,
+    aliases: &'a serde_json::Map<String, V>,
+    permalinks: &'a serde_json::Map<String, V>,
+    pages: Vec<&'a str>,
+    slugs: Vec<&'a str>,
+}
+impl<'a> ResolveCtx<'a> {
+    pub fn new(ctx: &'a V) -> Option<Self> {
+        let list = |key: &str| {
+            ctx[key]
+                .as_array()?
+                .iter()
+                .map(|v| v.as_str())
+                .collect::<Option<Vec<_>>>()
+        };
+        Some(Self {
+            file_slug: ctx["fileSlug"].as_str()?,
+            path_slug: ctx["pathSlug"].as_str()?,
+            strategy: ctx["strategy"].as_str()?,
+            aliases: ctx["aliases"].as_object()?,
+            permalinks: ctx["permalinks"].as_object()?,
+            pages: list("pages")?,
+            slugs: list("slugs")?,
+        })
+    }
+    /// `[relative, full, simple]` for `raw`, matching `resolve` in `hast.ts`.
+    pub fn resolve(&self, raw: &str) -> Option<(String, String, String)> {
+        use quartz_path_core::{resolve_relative, simplify_slug, transform_link_slice};
+        let (src, file, strategy) = (self.path_slug, self.file_slug, self.strategy);
+        let mut rel = transform_link_slice(src, raw, strategy, &self.pages).ok()?;
+        let mut target = canonical(&rel, src)?;
+        if !self.aliases.contains_key(&target) && missing(self.pages.iter().copied(), &target) {
+            rel = transform_link_slice(src, raw, strategy, &self.slugs).ok()?;
+            target = canonical(&rel, src)?;
+        }
+        let alias = self.aliases.get(&target);
+        if alias.is_some() || !self.permalinks.is_empty() || src != file {
+            let page = alias
+                .or_else(|| self.permalinks.get(&target))
+                .and_then(V::as_str)
+                .unwrap_or(&target);
+            let hash = rel.find('#').map_or("", |i| &rel[i..]);
+            rel = resolve_relative(file.into(), page.into()).ok()? + hash;
+        }
+        let full = canonical(&rel, file)?;
+        let simple = simplify_slug(full.clone()).ok()?;
+        Some((rel, full, simple))
+    }
+}
+fn link(n: V, o: &V, x: &V) -> Option<V> {
+    let known: Vec<String> = x["known"]
+        .as_array()?
+        .iter()
+        .map(|v| v.as_str().map(str::to_owned))
+        .collect::<Option<_>>()?;
+    let mut node = n;
+    let outgoing = link_value(
+        &mut node,
+        o,
+        yes(&x["external"]),
+        x["decoded"].as_str()?,
+        x["rel"].as_str()?,
+        x["full"].as_str()?,
+        x["simple"].as_str()?,
+        &known,
+    )?;
+    Some(json!([node, outgoing]))
+}
+/// `link`, rewriting the element in place. The resolved target fields are passed directly,
+/// so a document no longer clones and re-serializes the known-slug list per link.
+#[allow(clippy::too_many_arguments)]
+pub fn link_value(
+    n: &mut V,
+    o: &V,
+    external: bool,
+    decoded: &str,
+    rel: &str,
+    full: &str,
+    simple: &str,
+    known: &[String],
+) -> Option<Vec<V>> {
     let tag = s(&n["tagName"]).to_owned();
-    let external = yes(&x["external"]);
     n["properties"].as_object()?;
     n["children"].as_array()?;
-    x["known"].as_array()?;
-    for key in ["rel", "simple", "full", "decoded"] {
-        x[key].as_str()?;
-    }
-    let mut p = n["properties"].take();
-    let mut ch = n["children"].take();
     let attr = match tag.as_str() {
         "a" => "href",
         "object" => "data",
         _ => "src",
     };
-    if let Some(raw) = p[attr].as_str().map(str::to_owned) {
+    let raw = n["properties"][attr].as_str().map(str::to_owned);
+    let alt_override = if tag == "img" && !external {
+        let hash = raw.as_deref().is_some_and(|r| r.starts_with('#'));
+        if let Some(r) = raw.as_deref()
+            && s(&n["properties"]["alt"]).is_empty()
+            && !hash
+            && !full.is_empty()
+            && !full.starts_with("static/")
+            && !known.iter().any(|k| k == full)
+        {
+            Some(
+                percent_encoding::percent_decode_str(r.split('#').next().unwrap_or(""))
+                    .decode_utf8()
+                    .ok()?
+                    .into_owned(),
+            )
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let mut outgoing = vec![];
+    let mut p = n["properties"].take();
+    let mut ch = n["children"].take();
+    if let Some(raw) = raw {
         let hash = raw.starts_with('#');
         match tag.as_str() {
             "a" => {
@@ -158,7 +281,7 @@ fn link(mut n: V, o: &V, x: &V) -> Option<V> {
                     ch.as_array_mut()?.push(json!({"type":"element","tagName":"svg","properties":{"aria-hidden":"true","class":"external-icon","style":"max-width:0.8em;max-height:0.8em","viewBox":"0 0 512 512"},"children":[{"type":"element","tagName":"path","properties":{"d":"M320 0H288V64h32 82.7L201.4 265.4 178.7 288 224 333.3l22.6-22.6L448 109.3V192v32h64V192 32 0H480 320zM32 32H0V64 480v32H32 456h32V480 352 320H424v32 96H64V96h96 32V32H160 32z"},"children":[]}]}))
                 }
                 let single = ch.as_array()?.len() == 1 && ch[0]["type"] == "text";
-                if single && ch[0]["value"] != raw && ch[0]["value"] != x["decoded"] {
+                if single && ch[0]["value"] != raw && ch[0]["value"] != decoded {
                     classes.push(json!("alias"))
                 }
                 p["className"] = json!(classes);
@@ -166,10 +289,10 @@ fn link(mut n: V, o: &V, x: &V) -> Option<V> {
                     p["target"] = json!("_blank")
                 }
                 if !external && !hash {
-                    p["href"] = x["rel"].clone();
-                    p["data-slug"] = x["full"].clone();
-                    outgoing.push(&x["simple"]);
-                    if yes(&o["disableBrokenWikilinks"]) && missing(&x["known"], s(&x["full"])) {
+                    p["href"] = json!(rel);
+                    p["data-slug"] = json!(full);
+                    outgoing.push(json!(simple));
+                    if yes(&o["disableBrokenWikilinks"]) && missing_value(known, full) {
                         p["className"].as_array_mut()?.push(json!("broken"))
                     }
                     if single
@@ -187,32 +310,19 @@ fn link(mut n: V, o: &V, x: &V) -> Option<V> {
                     p["loading"] = json!("lazy")
                 }
                 if !external {
-                    p[attr] = x["rel"].clone();
-                    let full = s(&x["full"]);
-                    if tag == "img"
-                        && s(&p["alt"]).is_empty()
-                        && !hash
-                        && !full.is_empty()
-                        && !full.starts_with("static/")
-                        && !x["known"].as_array()?.contains(&x["full"])
-                    {
-                        p["alt"] = json!(
-                            percent_encoding::percent_decode_str(raw.split('#').next()?)
-                                .decode_utf8()
-                                .ok()?
-                        )
+                    p[attr] = json!(rel);
+                    if let Some(alt) = alt_override {
+                        p["alt"] = json!(alt)
                     }
                 }
             }
-            "source" | "object" if !raw.is_empty() && !hash && !external => {
-                p[attr] = x["rel"].clone()
-            }
+            "source" | "object" if !raw.is_empty() && !hash && !external => p[attr] = json!(rel),
             _ => {}
         }
     }
     n["properties"] = p;
     n["children"] = ch;
-    Some(json!([n, outgoing]))
+    Some(outgoing)
 }
 fn canonical(dest: &str, slug: &str) -> Option<String> {
     let simple = quartz_path_core::simplify_slug(slug.to_owned()).ok()?;
@@ -232,40 +342,6 @@ fn canonical(dest: &str, slug: &str) -> Option<String> {
     }
     Some(full)
 }
-fn resolve(raw: &str, ctx: &V) -> Option<V> {
-    use quartz_path_core::{resolve_relative, simplify_slug, transform_link};
-    let src = ctx["pathSlug"].as_str()?;
-    let file = ctx["fileSlug"].as_str()?;
-    let strategy = ctx["strategy"].as_str()?;
-    let aliases = ctx["aliases"].as_object()?;
-    let targets = ctx["permalinks"].as_object()?;
-    let slugs = |key: &str| {
-        ctx[key]
-            .as_array()?
-            .iter()
-            .map(|v| v.as_str().map(str::to_owned))
-            .collect::<Option<Vec<_>>>()
-    };
-    let all = slugs("slugs")?;
-    let mut rel = transform_link(src.into(), raw.into(), strategy.into(), slugs("pages")?).ok()?;
-    let mut target = canonical(&rel, src)?;
-    if !aliases.contains_key(&target) && missing(&ctx["pages"], &target) {
-        rel = transform_link(src.into(), raw.into(), strategy.into(), all).ok()?;
-        target = canonical(&rel, src)?;
-    }
-    let alias = aliases.get(&target);
-    if alias.is_some() || !targets.is_empty() || src != file {
-        let page = alias
-            .or_else(|| targets.get(&target))
-            .and_then(V::as_str)
-            .unwrap_or(&target);
-        let hash = rel.find('#').map_or("", |i| &rel[i..]);
-        rel = resolve_relative(file.into(), page.into()).ok()? + hash;
-    }
-    let full = canonical(&rel, file)?;
-    let simple = simplify_slug(full.clone()).ok()?;
-    Some(json!([rel, full, simple]))
-}
 fn external(value: &str) -> bool {
     let scheme = value.split_once(':').is_some_and(|(scheme, rest)| {
         let mut chars = scheme.bytes();
@@ -276,7 +352,11 @@ fn external(value: &str) -> bool {
     scheme || !quartz_path_core::link_path_decodes(value.into()).unwrap_or(false)
 }
 fn apply(raw: &str) -> Option<V> {
-    let mut a: V = serde_json::from_str(raw).ok()?;
+    apply_value(serde_json::from_str(raw).ok()?)
+}
+/// Same dispatch as `hast`, but takes the request as a value. The build calls this
+/// per link, so avoiding a JSON round-trip removes the dominant cost there.
+pub fn apply_value(mut a: V) -> Option<V> {
     if a.as_array()?.len() < 2 {
         return None;
     }
@@ -284,42 +364,16 @@ fn apply(raw: &str) -> Option<V> {
     let arg = &a[2];
     let x = &a[3];
     match s(&a[0]) {
-        "resolve" => resolve(n.as_str()?, arg),
+        "resolve" => Some(json!(ResolveCtx::new(arg)?.resolve(n.as_str()?)?)),
         "external" => Some(json!(external(n.as_str()?))),
         "mark" => {
             let mut props = n;
-            let target = props["data-slug"].as_str()?;
-            let generated =
-                target == "tags" || target.starts_with("tags/") || target.ends_with("/index");
-            let attr = if yes(&arg["live"]) {
-                None
-            } else if !arg["reason"].is_null() {
-                Some(("data-filtered", arg["reason"].clone()))
-            } else if generated && yes(&arg["generated"]) {
-                Some(("data-missing", json!("")))
-            } else {
-                None
-            };
-            let mut touched = false;
-            for key in ["data-filtered", "data-missing"] {
-                if attr.as_ref().is_none_or(|(k, _)| *k != key)
-                    && props.as_object_mut()?.shift_remove(key).is_some()
-                {
-                    touched = true
-                }
-            }
-            let marked = usize::from(attr.is_some());
-            if let Some((key, value)) = attr {
-                touched |= props[key] != value;
-                let classes = props["className"].as_array_mut()?;
-                if !classes.iter().any(|v| v == "broken") {
-                    classes.push(json!("broken"));
-                    touched = true
-                }
-                props[key] = value;
-            } else if touched {
-                props["className"].as_array_mut()?.retain(|v| v != "broken")
-            }
+            let (marked, touched) = mark(
+                &mut props,
+                yes(&arg["live"]),
+                &arg["reason"],
+                yes(&arg["generated"]),
+            )?;
             Some(json!([props, marked, touched]))
         }
         "anchor" => {
@@ -403,7 +457,10 @@ fn apply(raw: &str) -> Option<V> {
         }
         "text" => Some(json!(text(&n, true, &mut vec![]))),
         "heading" => Some(json!(text(&n, false, &mut arg.as_array()?.clone()))),
-        "missing" => Some(json!(missing(&n, arg.as_str()?))),
+        "missing" => Some(json!(missing(
+            n.as_array().into_iter().flatten().map(s),
+            arg.as_str()?
+        ))),
         "link" => link(n, arg, x),
         "tag" => {
             let value = s(&n["value"]);
@@ -466,4 +523,79 @@ fn apply(raw: &str) -> Option<V> {
 }
 pub fn hast(raw: String) -> Result<String, String> {
     Ok(apply(&raw).unwrap_or(V::Null).to_string())
+}
+/// Value-based twin of `hast`. The build calls this instead of serializing a request
+/// string and parsing the reply for every element it transforms.
+pub fn hast_value(request: V) -> V {
+    apply_value(request).unwrap_or(V::Null)
+}
+/// `text` for a HAST node, without the JSON round-trip.
+pub fn text_value(node: &V) -> String {
+    text(node, true, &mut vec![])
+}
+/// `external` for a URL, without the JSON round-trip.
+pub fn external_value(value: &str) -> bool {
+    external(value)
+}
+/// `toc`: assigns heading ids and rewrites TOC entry slugs in place. Returns the id
+/// assigned to each heading in order, including existing IDs.
+pub fn toc_value(headings: Vec<V>, toc: &mut V) -> Option<Vec<V>> {
+    let synced = apply_value(json!(["toc", headings, *toc]))?;
+    let ids = synced[0].as_array()?.clone();
+    *toc = synced[1].clone();
+    Some(ids)
+}
+/// Resolve heading IDs without requiring a table of contents.
+pub fn heading_ids_value(headings: Vec<V>) -> Option<Vec<V>> {
+    toc_value(headings, &mut V::Array(vec![]))
+}
+/// `mark`, applied in place to a link element's properties. Returns whether the element
+/// was touched (the caller re-renders the page when so).
+pub fn mark_value(
+    props: &mut V,
+    live: bool,
+    reason: Option<&str>,
+    generated: bool,
+) -> Option<bool> {
+    Some(mark(props, live, &json!(reason), generated)?.1)
+}
+
+fn mark(props: &mut V, live: bool, reason: &V, generated: bool) -> Option<(usize, bool)> {
+    let target = props["data-slug"].as_str()?;
+    let generated_target =
+        target == "tags" || target.starts_with("tags/") || target.ends_with("/index");
+    let attr = if live {
+        None
+    } else if !reason.is_null() {
+        Some(("data-filtered", reason.clone()))
+    } else if generated_target && generated {
+        Some(("data-missing", json!("")))
+    } else {
+        None
+    };
+    let mut touched = false;
+    for key in ["data-filtered", "data-missing"] {
+        if attr.as_ref().is_none_or(|(k, _)| *k != key)
+            && props.as_object_mut()?.shift_remove(key).is_some()
+        {
+            touched = true
+        }
+    }
+    let marked = usize::from(attr.is_some());
+    if let Some((key, value)) = attr {
+        touched |= props[key] != value;
+        let classes = props["className"].as_array_mut()?;
+        if !classes.iter().any(|v| v == "broken") {
+            classes.push(json!("broken"));
+            touched = true
+        }
+        props[key] = value;
+    } else if touched {
+        props["className"].as_array_mut()?.retain(|v| v != "broken")
+    }
+    Some((marked, touched))
+}
+/// `missing`: whether a resolved slug points at a page that does not exist.
+pub fn missing_value(known: &[String], full: &str) -> bool {
+    missing(known.iter().map(String::as_str), full)
 }
