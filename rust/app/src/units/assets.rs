@@ -1,0 +1,944 @@
+use base64::Engine;
+use layout_rs::port::layout;
+use paths_rs::port::slugify_file_path;
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct AfterScript {
+    pub path: String,
+    pub module: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HashedResources {
+    pub file_count: usize,
+    pub index_css: String,
+    pub component_css: String,
+    pub prescript_js: String,
+    pub postscript_js: String,
+    pub resource_styles: Vec<String>,
+    pub resource_after: Vec<AfterScript>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct AssetsPackManifest {
+    config_sha256: String,
+    overrides: HashMap<String, String>,
+    named: HashMap<String, String>,
+    #[serde(default)]
+    pub(super) prescript_owners: Vec<String>,
+    #[serde(default)]
+    pub(super) script_owners: HashMap<String, String>,
+    #[serde(default)]
+    pub(super) resource_style_owners: HashMap<String, String>,
+    #[serde(default)]
+    pub(super) resource_after_owners: HashMap<String, String>,
+    #[serde(default)]
+    pub(super) optional_styles: HashMap<String, String>,
+    #[serde(default)]
+    pub(super) optional_scripts: HashMap<String, String>,
+    #[serde(default)]
+    pub(super) optional_files: HashMap<String, String>,
+    #[serde(default)]
+    resource_styles: Vec<String>,
+    #[serde(default)]
+    resource_after: Vec<AfterScript>,
+    files: HashMap<String, String>,
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut hex = String::with_capacity(digest.len() * 2);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{b:02x}");
+    }
+    hex
+}
+
+fn copy_creating_parent(src: &Path, dst: &Path) -> io::Result<()> {
+    if let Some(parent) = dst.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::copy(src, dst)?;
+    Ok(())
+}
+
+fn walk_files(dir: &Path, root: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
+    let mut entries: Vec<_> = fs::read_dir(dir)?.collect::<Result<_, _>>()?;
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let path = entry.path();
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            walk_files(&path, root, out)?;
+        } else if kind.is_file() {
+            let rel = path.strip_prefix(root).map_err(io::Error::other)?;
+            out.push(rel.to_path_buf());
+        }
+    }
+    Ok(())
+}
+
+fn is_ignored_rel(rel: &Path, ignore_patterns: &[String]) -> bool {
+    rel.components().any(|comp| {
+        comp.as_os_str()
+            .to_str()
+            .is_some_and(|s| ignore_patterns.iter().any(|p| p == s))
+    })
+}
+
+pub fn emit_static_portable(
+    quartz_static_dir: Option<&Path>,
+    overrides_static_dir: Option<&Path>,
+    ignore_patterns: &[String],
+    output_dir: &Path,
+) -> io::Result<Vec<PathBuf>> {
+    let dest_root = output_dir.join("static");
+    fs::create_dir_all(&dest_root)?;
+    let mut emitted = Vec::new();
+
+    if let Some(dir) = quartz_static_dir.filter(|d| d.is_dir()) {
+        let mut rels = Vec::new();
+        walk_files(dir, dir, &mut rels)?;
+        for rel in rels {
+            if is_ignored_rel(&rel, ignore_patterns) {
+                continue;
+            }
+            let dst = dest_root.join(&rel);
+            copy_creating_parent(&dir.join(&rel), &dst)?;
+            emitted.push(dst);
+        }
+    } else {
+        for (rel_str, bytes) in super::embedded::QUARTZ_STATIC_ASSETS {
+            let rel = Path::new(rel_str);
+            if is_ignored_rel(rel, ignore_patterns) {
+                continue;
+            }
+            let dst = dest_root.join(rel);
+            if let Some(parent) = dst.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(&dst, bytes)?;
+            emitted.push(dst);
+        }
+    }
+
+    if let Some(over_dir) = overrides_static_dir.filter(|d| d.is_dir()) {
+        let mut over_rels = Vec::new();
+        walk_files(over_dir, over_dir, &mut over_rels)?;
+        for rel in over_rels {
+            let dst = dest_root.join(&rel);
+            copy_creating_parent(&over_dir.join(&rel), &dst)?;
+            if !emitted.contains(&dst) {
+                emitted.push(dst);
+            }
+        }
+    }
+
+    Ok(emitted)
+}
+
+pub fn emit_static(
+    quartz_static_dir: &Path,
+    overrides_static_dir: Option<&Path>,
+    ignore_patterns: &[String],
+    output_dir: &Path,
+) -> io::Result<Vec<PathBuf>> {
+    emit_static_portable(
+        Some(quartz_static_dir),
+        overrides_static_dir,
+        ignore_patterns,
+        output_dir,
+    )
+}
+
+pub fn normalize_asset_target(to: &str) -> Option<String> {
+    let trimmed = to.trim_matches('/');
+    if trimmed.is_empty() || trimmed.contains('\\') {
+        return None;
+    }
+    let parts: Vec<&str> = trimmed.split('/').collect();
+    if parts
+        .iter()
+        .any(|p| p.is_empty() || *p == "." || *p == "..")
+    {
+        return None;
+    }
+    Some(parts.join("/"))
+}
+
+pub fn emit_plugin_assets(
+    plugin_assets: &[(&Path, &str)],
+    output_dir: &Path,
+) -> io::Result<Vec<PathBuf>> {
+    let mut claimed: HashSet<String> = HashSet::new();
+    let mut emitted = Vec::new();
+
+    for (from, raw_to) in plugin_assets {
+        let Some(target) = normalize_asset_target(raw_to) else {
+            continue;
+        };
+        if !claimed.insert(target.clone()) {
+            continue;
+        }
+        let Ok(meta) = fs::metadata(from) else {
+            continue;
+        };
+        let dest_root = output_dir.join("static/plugins").join(&target);
+        if meta.is_dir() {
+            let mut rels = Vec::new();
+            walk_files(from, from, &mut rels)?;
+            for rel in rels {
+                let dst = dest_root.join(&rel);
+                copy_creating_parent(&from.join(&rel), &dst)?;
+                emitted.push(dst);
+            }
+        } else if meta.is_file() {
+            copy_creating_parent(from, &dest_root)?;
+            emitted.push(dest_root);
+        }
+    }
+
+    Ok(emitted)
+}
+
+pub fn emit_content_assets(
+    content_dir: &Path,
+    discovered_files: &[String],
+    page_extensions: &[&str],
+    output_dir: &Path,
+) -> io::Result<Vec<PathBuf>> {
+    let mut emitted = Vec::new();
+    for rel in discovered_files {
+        if rel.ends_with(".md") || page_extensions.iter().any(|ext| rel.ends_with(ext)) {
+            continue;
+        }
+        let slug = slugify_file_path(rel.clone(), false).map_err(io::Error::other)?;
+        let dst = output_dir.join(slug);
+        copy_creating_parent(&content_dir.join(rel), &dst)?;
+        emitted.push(dst);
+    }
+    Ok(emitted)
+}
+
+pub fn emit_pele_assets_portable(
+    pele_dir: Option<&Path>,
+    output_dir: &Path,
+) -> io::Result<Vec<PathBuf>> {
+    if let Some(dir) = pele_dir.filter(|d| d.is_dir()) {
+        return emit_plugin_assets(&[(dir, "obsidian-flavored-markdown/pele")], output_dir);
+    }
+    let dest_root = output_dir.join("static/plugins/obsidian-flavored-markdown/pele");
+    let mut emitted = Vec::new();
+    for (rel, bytes) in super::embedded::PELE_PLUGIN_ASSETS {
+        let dst = dest_root.join(rel);
+        if let Some(parent) = dst.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&dst, bytes)?;
+        emitted.push(dst);
+    }
+    Ok(emitted)
+}
+
+pub fn emit_favicon_bytes(icon_bytes: &[u8], output_dir: &Path) -> io::Result<PathBuf> {
+    let hash = sha256_hex(icon_bytes);
+    let out = layout(serde_json::json!(["favicon", {"hash": hash}]).to_string())
+        .map_err(io::Error::other)?;
+    // The precomputed default icon is cached by hash; other icons are resized
+    // here so a custom `static/icon.png` still produces a favicon.
+    let bytes = match serde_json::from_str::<String>(&out) {
+        Ok(encoded) => base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .map_err(io::Error::other)?,
+        Err(_) => resize_favicon(icon_bytes).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "icon.png must be a supported image (PNG, JPEG, WebP) to generate favicon.ico",
+            )
+        })?,
+    };
+    let dst = output_dir.join("favicon.ico");
+    if let Some(parent) = dst.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&dst, bytes)?;
+    Ok(dst)
+}
+
+fn resize_favicon(icon_bytes: &[u8]) -> Option<Vec<u8>> {
+    let icon = image::load_from_memory(icon_bytes).ok()?;
+    let mut png = Vec::new();
+    icon.resize_to_fill(48, 48, image::imageops::FilterType::Lanczos3)
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .ok()?;
+    Some(png)
+}
+
+pub fn emit_favicon(icon_path: &Path, output_dir: &Path) -> io::Result<PathBuf> {
+    emit_favicon_bytes(&fs::read(icon_path)?, output_dir)
+}
+
+pub fn emit_favicon_portable(
+    overrides_static_dir: Option<&Path>,
+    icon_path: Option<&Path>,
+    output_dir: &Path,
+) -> io::Result<PathBuf> {
+    if let Some(ovr) = overrides_static_dir
+        .map(|d| d.join("icon.png"))
+        .filter(|p| p.is_file())
+    {
+        return emit_favicon(&ovr, output_dir);
+    }
+    if let Some(p) = icon_path.filter(|p| p.is_file()) {
+        return emit_favicon(p, output_dir);
+    }
+    let bytes = super::embedded::lookup(super::embedded::QUARTZ_STATIC_ASSETS, "icon.png")
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "missing embedded icon.png"))?;
+    emit_favicon_bytes(bytes, output_dir)
+}
+
+mod dynamic;
+pub(crate) mod local;
+
+pub(super) fn font_name(font: &serde_json::Value) -> Option<&str> {
+    font.as_str()
+        .or_else(|| font["name"].as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+pub(super) fn is_community_plugin_source(source: &serde_json::Value, name: &str) -> bool {
+    let raw = source
+        .as_str()
+        .or_else(|| source["repo"].as_str())
+        .unwrap_or_default();
+    if let Some(rest) = raw.strip_prefix("@quartz-community/") {
+        return rest.split('@').next().unwrap_or(rest) == name;
+    }
+    let trimmed = raw
+        .split('#')
+        .next()
+        .unwrap_or(raw)
+        .trim_end_matches(".git");
+    trimmed.ends_with(&format!("quartz-community/{name}")) || trimmed.ends_with(&format!("/{name}"))
+}
+
+fn is_fonts_plugin_source(source: &serde_json::Value) -> bool {
+    is_community_plugin_source(source, "fonts")
+        || is_community_plugin_source(source, "quartz-fonts")
+}
+
+/// Returns explicit font plugin options from `configuration.fonts` or an enabled
+/// `@quartz-community/fonts` / `@quartz-community/quartz-fonts` plugin entry.
+pub(super) fn fonts_plugin_options(config: &serde_json::Value) -> Option<&serde_json::Value> {
+    let cfg_fonts = &config["configuration"]["fonts"];
+    if cfg_fonts.is_object() {
+        return (cfg_fonts["enabled"].as_bool() != Some(false)).then_some(cfg_fonts);
+    }
+    if cfg_fonts.as_bool() == Some(false) {
+        return None;
+    }
+    config["plugins"].as_array().and_then(|plugins| {
+        plugins.iter().find_map(|p| {
+            (p["enabled"] == true && is_fonts_plugin_source(&p["source"])).then_some(&p["options"])
+        })
+    })
+}
+
+/// Resolves the active font specification for `role` (`fonts` options first,
+/// falling back to `configuration.theme.typography`).
+pub(super) fn resolve_font_spec<'a>(
+    config: &'a serde_json::Value,
+    role: &str,
+) -> Option<&'a serde_json::Value> {
+    if let Some(opts) = fonts_plugin_options(config) {
+        let spec = &opts[role];
+        if font_name(spec).is_some() {
+            return Some(spec);
+        }
+    }
+    if !matches!(role, "title" | "header" | "body" | "code") {
+        return None;
+    }
+    let spec = &config["configuration"]["theme"]["typography"][role];
+    font_name(spec).map(|_| spec)
+}
+
+fn encode_uri_component(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for byte in input.bytes() {
+        if byte.is_ascii_alphanumeric()
+            || matches!(
+                byte,
+                b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')'
+            )
+        {
+            out.push(byte as char);
+        } else {
+            use std::fmt::Write;
+            let _ = write!(&mut out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
+fn default_font_weights(role: &str) -> &'static [u16] {
+    match role {
+        "body" | "code" | "interface" => &[400, 600],
+        _ => &[400, 700],
+    }
+}
+
+fn default_font_italic(role: &str) -> bool {
+    role == "body"
+}
+
+struct MergedGoogleFont<'a> {
+    name: &'a str,
+    weights: BTreeSet<u16>,
+    italic: bool,
+}
+
+/// Builds the Google Fonts CSS2 stylesheet URL matching Quartz v5's font-merging rules
+/// (`weights`, `includeItalic`, `title`/`interface`/`h1..h6`, and `fontOrigin`).
+pub fn google_fonts_href(config: &serde_json::Value) -> Option<String> {
+    (font_origin(config) == "googleFonts")
+        .then(|| font_url(config))
+        .flatten()
+}
+
+fn font_origin(config: &serde_json::Value) -> &str {
+    let theme = &config["configuration"]["theme"];
+    if let Some(origin) = fonts_plugin_options(config).and_then(|o| o["fontOrigin"].as_str()) {
+        return origin;
+    }
+    if theme["fontOrigin"] == "local" {
+        "local"
+    } else if theme["cdnCaching"] == false {
+        "selfHosted"
+    } else {
+        "googleFonts"
+    }
+}
+
+fn download_font_asset(url: &str) -> io::Result<Vec<u8>> {
+    let output = std::process::Command::new("curl")
+        .args([
+            "-q",
+            "-fsS",
+            "--globoff",
+            "--max-time",
+            "25",
+            "--max-filesize",
+            "16777216",
+            url,
+        ])
+        .output()?;
+    if !output.status.success() || output.stdout.is_empty() {
+        return Err(io::Error::other(
+            "Cannot download Google Fonts for self-hosting",
+        ));
+    }
+    Ok(output.stdout)
+}
+
+fn self_host_fonts(url: &str, files: &mut HashMap<String, Vec<u8>>) -> io::Result<()> {
+    let defaults =
+        serde_yaml::from_str(super::embedded::DEFAULT_CONFIG_YAML).map_err(io::Error::other)?;
+    if font_url(&defaults).as_deref() == Some(url) {
+        for (name, bytes) in super::embedded::DEFAULT_FONTS {
+            files.insert(format!("static/fonts/{name}"), bytes.to_vec());
+        }
+        return Ok(());
+    }
+    let css = String::from_utf8(download_font_asset(url)?).map_err(io::Error::other)?;
+    let mut local = String::new();
+    let mut rest = css.as_str();
+    while let Some((prefix, tail)) = rest.split_once("url(") {
+        let (src, end) = tail.split_once(')').ok_or(io::ErrorKind::InvalidData)?;
+        let src = src.trim_matches(['\'', '"']);
+        if !src.starts_with("https://fonts.gstatic.com/") {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let ext = match src.rsplit('.').next() {
+            Some(ext @ ("woff" | "woff2" | "ttf" | "otf")) => ext,
+            _ => return Err(io::ErrorKind::InvalidData.into()),
+        };
+        let name = format!("{}.{ext}", &sha256_hex(src.as_bytes())[..16]);
+        if let std::collections::hash_map::Entry::Vacant(entry) =
+            files.entry(format!("static/fonts/{name}"))
+        {
+            entry.insert(download_font_asset(src)?);
+        }
+        local.push_str(prefix);
+        local.push_str(&format!("url({name})"));
+        rest = end;
+    }
+    if local.is_empty() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    local.push_str(rest);
+    files.insert("static/fonts/quartz-fonts.css".into(), local.into_bytes());
+    Ok(())
+}
+
+fn font_url(config: &serde_json::Value) -> Option<String> {
+    let mut merged: Vec<MergedGoogleFont<'_>> = Vec::new();
+    for role in [
+        "header",
+        "body",
+        "code",
+        "title",
+        "interface",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+    ] {
+        let Some(spec) = resolve_font_spec(config, role) else {
+            continue;
+        };
+        let Some(name) = font_name(spec) else {
+            continue;
+        };
+        let mut weights: BTreeSet<u16> = spec["weights"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_u64().and_then(|n| u16::try_from(n).ok()))
+            .filter(|w| (1..=1000).contains(w))
+            .collect();
+        if weights.is_empty() {
+            weights.extend(default_font_weights(role));
+        }
+        let italic = spec["includeItalic"]
+            .as_bool()
+            .unwrap_or_else(|| default_font_italic(role));
+        if let Some(existing) = merged.iter_mut().find(|e| e.name == name) {
+            existing.weights.extend(weights);
+            existing.italic |= italic;
+        } else {
+            merged.push(MergedGoogleFont {
+                name,
+                weights,
+                italic,
+            });
+        }
+    }
+    if merged.is_empty() {
+        return None;
+    }
+
+    let params: Vec<String> = merged
+        .into_iter()
+        .map(|entry| {
+            let weights: Vec<u16> = entry.weights.into_iter().collect();
+            let default_weight = weights.len() == 1 && weights[0] == 400;
+            let spec = if entry.italic {
+                if default_weight {
+                    format!("{}:ital@0;1", entry.name)
+                } else {
+                    let tuples: Vec<String> = weights
+                        .iter()
+                        .map(|w| format!("0,{w}"))
+                        .chain(weights.iter().map(|w| format!("1,{w}")))
+                        .collect();
+                    format!("{}:ital,wght@{}", entry.name, tuples.join(";"))
+                }
+            } else if default_weight {
+                entry.name.to_string()
+            } else {
+                let list: Vec<String> = weights.iter().map(u16::to_string).collect();
+                format!("{}:wght@{}", entry.name, list.join(";"))
+            };
+            format!("family={}", encode_uri_component(&spec))
+        })
+        .collect();
+
+    Some(format!(
+        "https://fonts.googleapis.com/css2?{}&display=swap",
+        params.join("&")
+    ))
+}
+
+fn read_verified_pack_file(
+    pack_dir: Option<&Path>,
+    rel: &str,
+    expected: &str,
+    fallback_embedded: bool,
+) -> io::Result<Vec<u8>> {
+    if normalize_asset_target(rel).as_ref() != Some(&rel.to_string()) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let data: Vec<u8> = match pack_dir {
+        Some(dir) if !fallback_embedded || dir.join(rel).is_file() => fs::read(dir.join(rel))?,
+        _ => super::embedded::lookup(super::embedded::PACKED_ASSETS, rel)
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, format!("missing embedded {rel}"))
+            })?
+            .to_vec(),
+    };
+    if sha256_hex(&data) != expected {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "assets-pack checksum mismatch",
+        ));
+    }
+    Ok(data)
+}
+
+pub fn emit_component_resources_portable(
+    pack_dir: Option<&Path>,
+    config_path: &Path,
+    overrides_dir: Option<&Path>,
+    output_dir: &Path,
+) -> io::Result<HashedResources> {
+    let manifest_bytes: Vec<u8> = match pack_dir {
+        Some(dir) => fs::read(dir.join("manifest.json"))?,
+        None => super::embedded::lookup(super::embedded::PACKED_ASSETS, "manifest.json")
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "missing embedded manifest.json")
+            })?
+            .to_vec(),
+    };
+    let manifest: AssetsPackManifest = serde_json::from_slice(&manifest_bytes)?;
+
+    let mut res = resources(&manifest)?;
+    let mut files = HashMap::new();
+    for (rel, expected) in &manifest.files {
+        files.insert(
+            rel.clone(),
+            read_verified_pack_file(pack_dir, rel, expected, false)?,
+        );
+    }
+    let raw = fs::read(config_path)?;
+    let changed = sha256_hex(&raw) != manifest.config_sha256;
+    let mut edited = false;
+    let styles_path = overrides_dir
+        .map(|o| o.join("styles"))
+        .filter(|s| s.is_dir());
+    if let Some(ovr) = overrides_dir
+        && styles_path.is_some()
+    {
+        for (rel, hash) in &manifest.overrides {
+            match fs::read(ovr.join(rel)) {
+                Ok(bytes) => edited |= sha256_hex(&bytes) != *hash,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => edited = true,
+                Err(e) => return Err(e),
+            }
+        }
+        if let Some(ref styles) = styles_path
+            && !edited
+        {
+            let mut paths = Vec::new();
+            walk_files(styles, ovr, &mut paths)?;
+            edited = paths.iter().any(|p| {
+                p.extension()
+                    .is_some_and(|ext| ext == "scss" || ext == "css")
+                    && !manifest
+                        .overrides
+                        .contains_key(p.to_string_lossy().as_ref())
+            });
+        }
+    }
+    let root = config_path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    let local = local::DIRS.iter().any(|name| root.join(name).is_dir());
+    let mut extra = 0;
+    if changed || edited || local {
+        let mut config = super::pipeline::parse_config(&raw)?;
+        let theme = local::theme(root, &mut config)?;
+        let css = files
+            .get_mut(&res.index_css)
+            .ok_or(io::ErrorKind::InvalidData)?;
+        if styles_path.is_none() {
+            dynamic::use_stock_styles(css)?;
+        }
+        *css = dynamic::stylesheet(
+            std::str::from_utf8(css).map_err(io::Error::other)?,
+            &config,
+            if edited { styles_path.as_deref() } else { None },
+        )?
+        .into_bytes();
+        if changed || theme.is_some() {
+            dynamic::scripts(&mut files, &mut res, &config, &manifest)?;
+            dynamic::optional_assets(&mut files, &mut res, &config, &manifest, |rel| {
+                let expected = manifest
+                    .optional_files
+                    .get(rel)
+                    .ok_or(io::ErrorKind::InvalidData)?;
+                read_verified_pack_file(pack_dir, rel, expected, true)
+            })?;
+            if font_origin(&config) == "selfHosted"
+                && let Some(url) = font_url(&config)
+            {
+                self_host_fonts(&url, &mut files)?;
+                res.resource_styles
+                    .push("static/fonts/quartz-fonts.css".into());
+            }
+            for rel_path in &mut res.resource_styles {
+                let text =
+                    std::str::from_utf8(files.get(rel_path).ok_or(io::ErrorKind::InvalidData)?)
+                        .map_err(io::Error::other)?;
+                let updated = if text.starts_with("@layer quartz-fonts{") {
+                    Some(dynamic::fonts_layered_css(&config)?)
+                } else if text.starts_with("h1,h2,h3,h4,h5,h6{font-family:") {
+                    Some(dynamic::fonts_unlayered_css(&config)?)
+                } else {
+                    None
+                };
+                if let Some(css_text) = updated {
+                    let bytes = css_text.into_bytes();
+                    let hash = sha256_hex(&bytes);
+                    if manifest.files.get(rel_path).map(String::as_str) != Some(hash.as_str()) {
+                        files.remove(rel_path);
+                        *rel_path = format!("static/resource-style-{}.css", &hash[..8]);
+                        files.insert(rel_path.clone(), bytes);
+                    }
+                }
+            }
+        }
+        if local
+            || config["plugins"].as_array().is_some_and(|plugins| {
+                plugins.iter().any(|p| {
+                    p["enabled"] == true
+                        && p["source"]
+                            .as_str()
+                            .is_some_and(|s| s.starts_with("./plugins/"))
+                })
+            })
+        {
+            local::apply(root, &config, theme.as_deref(), &manifest, &res, &mut files)?;
+            extra = local::copy_public(root, theme.as_deref(), output_dir)?;
+        }
+        if dynamic::plugin_enabled(&config, "short-permalinks") {
+            dynamic::short_assets(&mut files, &res)?;
+        }
+        for (stem, name, ext) in [
+            ("index", &mut res.index_css, "css"),
+            ("component", &mut res.component_css, "css"),
+            ("prescript", &mut res.prescript_js, "js"),
+            ("postscript", &mut res.postscript_js, "js"),
+        ] {
+            let hash = sha256_hex(files.get(name).ok_or(io::ErrorKind::InvalidData)?);
+            if hash != manifest.files[name] {
+                let data = files.remove(name).unwrap();
+                *name = format!("{stem}-{}.{ext}", &hash[..8]);
+                files.insert(name.clone(), data);
+            }
+        }
+    }
+    res.file_count = files.len() + extra;
+    for (rel, bytes) in files {
+        let dst = output_dir.join(rel);
+        if let Some(parent) = dst.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(dst, bytes)?;
+    }
+    Ok(res)
+}
+
+pub fn emit_component_resources(
+    pack_dir: &Path,
+    fixture_dir: &Path,
+    output_dir: &Path,
+) -> io::Result<HashedResources> {
+    emit_component_resources_portable(
+        Some(pack_dir),
+        &fixture_dir.join("quartz.config.yaml"),
+        Some(&fixture_dir.join("overrides")),
+        output_dir,
+    )
+}
+
+pub fn load_hashed_resources_portable(pack_dir: Option<&Path>) -> io::Result<HashedResources> {
+    let manifest_bytes: Vec<u8> = match pack_dir {
+        Some(dir) => fs::read(dir.join("manifest.json"))?,
+        None => super::embedded::lookup(super::embedded::PACKED_ASSETS, "manifest.json")
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "missing embedded manifest.json")
+            })?
+            .to_vec(),
+    };
+    resources(&serde_json::from_slice(&manifest_bytes)?)
+}
+
+pub fn load_hashed_resources(pack_dir: &Path) -> io::Result<HashedResources> {
+    load_hashed_resources_portable(Some(pack_dir))
+}
+
+fn resources(manifest: &AssetsPackManifest) -> io::Result<HashedResources> {
+    let get_named = |key: &str| {
+        manifest
+            .named
+            .get(key)
+            .filter(|rel| manifest.files.contains_key(*rel))
+            .cloned()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, format!("missing {key}")))
+    };
+    Ok(HashedResources {
+        file_count: manifest.files.len(),
+        index_css: get_named("index.css")?,
+        component_css: get_named("component.css")?,
+        prescript_js: get_named("prescript.js")?,
+        postscript_js: get_named("postscript.js")?,
+        resource_styles: manifest.resource_styles.clone(),
+        resource_after: manifest.resource_after.clone(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn emits_static_overrides_pele_favicon_and_assets_pack() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let fixture = repo.join("fixtures/site");
+        let out = std::env::temp_dir().join(format!("quartz-assets-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&out);
+        fs::create_dir_all(&out).unwrap();
+
+        let static_files = emit_static(
+            &repo.join("packages/quartz/quartz/static"),
+            Some(&fixture.join("overrides/static")),
+            &[],
+            &out,
+        )
+        .unwrap();
+        assert!(static_files.iter().any(|p| p.ends_with("example.txt")));
+        assert_eq!(
+            fs::read(fixture.join("overrides/static/example.txt")).unwrap(),
+            fs::read(out.join("static/example.txt")).unwrap()
+        );
+
+        let pele_dir = repo.join("packages/quartz/node_modules/pele/dist/esm");
+        let plugin_files =
+            emit_plugin_assets(&[(&pele_dir, "obsidian-flavored-markdown/pele")], &out).unwrap();
+        assert!(!plugin_files.is_empty());
+        assert!(
+            out.join("static/plugins/obsidian-flavored-markdown/pele/core.js")
+                .is_file()
+        );
+
+        let fav = emit_favicon(&repo.join("packages/quartz/quartz/static/icon.png"), &out).unwrap();
+        assert_eq!(fs::metadata(fav).unwrap().len(), 2837);
+
+        let res = emit_component_resources(&repo.join("rust/assets-pack"), &fixture, &out).unwrap();
+        assert!(out.join(&res.index_css).is_file());
+        assert!(out.join(&res.component_css).is_file());
+        assert!(out.join(&res.prescript_js).is_file());
+        assert!(out.join(&res.postscript_js).is_file());
+
+        // Test content asset slugification and copy cleanly using a temp directory.
+        let fake_content = out.join("_fake_content");
+        fs::create_dir_all(fake_content.join("Attachments")).unwrap();
+        fs::write(fake_content.join("Attachments/My Photo.png"), b"PNGDATA").unwrap();
+        fs::write(fake_content.join("Note.md"), b"# Note").unwrap();
+        fs::write(fake_content.join("Board.canvas"), b"{}").unwrap();
+        let copied = emit_content_assets(
+            &fake_content,
+            &[
+                "Attachments/My Photo.png".into(),
+                "Note.md".into(),
+                "Board.canvas".into(),
+            ],
+            &[".base", ".canvas"],
+            &out,
+        )
+        .unwrap();
+        assert_eq!(copied.len(), 1);
+        assert_eq!(
+            fs::read(out.join("attachments/my-photo.png")).unwrap(),
+            b"PNGDATA"
+        );
+
+        let _ = fs::remove_dir_all(&out);
+    }
+
+    #[test]
+    fn builds_google_fonts_urls_and_applies_fonts_plugin_overrides() {
+        let fixture_cfg: serde_json::Value = serde_yaml::from_str(
+            &fs::read_to_string(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../fixtures/site/quartz.config.yaml"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            google_fonts_href(&fixture_cfg).as_deref(),
+            Some(
+                "https://fonts.googleapis.com/css2?family=Inter%3Aital%2Cwght%400%2C400%3B0%2C600%3B0%2C700%3B1%2C400%3B1%2C600%3B1%2C700&family=JetBrains%20Mono%3Awght%40400%3B600&display=swap"
+            )
+        );
+
+        let split_cfg = serde_json::json!({
+            "configuration": {
+                "theme": {
+                    "fontOrigin": "googleFonts",
+                    "cdnCaching": true,
+                    "typography": {
+                        "title": "Playfair Display",
+                        "header": "Outfit",
+                        "body": { "name": "Lora", "weights": [400, 700], "includeItalic": false }
+                    }
+                },
+                "fonts": {
+                    "interface": "Plus Jakarta Sans",
+                    "h1": { "name": "Fraunces", "weights": [400] }
+                }
+            }
+        });
+        assert_eq!(
+            google_fonts_href(&split_cfg).as_deref(),
+            Some(
+                "https://fonts.googleapis.com/css2?family=Outfit%3Awght%40400%3B700&family=Lora%3Awght%40400%3B700&family=Playfair%20Display%3Awght%40400%3B700&family=Plus%20Jakarta%20Sans%3Awght%40400%3B600&family=Fraunces&display=swap"
+            )
+        );
+
+        let manifest: serde_json::Value = serde_json::from_slice(
+            crate::units::embedded::lookup(crate::units::embedded::PACKED_ASSETS, "manifest.json")
+                .unwrap(),
+        )
+        .unwrap();
+        let index_key = manifest["named"]["index.css"].as_str().unwrap();
+        let packed_css = std::str::from_utf8(
+            crate::units::embedded::lookup(crate::units::embedded::PACKED_ASSETS, index_key)
+                .unwrap(),
+        )
+        .unwrap();
+        let css = dynamic::stylesheet(packed_css, &split_cfg, None).unwrap();
+        assert!(css.contains(r#"--titleFont:"Playfair Display""#));
+        assert!(css.contains(r#"--headerFont:"Outfit""#));
+        assert!(css.contains(r#"--bodyFont:"Lora""#));
+        assert!(css.contains(r#"--font-interface:"Plus Jakarta Sans""#));
+        let layered = dynamic::fonts_layered_css(&split_cfg).unwrap();
+        assert!(layered.contains("--titleFont:Playfair Display"));
+        assert!(layered.contains("--headerFont:Outfit"));
+        assert!(layered.contains("--bodyFont:Lora"));
+        assert!(layered.contains("--font-interface:Plus Jakarta Sans"));
+        assert!(layered.contains("--h1-font:Fraunces"));
+        let unlayered = dynamic::fonts_unlayered_css(&split_cfg).unwrap();
+        assert!(unlayered.contains("h1{font-family:Fraunces}"));
+        assert!(unlayered.contains("h2{font-family:Outfit}"));
+
+        let local_override = serde_json::json!({
+            "configuration": {
+                "theme": { "fontOrigin": "googleFonts", "cdnCaching": true, "typography": { "header": "Inter" } },
+                "fonts": { "fontOrigin": "local" }
+            }
+        });
+        assert!(google_fonts_href(&local_override).is_none());
+    }
+}
