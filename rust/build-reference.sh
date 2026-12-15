@@ -10,8 +10,8 @@ case $1 in
 esac
 mkdir "$work/original"
 cp "$config" "$work/quartz.config.yaml"
-cp -a "$core"/{quartz,quartz.ts,package.json,tsconfig.json} "$work/original/"
-cp -a "$core/docs" "$work/content"
+git -C "$core" archive HEAD quartz quartz.ts package.json tsconfig.json docs | tar -x -C "$work/original"
+mv "$work/original/docs" "$work/content"
 cp "$config" "$work/original/quartz.config.yaml"
 ln -s "$core/node_modules" "$work/original/node_modules"
 git init -q "$work"
