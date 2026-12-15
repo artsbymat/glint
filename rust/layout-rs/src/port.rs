@@ -303,12 +303,19 @@ fn page(d: &V) -> Option<V> {
         }
     }
     let frame = match s(&d["frame"]) {
+        "canvas" => "canvas",
         "minimal" => "minimal",
         "full-width" => "full-width",
         _ => "default",
     };
+    out.push('>');
+    if frame == "canvas" {
+        out.push_str("<style>");
+        out.push_str(ASSETS["canvasCss"].as_str()?);
+        out.push_str("</style>");
+    }
     out.push_str(&format!(
-        r#"><div id="quartz-root" class="page" data-frame="{frame}"><div id="quartz-body">"#
+        r#"<div id="quartz-root" class="page" data-frame="{frame}"><div id="quartz-body">"#
     ));
     let aside = |out: &mut String, key: &str| -> Option<()> {
         out.push_str(&format!("<aside class=\"{key} sidebar\""));
@@ -322,7 +329,15 @@ fn page(d: &V) -> Option<V> {
         out.push_str("</aside>");
         Some(())
     };
-    if frame == "minimal" {
+    if frame == "canvas" {
+        out.push_str(r#"<div class="center canvas-frame">"#);
+        out.push_str(ASSETS["canvasToggle"].as_str()?);
+        out.push_str(r#"<aside class="canvas-sidebar">"#);
+        render(&mut out, &d["left"], false)?;
+        out.push_str(r#"</aside><div class="canvas-stage">"#);
+        render(&mut out, &d["body"], false)?;
+        out.push_str("</div></div>");
+    } else if frame == "minimal" {
         out.push_str(r#"<main class="center minimal">"#);
         render(&mut out, &d["body"], false)?;
         out.push_str("</main>");
@@ -351,7 +366,9 @@ fn page(d: &V) -> Option<V> {
             aside(&mut out, "right")?;
         }
     }
-    render(&mut out, &d["footer"], false)?;
+    if frame != "canvas" {
+        render(&mut out, &d["footer"], false)?;
+    }
     out.push_str("</div></div></body>");
     render(&mut out, &d["scripts"], false)?;
     out.push_str("</html>");
@@ -407,9 +424,9 @@ fn virtual_pages(d: &V, folder: bool) -> Option<V> {
         let slug = f["slug"].as_str()?;
         let rel = s(&f["relativePath"]);
         if slug.starts_with('/')
-            || slug.contains("..")
+            || slug.split('/').any(|seg| seg == "..")
             || rel.starts_with('/')
-            || rel.contains("..")
+            || rel.split(['/', '\\']).any(|seg| seg == "..")
         {
             return None;
         }
@@ -467,8 +484,11 @@ fn virtual_pages(d: &V, folder: bool) -> Option<V> {
             }
         } else {
             for tag in f["frontmatter"]["tags"].as_array().into_iter().flatten() {
+                let Some(tag_str) = tag.as_str() else {
+                    continue;
+                };
                 let mut prefix = String::new();
-                for (j, part) in tag.as_str()?.split('/').enumerate() {
+                for (j, part) in tag_str.split('/').enumerate() {
                     if j > 0 {
                         prefix.push('/')
                     }
@@ -497,7 +517,7 @@ fn virtual_pages(d: &V, folder: bool) -> Option<V> {
         }
         if d["prefix"] == true {
             let k = if folder { "folderLabel" } else { "tagLabel" };
-            json!(format!("{}: {label}", s(&d[k])))
+            json!(format!("{}: {label}", d[k].as_str().unwrap_or("undefined")))
         } else {
             json!(label)
         }
