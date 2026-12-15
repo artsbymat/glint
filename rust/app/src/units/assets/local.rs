@@ -1,0 +1,523 @@
+use super::super::embedded::{COMPONENT_SOURCES, lookup};
+use super::*;
+use serde_json::Value;
+use std::io::Write;
+
+pub(crate) const PALETTES: &[(&str, &str)] = &[
+    ("catppuccin", include_str!("palettes/catppuccin.yaml")),
+    ("nord", include_str!("palettes/nord.yaml")),
+    ("tokyo-night", include_str!("palettes/tokyo-night.yaml")),
+];
+pub(crate) const DIRS: [&str; 5] = ["assets", "static", "components", "themes", "plugins"];
+pub(crate) fn component_names() -> BTreeSet<&'static str> {
+    COMPONENT_SOURCES
+        .iter()
+        .filter_map(|(p, _)| p.split_once('/').map(|x| x.0))
+        .collect()
+}
+pub(crate) fn check_name(s: &str) -> io::Result<()> {
+    if s.is_empty()
+        || !s
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+    {
+        return Err(io::Error::other(
+            "Use letters, digits, underscores or hyphens for local names",
+        ));
+    }
+    Ok(())
+}
+pub(crate) fn safe_dir(path: &Path) -> io::Result<()> {
+    match fs::create_dir(path) {
+        Err(e)
+            if e.kind() == io::ErrorKind::AlreadyExists && fs::symlink_metadata(path)?.is_dir() =>
+        {
+            Ok(())
+        }
+        other => other,
+    }
+}
+fn validate(root: &Path, path: &Path) -> io::Result<()> {
+    let mut current = root.to_owned();
+    for part in path
+        .strip_prefix(root)
+        .map_err(io::Error::other)?
+        .components()
+    {
+        let std::path::Component::Normal(part) = part else {
+            return Err(io::ErrorKind::InvalidInput.into());
+        };
+        current.push(part);
+        match fs::symlink_metadata(&current) {
+            Ok(m) if m.is_symlink() => {
+                return Err(io::Error::other(
+                    "Symlinks are not supported in local assets",
+                ));
+            }
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+fn list(root: &Path, dir: &Path) -> io::Result<Vec<PathBuf>> {
+    validate(root, dir)?;
+    let mut paths = vec![];
+    if dir.is_dir() {
+        walk_files(dir, dir, &mut paths)?;
+    }
+    paths.retain(|p| !p.iter().any(|s| s.to_string_lossy().starts_with('.')));
+    Ok(paths)
+}
+fn yaml(path: &Path) -> io::Result<Value> {
+    serde_yaml::from_slice(&fs::read(path)?)
+        .map_err(|_| io::Error::other("Invalid local asset YAML"))
+}
+fn merge(base: &mut Value, patch: Value) {
+    if let (Some(dst), Some(src)) = (base.as_object_mut(), patch.as_object()) {
+        for (k, v) in src {
+            merge(dst.entry(k).or_insert(Value::Null), v.clone());
+        }
+    } else {
+        *base = patch;
+    }
+}
+pub(crate) fn theme(root: &Path, cfg: &mut Value) -> io::Result<Option<PathBuf>> {
+    let Some(name) = cfg["configuration"]["theme"]["name"].as_str() else {
+        return Ok(None);
+    };
+    if name == "default" || name.is_empty() {
+        return Ok(None);
+    }
+    check_name(name)?;
+    let dir = root.join("themes").join(name);
+    let path = dir.join("theme.yaml");
+    validate(root, &path)?;
+    let mut patch = if !path.try_exists()?
+        && let Some((_, palette)) = PALETTES.iter().find(|(id, _)| *id == name)
+    {
+        serde_yaml::from_str(palette).map_err(io::Error::other)?
+    } else {
+        yaml(&path)?
+    };
+    if !patch.is_object() {
+        return Err(io::Error::other("theme.yaml must contain a mapping"));
+    }
+    let theme = &mut cfg["configuration"]["theme"];
+    if !theme["overrides"].is_null() && !theme["overrides"].is_object() {
+        return Err(io::Error::other("Theme overrides must be a mapping"));
+    }
+    for key in ["colors", "typography", "fontOrigin", "cdnCaching"] {
+        if !patch[key].is_null() {
+            merge(&mut theme[key], patch[key].take());
+        }
+    }
+    if !theme["overrides"].is_null() {
+        let overrides = theme["overrides"].take();
+        merge(theme, overrides);
+    }
+    Ok(Some(dir))
+}
+
+pub(crate) fn protect_output(config: &Path, out: &Path) -> io::Result<()> {
+    let root = config
+        .parent()
+        .ok_or(io::ErrorKind::InvalidInput)?
+        .canonicalize()?;
+    let dest = out.canonicalize()?;
+    for name in DIRS
+        .into_iter()
+        .chain([".quartz", "assets-pack", "overrides"])
+    {
+        let source = root.join(name);
+        if dest.starts_with(&source) || source.starts_with(&dest) {
+            return Err(io::Error::other(
+                "Output overlaps a project source directory",
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn icon(root: &Path) -> io::Result<Option<PathBuf>> {
+    for rel in ["static/icon.png", "assets/images/icon.png"] {
+        let path = root.join(rel);
+        validate(root, &path)?;
+        if path.is_file() {
+            return Ok(Some(path));
+        }
+    }
+    Ok(None)
+}
+
+pub(super) fn copy_public(root: &Path, theme: Option<&Path>, out: &Path) -> io::Result<usize> {
+    let mut dirs = vec![
+        (root.join("static"), PathBuf::new()),
+        (root.join("assets/fonts"), "static/fonts".into()),
+        (root.join("assets/images"), "static/images".into()),
+    ];
+    if let Some(dir) = theme {
+        dirs.push((dir.join("fonts"), "static/theme/fonts".into()));
+    }
+    let mut count = 0;
+    for (dir, prefix) in dirs {
+        for path in list(root, &dir)? {
+            let dst = out.join(&prefix).join(&path);
+            if dst.exists() && dst != out.join("favicon.ico") {
+                return Err(io::Error::other(
+                    "Local static asset conflicts with a generated file",
+                ));
+            }
+            copy_creating_parent(&dir.join(path), &dst)?;
+            count += 1;
+        }
+    }
+    Ok(count)
+}
+
+fn style(root: &Path, path: &Path) -> io::Result<String> {
+    validate(root, path)?;
+    let text = fs::read_to_string(path)?;
+    if path.extension().is_some_and(|e| e == "css") {
+        return Ok(text);
+    }
+    let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    let compile = || dynamic::compile_scss_entry(&text, parent, parent);
+    // Imports can change independently. Never serve a cached result for those entries.
+    if text.contains("@use") || text.contains("@import") {
+        return compile();
+    }
+    let key = sha256_hex(format!("scss-v1\n{text}").as_bytes());
+    let cache = root.join(".quartz/cache");
+    let file = cache.join(format!("{key}.css"));
+    validate(root, &file)?;
+    if let Ok(bytes) = fs::read_to_string(&file)
+        && let Some((hash, css)) = bytes.split_once('\n')
+        && sha256_hex(css.as_bytes()) == hash
+    {
+        return Ok(css.into());
+    }
+    let css = compile()?;
+    if safe_dir(&root.join(".quartz")).is_ok()
+        && safe_dir(&cache).is_ok()
+        && let Ok(mut f) = fs::File::create_new(file)
+    {
+        let _ = write!(f, "{}\n{css}", sha256_hex(css.as_bytes()));
+    }
+    Ok(css)
+}
+type Files = HashMap<String, Vec<u8>>;
+fn module(files: &mut Files, name: &str, code: String) -> String {
+    let file = format!(
+        "static/scripts/{name}-{}.js",
+        &sha256_hex(code.as_bytes())[..12]
+    );
+    files.insert(file.clone(), code.into_bytes());
+    format!(
+        "await import(\"./{file}\").catch(error => console.error(\"Quartz module {name} failed\", error));\n"
+    )
+}
+
+#[derive(Deserialize)]
+struct Styles {
+    hash: String,
+    ranges: HashMap<String, [usize; 2]>,
+}
+
+pub(super) fn apply(
+    root: &Path,
+    cfg: &Value,
+    theme: Option<&Path>,
+    manifest: &AssetsPackManifest,
+    res: &HashedResources,
+    files: &mut Files,
+) -> io::Result<()> {
+    let mut css = String::new();
+    let mut scripts = String::new();
+    let (mut post, extras) = components(root, cfg, manifest, res, files, &mut scripts)?;
+    plugins(root, cfg, files, &mut css, &mut scripts)?;
+    if let Some(dir) = theme {
+        for path in [
+            dir.join("style.scss"),
+            dir.join("theme.css"),
+            dir.join("style.css"),
+        ] {
+            if path.is_file() {
+                css.push_str(&style(root, &path)?);
+            }
+        }
+        let components = dir.join("components");
+        for file in list(root, &components)? {
+            if let Some(name) = file.file_stem().and_then(|s| s.to_str())
+                && dynamic::plugin_enabled(cfg, name)
+                && matches!(
+                    file.extension().and_then(|s| s.to_str()),
+                    Some("css" | "scss")
+                )
+            {
+                css.push_str(&style(root, &components.join(file))?);
+            }
+        }
+    }
+    for path in extras {
+        css.push_str(&style(root, &path)?);
+    }
+    let styles = root.join("assets/styles");
+    for path in list(root, &styles)? {
+        if path
+            .file_name()
+            .is_some_and(|s| s.to_string_lossy().starts_with('_'))
+            || !matches!(
+                path.extension().and_then(|s| s.to_str()),
+                Some("css" | "scss")
+            )
+        {
+            continue;
+        }
+        css.push_str(&style(root, &styles.join(path))?);
+    }
+    let js = root.join("assets/scripts");
+    for path in list(root, &js)? {
+        if path.extension().is_some_and(|s| s == "js") {
+            scripts.push_str(&module(files, "custom", fs::read_to_string(js.join(path))?));
+        }
+    }
+    files
+        .get_mut(&res.index_css)
+        .ok_or(io::ErrorKind::InvalidData)?
+        .extend_from_slice(css.as_bytes());
+
+    // Extensions register handlers after built-ins but before SPA emits its first nav.
+    if !scripts.is_empty() {
+        let at = post
+            .find("]);\n")
+            .map(|i| i + 4)
+            .ok_or_else(|| io::Error::other("Unsupported postscript layout for local modules"))?;
+        post.insert_str(at, &scripts);
+    }
+    files.insert(res.postscript_js.clone(), post.into_bytes());
+    Ok(())
+}
+
+fn components(
+    root: &Path,
+    cfg: &Value,
+    manifest: &AssetsPackManifest,
+    res: &HashedResources,
+    files: &mut Files,
+    scripts: &mut String,
+) -> io::Result<(String, Vec<PathBuf>)> {
+    let mut post = String::from_utf8(
+        files
+            .remove(&res.postscript_js)
+            .ok_or(io::ErrorKind::InvalidData)?,
+    )
+    .map_err(io::Error::other)?;
+    let mut component = files
+        .remove(&res.component_css)
+        .ok_or(io::ErrorKind::InvalidData)?;
+    let map: Styles =
+        serde_json::from_slice(include_bytes!("../../../../component-sources/styles.json"))?;
+    let mut changes = vec![];
+    let mut extras = vec![];
+    let mut early = false;
+    for name in component_names() {
+        if !dynamic::plugin_enabled(cfg, name) {
+            continue;
+        }
+        let dir = root.join("components").join(name);
+        validate(root, &dir)?;
+        if !dir.is_dir() {
+            continue;
+        }
+        let path = dir.join("style.scss");
+        if path.is_file() {
+            validate(root, &path)?;
+            let rel = format!("{name}/style.scss");
+            let replacement =
+                if lookup(COMPONENT_SOURCES, &rel) == Some(fs::read(&path)?.as_slice()) {
+                    None
+                } else {
+                    Some(style(root, &path)?)
+                };
+            if let Some(replacement) = replacement {
+                let [start, end] = if let Some(range) = map.ranges.get(name) {
+                    if manifest.files.get(&res.component_css) != Some(&map.hash) {
+                        return Err(io::Error::other(
+                            "Cannot replace a component in an incompatible CSS pack",
+                        ));
+                    }
+                    *range
+                } else {
+                    let original = if name == "tag-list" {
+                        include_bytes!("tag-list.css").as_slice()
+                    } else {
+                        let rel = manifest
+                            .optional_styles
+                            .get(&format!("plugin:{name}"))
+                            .ok_or(io::ErrorKind::InvalidData)?;
+                        lookup(super::super::embedded::PACKED_ASSETS, rel)
+                            .ok_or(io::ErrorKind::InvalidData)?
+                    };
+                    let start = component
+                        .windows(original.len())
+                        .position(|w| w == original)
+                        .ok_or(io::ErrorKind::InvalidData)?;
+                    [start, start + original.len()]
+                };
+                changes.push((start, end, replacement));
+            }
+        }
+        let script = dir.join("script.js");
+        if script.is_file() {
+            validate(root, &script)?;
+            if matches!(name, "darkmode" | "reader-mode") {
+                early = true;
+            } else {
+                let owner = format!("plugin:{name}");
+                for (file, _) in manifest.script_owners.iter().filter(|(_, o)| **o == owner) {
+                    post = post
+                        .split_inclusive('\n')
+                        .filter(|l| !l.contains(file))
+                        .collect();
+                    files.remove(file);
+                }
+                let mut code = fs::read_to_string(script)?;
+                if name == "search" && code.contains("flexsearch") {
+                    let vendor = include_bytes!("../../../../component-sources/flexsearch.js");
+                    let filename = format!("flexsearch-{}.js", &sha256_hex(vendor)[..12]);
+                    files.insert(format!("static/scripts/{filename}"), vendor.to_vec());
+                    for quote in ['\'', '"'] {
+                        code = code.replace(
+                            &format!("from {quote}flexsearch{quote}"),
+                            &format!("from \"./{filename}\""),
+                        );
+                    }
+                }
+                scripts.push_str(&module(files, name, code));
+            }
+        }
+        if dir.join("extra.scss").is_file() {
+            extras.push(dir.join("extra.scss"));
+        }
+        let extra = dir.join("extra.js");
+        if extra.is_file() {
+            validate(root, &extra)?;
+            scripts.push_str(&module(
+                files,
+                &format!("{name}-extra"),
+                fs::read_to_string(extra)?,
+            ));
+        }
+    }
+    if early {
+        let mut pre = String::new();
+        for name in ["darkmode", "reader-mode"] {
+            if !dynamic::plugin_enabled(cfg, name) {
+                continue;
+            }
+            let rel = format!("{name}/script.js");
+            let path = root.join("components").join(&rel);
+            let code = if path.is_file() {
+                fs::read_to_string(path)?
+            } else {
+                String::from_utf8(
+                    lookup(COMPONENT_SOURCES, &rel)
+                        .ok_or(io::ErrorKind::InvalidData)?
+                        .to_vec(),
+                )
+                .map_err(io::Error::other)?
+            };
+            pre.push_str(&format!("(function(){{\n{code}\n}})();\n"));
+        }
+        files.insert(res.prescript_js.clone(), pre.into_bytes());
+    }
+    changes.sort_unstable();
+    for (start, end, value) in changes.into_iter().rev() {
+        if start > end || end > component.len() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        component.splice(start..end, value.bytes());
+    }
+    files.insert(res.component_css.clone(), component);
+    Ok((post, extras))
+}
+
+fn plugins(
+    root: &Path,
+    cfg: &Value,
+    files: &mut Files,
+    css: &mut String,
+    scripts: &mut String,
+) -> io::Result<()> {
+    for plugin in cfg["plugins"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| p["enabled"] == true)
+    {
+        let Some(name) = plugin["source"]
+            .as_str()
+            .and_then(|s| s.strip_prefix("./plugins/"))
+        else {
+            continue;
+        };
+        check_name(name)?;
+        let dir = root.join("plugins").join(name);
+        let path = dir.join("plugin.yaml");
+        validate(root, &path)?;
+        let mut spec = yaml(&path)?;
+        if !spec["assets"].is_object() {
+            return Err(io::Error::other("plugin.yaml requires an assets mapping"));
+        }
+        if spec["name"] != name {
+            return Err(io::Error::other("Plugin name must match its directory"));
+        }
+        if [&spec["options"], &plugin["options"]]
+            .iter()
+            .any(|opt| !opt.is_null() && !opt.is_object())
+        {
+            return Err(io::Error::other("Plugin options must be a mapping"));
+        }
+        let mut options = spec["options"].take();
+        if options.is_null() {
+            options = serde_json::json!({});
+        }
+        if !plugin["options"].is_null() {
+            merge(&mut options, plugin["options"].clone());
+        }
+        for kind in ["styles", "scripts"] {
+            if spec["assets"][kind].is_null() {
+                continue;
+            }
+            let paths: Vec<String> = serde_json::from_value(spec["assets"][kind].take())?;
+            for (i, rel) in paths.iter().enumerate() {
+                if rel.contains('\\')
+                    || rel
+                        .split('/')
+                        .any(|part| part.starts_with('.') || part.is_empty())
+                {
+                    return Err(io::Error::other("Expected a relative plugin asset path"));
+                }
+                let path = dir.join(rel);
+                validate(root, &path)?;
+                if !path.starts_with(&dir) || Path::new(rel).is_absolute() {
+                    return Err(io::ErrorKind::InvalidInput.into());
+                }
+                match (kind, path.extension().and_then(|e| e.to_str())) {
+                    ("styles", Some("css" | "scss")) => css.push_str(&style(root, &path)?),
+                    ("scripts", Some("js")) => scripts.push_str(&module(
+                        files,
+                        &format!("plugin-{name}-{i}"),
+                        format!(
+                            "const pluginOptions = {options};\n{}",
+                            fs::read_to_string(path)?
+                        ),
+                    )),
+                    _ => return Err(io::Error::other("Invalid browser plugin asset type")),
+                }
+            }
+        }
+    }
+    Ok(())
+}

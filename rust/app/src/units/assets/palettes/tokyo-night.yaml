@@ -1,0 +1,18 @@
+name: tokyo-night
+colors:
+  lightMode:
+    light: "#e1e2e7"
+    lightgray: "#c4c8da"
+    gray: "#737aa2"
+    darkgray: "#414868"
+    dark: "#343b58"
+    secondary: "#34548a"
+    tertiary: "#166775"
+  darkMode:
+    light: "#1a1b26"
+    lightgray: "#292e42"
+    gray: "#737aa2"
+    darkgray: "#a9b1d6"
+    dark: "#c0caf5"
+    secondary: "#7aa2f7"
+    tertiary: "#7dcfff"

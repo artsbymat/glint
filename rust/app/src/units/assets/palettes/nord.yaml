@@ -1,0 +1,18 @@
+name: nord
+colors:
+  lightMode:
+    light: "#eceff4"
+    lightgray: "#e5e9f0"
+    gray: "#67748b"
+    darkgray: "#434c5e"
+    dark: "#2e3440"
+    secondary: "#5e81ac"
+    tertiary: "#527878"
+  darkMode:
+    light: "#2e3440"
+    lightgray: "#3b4252"
+    gray: "#8995a9"
+    darkgray: "#d8dee9"
+    dark: "#eceff4"
+    secondary: "#88c0d0"
+    tertiary: "#a3be8c"
