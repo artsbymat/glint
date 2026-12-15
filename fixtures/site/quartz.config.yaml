@@ -1,0 +1,77 @@
+configuration:
+  pageTitle: Example Garden
+  locale: en-US
+  ignorePatterns: []
+  analytics:
+    provider: plausible
+  prefetch: viewport
+  contentIndex:
+    enableSiteMap: true
+    enableRSS: true
+  baseUrl: example.com
+  enableSPA: true
+  enablePopovers: true
+  theme:
+    fontOrigin: googleFonts
+    cdnCaching: true
+    typography:
+      header: Inter
+      body: Inter
+      code: JetBrains Mono
+    colors:
+      lightMode:
+        secondary: "#284b63"
+      darkMode:
+        secondary: "#7b97aa"
+plugins:
+  - source: "@quartz-community/content-page"
+    enabled: true
+  - source: "@quartz-community/created-modified-date"
+    enabled: true
+  - source: "@quartz-community/github-flavored-markdown"
+    enabled: true
+  - source: "@quartz-community/obsidian-flavored-markdown"
+    enabled: true
+  - source: "@quartz-community/syntax-highlighting"
+    enabled: true
+  - source: "@quartz-community/latex"
+    enabled: true
+  - source: "@quartz-community/explicit-publish"
+    enabled: true
+  - source: "@quartz-community/unlisted-pages"
+    enabled: true
+  - source: "@quartz-community/favicon"
+    enabled: true
+  - source: "@quartz-community/cname"
+    enabled: true
+  - source: "@quartz-community/og-image"
+    enabled: true
+  - source: "@quartz-community/canvas-page"
+    enabled: true
+  - source: "@quartz-community/bases-page"
+    enabled: true
+  - source: "@quartz-community/tag-page"
+    enabled: true
+  - source: "@quartz-community/table-of-contents"
+    enabled: true
+    layout: {position: right}
+  - source: "@quartz-community/breadcrumbs"
+    enabled: true
+    layout: {position: beforeBody}
+  - source: "@quartz-community/darkmode"
+    enabled: true
+  - source: "@quartz-community/reader-mode"
+    enabled: true
+  - source: "@quartz-community/explorer"
+    enabled: true
+  - source: "@quartz-community/graph"
+    enabled: true
+  - source: "@quartz-community/search"
+    enabled: true
+  - source: "@quartz-community/encrypted-pages"
+    enabled: true
+    options:
+      iterations: 600000
+      passwordField: password
+      outputPath: static/encryptedContentIndex.json
+      unlistWhenEncrypted: false
