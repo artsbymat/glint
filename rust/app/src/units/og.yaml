@@ -1,0 +1,17 @@
+# Active theme palette: lightMode or darkMode
+colorScheme: lightMode
+# Override individual tokens with "#RRGGBB".
+colors: {}
+# Example: fonts/title.ttf and fonts/body.otf
+titleFont: null
+bodyFont: null
+# PNG relative to the theme directory, or null for the site icon
+icon: null
+showIcon: true
+showDate: true
+showTags: true
+showDescription: true
+padding: 40
+gap: 24
+titleSize: 72
+descriptionSize: 36

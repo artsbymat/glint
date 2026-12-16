@@ -1,0 +1,30 @@
+/* Unspecified positions follow the native Quartz card layout. */
+.card {
+  background: var(--light);
+  color: var(--dark);
+}
+
+.card > * {
+  position: absolute;
+}
+
+img {
+  width: 56px;
+  height: 56px;
+}
+
+header {
+  font-size: 32px;
+  color: var(--gray);
+}
+
+h1 {
+  font-size: var(--titleSize);
+  font-weight: 700;
+  color: var(--dark);
+}
+
+p {
+  font-size: var(--descriptionSize);
+  color: var(--darkgray);
+}
