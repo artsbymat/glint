@@ -2400,7 +2400,7 @@ fn render_external_link_html(
         ""
     };
     let icon = if ctx.external_link_icon {
-        r#"<svg aria-hidden="true" class="external-icon" style="max-width:0.8em;max-height:0.8em" viewBox="0 0 512 512"><path d="M320 0H288V64h32 82.7L201.4 265.4 178.7 288 224 333.3l22.6-22.6L448 109.3V192v32h64V192 32 0H480 320zM32 32H0V64 480v32H32 456h32V480 352 320H424v32 96H64V96h96 32V32H160 32z"></path></svg>"#
+        r#"<svg aria-hidden="true" class="external-icon" style="max-width:0.8em;max-height:0.8em;" viewBox="0 0 512 512"><path d="M320 0H288V64h32 82.7L201.4 265.4 178.7 288 224 333.3l22.6-22.6L448 109.3V192v32h64V192 32 0H480 320zM32 32H0V64 480v32H32 456h32V480 352 320H424v32 96H64V96h96 32V32H160 32z"></path></svg>"#
     } else {
         ""
     };
@@ -2844,6 +2844,7 @@ fn render_table_view(
     view: &BasesView,
     data: &BasesData,
     ctx: &BasesRenderContext<'_>,
+    inline: bool,
 ) -> String {
     let cols = get_columns(view, data, entries);
     let mut out = String::new();
@@ -2869,9 +2870,13 @@ fn render_table_view(
     let rh_style = row_height
         .map(|h| format!(r#" style="--bases-table-row-height:{h};""#))
         .unwrap_or_default();
+    // Quartz wraps Markdown tables only. Standalone Bases handles scrolling itself.
+    if inline {
+        out.push_str(r#"<div class="table-container">"#);
+    }
     let _ = write!(
         out,
-        r#"<div class="table-container"><table class="bases-table" data-view-type="table"{rh_attr}{rh_style}><thead><tr>"#
+        r#"<table class="bases-table" data-view-type="table"{rh_attr}{rh_style}><thead><tr>"#
     );
     for col in &cols {
         let style = view
@@ -2998,7 +3003,10 @@ fn render_table_view(
             render_summary_cells(entries)
         );
     }
-    out.push_str("</table></div></div>");
+    out.push_str("</table></div>");
+    if inline {
+        out.push_str("</div>");
+    }
     out
 }
 
@@ -3098,7 +3106,7 @@ fn render_list_view(
             }
             let _ = write!(
                 out,
-                r#"<span class="bases-group-count">{}</span></div><div class="bases-list">"#,
+                r#"<span class="bases-group-count">{}</span></div><div class="bases-list-group-list">"#,
                 g.entries.len()
             );
             for (idx, e) in g.entries.iter().enumerate() {
@@ -3107,11 +3115,11 @@ fn render_list_view(
             out.push_str("</div></div>");
         }
     } else {
-        out.push_str(r#"<div class="bases-list">"#);
+        out.push_str(r#"<div class="bases-list-group"><div class="bases-list-group-list">"#);
         for (idx, e) in entries.iter().enumerate() {
             out.push_str(&render_item(e, idx + 1));
         }
-        out.push_str("</div>");
+        out.push_str("</div></div>");
     }
     out.push_str("</div>");
     out
@@ -3173,10 +3181,14 @@ fn render_cards_view(
                 if !src.is_empty() && is_color {
                     let _ = write!(cover_style, "background-color:{};", html_escape(&src));
                 } else if !src.is_empty() {
+                    let css_src = src
+                        .replace('\\', "\\\\")
+                        .replace('"', "\\\"")
+                        .replace('\n', "\\a ");
                     let _ = write!(
                         cover_style,
-                        "background-image:url(\"{}\");background-size:{fit};",
-                        html_escape(&src)
+                        "background-image:url(&quot;{}&quot;);background-size:{fit};",
+                        html_escape(&css_src)
                     );
                 }
                 let empty_cls = if src.is_empty() { " is-empty" } else { "" };
@@ -3215,7 +3227,8 @@ fn render_cards_view(
                     if !is_empty_val(&v) {
                         let _ = write!(
                             s,
-                            r#"<div class="bases-card-property"><span class="bases-card-label">{}</span><span class="bases-card-value">{}</span></div>"#,
+                            r#"<div class="bases-card-row" data-property="{}"><span class="bases-card-label">{}</span><span class="bases-card-value">{}</span></div>"#,
+                            html_escape(col),
                             html_escape(&get_column_label(col, data)),
                             render_cell_value(v, ctx, Some(col))
                         );
@@ -3369,6 +3382,19 @@ fn render_board_view(
     out
 }
 
+pub fn render_bases_page(
+    data: &BasesData,
+    ctx: &BasesRenderContext<'_>,
+    links: &mut Vec<String>,
+) -> String {
+    let mut seen = std::collections::HashSet::new();
+    render_views(data, ctx, None, false, None, |entry| {
+        if seen.insert(entry.slug.clone()) {
+            links.push(entry.slug.clone());
+        }
+    })
+}
+
 pub fn render_bases_inline_html(
     data: &BasesData,
     ctx: &BasesRenderContext<'_>,
@@ -3376,6 +3402,18 @@ pub fn render_bases_inline_html(
     view_exact: bool,
     id_prefix: &str,
 ) -> String {
+    render_views(data, ctx, view_name, view_exact, Some(id_prefix), |_| {})
+}
+
+fn render_views(
+    data: &BasesData,
+    ctx: &BasesRenderContext<'_>,
+    view_name: Option<&str>,
+    view_exact: bool,
+    inline_prefix: Option<&str>,
+    mut record: impl FnMut(&ResolvedEntry),
+) -> String {
+    let id_prefix = inline_prefix.unwrap_or("bases");
     let mut views: Vec<&BasesView> = data.views.iter().collect();
     if let Some(vn) = view_name {
         let slug_n = |s: &str| -> String {
@@ -3429,12 +3467,15 @@ pub fn render_bases_inline_html(
     let mut panels = String::new();
     for (i, v) in views.iter().enumerate() {
         let (entries, total) = resolve_bases_entries(data, Some(v), ctx);
+        entries.iter().for_each(&mut record);
         let active_cls = if i == 0 { " is-active" } else { "" };
         let inner = if entries.is_empty() {
             r#"<div class="bases-empty">No data found.</div>"#.into()
         } else {
             match v.view_type.as_str() {
-                "table" => render_table_view(&entries, total, v, data, ctx),
+                "table" => {
+                    render_table_view(&entries, total, v, data, ctx, inline_prefix.is_some())
+                }
                 "list" => render_list_view(&entries, total, v, data, ctx),
                 "cards" => render_cards_view(&entries, total, v, data, ctx),
                 "gallery" => render_gallery_view(&entries, total, v, ctx),
@@ -3541,6 +3582,10 @@ mod tests {
         };
         let html = render_bases_inline_html(&data, &ctx, None, false, "bases-0");
         assert!(html.contains(r#"<div class="bases-view-tabs" role="tablist""#));
+        assert!(html.contains(r#"class="table-container"><table"#));
+        let page = render_bases_page(&data, &ctx, &mut Vec::new());
+        assert!(page.contains(r#"class="bases-table""#));
+        assert!(!page.contains("table-container"));
         assert!(html.contains("All Documentation"));
         assert!(html.contains(r#"class="bases-table-group-header""#));
         assert!(html.contains(">emitter<"));
@@ -3549,6 +3594,29 @@ mod tests {
         assert!(html.contains("bases-board-wrapper"));
         assert!(html.contains("bases-gallery-wrapper"));
         assert!(html.contains("bases-cards-wrapper"));
+        assert!(
+            html.contains(r#"<div class="bases-list-group"><div class="bases-list-group-list">"#)
+        );
+        assert!(!html.contains(r#"<div class="bases-list">"#));
+
+        // Verify Image Cards cover URLs are properly HTML-escaped inside style="..."
+        let img_base = parse_bases_yaml(
+            "views:\n  - type: cards\n    name: Image Cards\n    image: note.image\n    order:\n      - file.name\n",
+        )
+        .unwrap();
+        let mut img_files = files.clone();
+        img_files[0].raw_properties.insert(
+            "image".into(),
+            Value::String("https://images.unsplash.com/photo-1601735479770-bb5de9dbe844".into()),
+        );
+        let img_ctx = BasesRenderContext {
+            files: &img_files,
+            ..ctx
+        };
+        let img_html = render_bases_inline_html(&img_base, &img_ctx, None, false, "bases-img");
+        assert!(img_html.contains(
+            r#"background-image:url(&quot;https://images.unsplash.com/photo-1601735479770-bb5de9dbe844&quot;)"#
+        ));
     }
 
     #[test]
