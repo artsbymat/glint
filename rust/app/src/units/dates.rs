@@ -219,8 +219,14 @@ mod tests {
     #[test]
     fn parses_dates_with_v8_rollover_and_epoch_rules() {
         assert_eq!(call("parseDate", json!({"value": ""})), Value::Null);
-        assert_eq!(call("parseDate", json!({"value": Value::Null})), Value::Null);
-        assert_eq!(call("parseDate", json!({"value": 0})), json!({"invalid": true}));
+        assert_eq!(
+            call("parseDate", json!({"value": Value::Null})),
+            Value::Null
+        );
+        assert_eq!(
+            call("parseDate", json!({"value": 0})),
+            json!({"invalid": true})
+        );
         assert_eq!(
             call("parseDate", json!({"value": "1970-01-01T00:00:00Z"})),
             json!({"invalid": true})
@@ -234,7 +240,10 @@ mod tests {
             json!({"ms": 1795600800000_i64})
         );
         assert_eq!(
-            call("gitRel", json!({"workdir": "/repo", "filePath": "/repo/content/a.md"})),
+            call(
+                "gitRel",
+                json!({"workdir": "/repo", "filePath": "/repo/content/a.md"})
+            ),
             json!("content/a.md")
         );
     }
@@ -329,14 +338,20 @@ mod tests {
             "modified": "2024-06-01T00:00:00Z",
             "published": "2024-06-02T00:00:00Z"
         });
-        let fm_dates =
-            resolve_file_dates(&tracked, Some(&fm), &priority, "modified", now_ms, &mut cache);
+        let fm_dates = resolve_file_dates(
+            &tracked,
+            Some(&fm),
+            &priority,
+            "modified",
+            now_ms,
+            &mut cache,
+        );
         assert_eq!(fm_dates.fallback_dates, Vec::<&str>::new());
         assert_ne!(fm_dates.modified_ms, 1_750_000_000_000_i64);
 
         // Untracked file falls back to filesystem modified time.
-        let fs_mtime = super::system_time_ms(std::fs::metadata(&untracked).unwrap().modified())
-            .unwrap();
+        let fs_mtime =
+            super::system_time_ms(std::fs::metadata(&untracked).unwrap().modified()).unwrap();
         let untracked_dates =
             resolve_file_dates(&untracked, None, &priority, "modified", now_ms, &mut cache);
         assert_eq!(untracked_dates.modified_ms, fs_mtime);
