@@ -1,0 +1,2870 @@
+{
+  "release": "@quartz-community/syntax-highlighting@1.0.5",
+  "mapHash": "45a200f01cef61eefc4c27f48f93c3cd2183bb99ab682fd03feb4fa011b95df9",
+  "overrides": [
+    "cpp",
+    "cpp-macro",
+    "css"
+  ],
+  "version": "4.6.1",
+  "aliases": {
+    "actionscript": "actionscript-3",
+    "as3": "actionscript-3",
+    "ahk1": "ahk",
+    "adoc": "asciidoc",
+    "batch": "bat",
+    "cmd": "bat",
+    "be": "berry",
+    "bird": "bird2",
+    "1c": "bsl",
+    "cdc": "cadence",
+    "chpl": "chapel",
+    "clj": "clojure",
+    "ql": "codeql",
+    "coffeescript": "coffee",
+    "lisp": "common-lisp",
+    "c++": "cpp",
+    "c#": "csharp",
+    "cs": "csharp",
+    "cql": "cypher",
+    "dockerfile": "docker",
+    "elisp": "emacs-lisp",
+    "erl": "erlang",
+    "ftl": "fluent",
+    "f": "fortran-fixed-form",
+    "for": "fortran-fixed-form",
+    "f77": "fortran-fixed-form",
+    "f90": "fortran-free-form",
+    "f95": "fortran-free-form",
+    "f03": "fortran-free-form",
+    "f08": "fortran-free-form",
+    "f18": "fortran-free-form",
+    "f#": "fsharp",
+    "fs": "fsharp",
+    "tscn": "gdresource",
+    "tres": "gdresource",
+    "gd": "gdscript",
+    "gjs": "glimmer-js",
+    "gts": "glimmer-ts",
+    "gql": "graphql",
+    "hbs": "handlebars",
+    "hs": "haskell",
+    "properties": "ini",
+    "js": "javascript",
+    "cjs": "javascript",
+    "mjs": "javascript",
+    "fsl": "jssm",
+    "jl": "julia",
+    "justfile": "just",
+    "kt": "kotlin",
+    "kts": "kotlin",
+    "kql": "kusto",
+    "lean4": "lean",
+    "makefile": "make",
+    "md": "markdown",
+    "mmd": "mermaid",
+    "mips": "mipsasm",
+    "mbt": "moonbit",
+    "mbti": "moonbit",
+    "nar": "narrat",
+    "nf": "nextflow",
+    "nu": "nushell",
+    "objc": "objective-c",
+    "scad": "openscad",
+    "pot": "po",
+    "potx": "po",
+    "ps": "powershell",
+    "ps1": "powershell",
+    "pwsh": "powershell",
+    "protobuf": "proto",
+    "jade": "pug",
+    "py": "python",
+    "perl6": "raku",
+    "ruby-signature": "rbs",
+    "regex": "regexp",
+    "rb": "ruby",
+    "rs": "rust",
+    "1c-query": "sdbl",
+    "shader": "shaderlab",
+    "bash": "shellscript",
+    "sh": "shellscript",
+    "shell": "shellscript",
+    "zsh": "shellscript",
+    "console": "shellsession",
+    "closure-templates": "soy",
+    "spl": "splunk",
+    "styl": "stylus",
+    "surql": "surrealql",
+    "talon": "talonscript",
+    "tf": "terraform",
+    "tfvars": "terraform",
+    "lit": "ts-tags",
+    "ts": "typescript",
+    "cts": "typescript",
+    "mts": "typescript",
+    "tsp": "typespec",
+    "typ": "typst",
+    "vim": "viml",
+    "vimscript": "viml",
+    "vy": "vyper",
+    "文言": "wenyan",
+    "mediawiki": "wikitext",
+    "wiki": "wikitext",
+    "wl": "wolfram",
+    "yml": "yaml"
+  },
+  "languages": {
+    "abap": [
+      "abap"
+    ],
+    "actionscript-3": [
+      "actionscript-3"
+    ],
+    "ada": [
+      "ada"
+    ],
+    "ahk": [
+      "ahk"
+    ],
+    "ahk2": [
+      "ahk2"
+    ],
+    "angular-html": [
+      "javascript",
+      "css",
+      "html",
+      "angular-expression",
+      "angular-let-declaration",
+      "angular-template",
+      "angular-template-blocks",
+      "angular-html"
+    ],
+    "angular-ts": [
+      "angular-expression",
+      "css",
+      "scss",
+      "angular-inline-style",
+      "javascript",
+      "html",
+      "angular-let-declaration",
+      "angular-template",
+      "angular-template-blocks",
+      "angular-html",
+      "angular-inline-template",
+      "angular-ts"
+    ],
+    "apache": [
+      "apache"
+    ],
+    "apex": [
+      "apex"
+    ],
+    "apl": [
+      "javascript",
+      "css",
+      "html",
+      "java",
+      "xml",
+      "json",
+      "apl"
+    ],
+    "applescript": [
+      "applescript"
+    ],
+    "ara": [
+      "ara"
+    ],
+    "asciidoc": [
+      "asciidoc"
+    ],
+    "asm": [
+      "asm"
+    ],
+    "astro": [
+      "json",
+      "javascript",
+      "typescript",
+      "css",
+      "postcss",
+      "tsx",
+      "astro"
+    ],
+    "awk": [
+      "awk"
+    ],
+    "ballerina": [
+      "ballerina"
+    ],
+    "bat": [
+      "bat"
+    ],
+    "beancount": [
+      "beancount"
+    ],
+    "berry": [
+      "berry"
+    ],
+    "bibtex": [
+      "bibtex"
+    ],
+    "bicep": [
+      "bicep"
+    ],
+    "bird2": [
+      "bird2"
+    ],
+    "blade": [
+      "javascript",
+      "css",
+      "html",
+      "html-derivative",
+      "java",
+      "xml",
+      "sql",
+      "json",
+      "blade"
+    ],
+    "bsl": [
+      "sdbl",
+      "bsl"
+    ],
+    "c": [
+      "c"
+    ],
+    "c3": [
+      "c3"
+    ],
+    "cadence": [
+      "cadence"
+    ],
+    "cairo": [
+      "python",
+      "cairo"
+    ],
+    "chapel": [
+      "c",
+      "chapel"
+    ],
+    "clarity": [
+      "clarity"
+    ],
+    "clojure": [
+      "clojure"
+    ],
+    "cmake": [
+      "cmake"
+    ],
+    "cobol": [
+      "javascript",
+      "css",
+      "html",
+      "java",
+      "cobol"
+    ],
+    "codeowners": [
+      "codeowners"
+    ],
+    "codeql": [
+      "codeql"
+    ],
+    "coffee": [
+      "javascript",
+      "coffee"
+    ],
+    "common-lisp": [
+      "common-lisp"
+    ],
+    "coq": [
+      "coq"
+    ],
+    "cpp": [
+      "regexp",
+      "c",
+      "glsl",
+      "cpp-macro",
+      "sql",
+      "cpp"
+    ],
+    "crystal": [
+      "javascript",
+      "css",
+      "html",
+      "sql",
+      "c",
+      "shellscript",
+      "crystal"
+    ],
+    "csharp": [
+      "csharp"
+    ],
+    "css": [
+      "css"
+    ],
+    "csv": [
+      "csv"
+    ],
+    "cue": [
+      "cue"
+    ],
+    "cypher": [
+      "cypher"
+    ],
+    "d": [
+      "d"
+    ],
+    "dart": [
+      "dart"
+    ],
+    "dax": [
+      "dax"
+    ],
+    "desktop": [
+      "desktop"
+    ],
+    "diff": [
+      "diff"
+    ],
+    "docker": [
+      "docker"
+    ],
+    "dotenv": [
+      "dotenv"
+    ],
+    "dream-maker": [
+      "dream-maker"
+    ],
+    "edge": [
+      "typescript",
+      "javascript",
+      "css",
+      "html",
+      "html-derivative",
+      "edge"
+    ],
+    "elixir": [
+      "javascript",
+      "css",
+      "html",
+      "elixir"
+    ],
+    "elm": [
+      "c",
+      "glsl",
+      "elm"
+    ],
+    "emacs-lisp": [
+      "emacs-lisp"
+    ],
+    "erb": [
+      "javascript",
+      "css",
+      "html",
+      "haml",
+      "java",
+      "xml",
+      "sql",
+      "typescript",
+      "jsx",
+      "tsx",
+      "graphql",
+      "regexp",
+      "c",
+      "glsl",
+      "cpp-macro",
+      "cpp",
+      "shellscript",
+      "lua",
+      "yaml",
+      "ruby",
+      "erb"
+    ],
+    "erlang": [
+      "markdown",
+      "erlang"
+    ],
+    "fennel": [
+      "fennel"
+    ],
+    "fish": [
+      "fish"
+    ],
+    "fluent": [
+      "fluent"
+    ],
+    "fortran-fixed-form": [
+      "fortran-free-form",
+      "fortran-fixed-form"
+    ],
+    "fortran-free-form": [
+      "fortran-free-form"
+    ],
+    "fsharp": [
+      "markdown",
+      "fsharp"
+    ],
+    "gdresource": [
+      "gdshader",
+      "gdscript",
+      "gdresource"
+    ],
+    "gdscript": [
+      "gdscript"
+    ],
+    "gdshader": [
+      "gdshader"
+    ],
+    "genie": [
+      "genie"
+    ],
+    "gherkin": [
+      "gherkin"
+    ],
+    "git-commit": [
+      "diff",
+      "git-commit"
+    ],
+    "git-rebase": [
+      "shellscript",
+      "git-rebase"
+    ],
+    "gleam": [
+      "gleam"
+    ],
+    "glimmer-js": [
+      "javascript",
+      "typescript",
+      "css",
+      "html",
+      "glimmer-js"
+    ],
+    "glimmer-ts": [
+      "typescript",
+      "css",
+      "javascript",
+      "html",
+      "glimmer-ts"
+    ],
+    "glsl": [
+      "c",
+      "glsl"
+    ],
+    "gn": [
+      "gn"
+    ],
+    "gnuplot": [
+      "gnuplot"
+    ],
+    "go": [
+      "go"
+    ],
+    "graphql": [
+      "javascript",
+      "typescript",
+      "jsx",
+      "tsx",
+      "graphql"
+    ],
+    "groovy": [
+      "groovy"
+    ],
+    "hack": [
+      "javascript",
+      "css",
+      "html",
+      "sql",
+      "hack"
+    ],
+    "haml": [
+      "javascript",
+      "css",
+      "haml"
+    ],
+    "handlebars": [
+      "javascript",
+      "css",
+      "html",
+      "yaml",
+      "handlebars"
+    ],
+    "haskell": [
+      "haskell"
+    ],
+    "haxe": [
+      "haxe"
+    ],
+    "hcl": [
+      "hcl"
+    ],
+    "hjson": [
+      "hjson"
+    ],
+    "hlsl": [
+      "hlsl"
+    ],
+    "html": [
+      "javascript",
+      "css",
+      "html"
+    ],
+    "html-derivative": [
+      "javascript",
+      "css",
+      "html",
+      "html-derivative"
+    ],
+    "http": [
+      "shellscript",
+      "json",
+      "java",
+      "xml",
+      "javascript",
+      "typescript",
+      "jsx",
+      "tsx",
+      "graphql",
+      "http"
+    ],
+    "hurl": [
+      "javascript",
+      "typescript",
+      "jsx",
+      "tsx",
+      "graphql",
+      "java",
+      "xml",
+      "csv",
+      "hurl"
+    ],
+    "hxml": [
+      "haxe",
+      "hxml"
+    ],
+    "hy": [
+      "hy"
+    ],
+    "imba": [
+      "imba"
+    ],
+    "ini": [
+      "ini"
+    ],
+    "java": [
+      "java"
+    ],
+    "javascript": [
+      "javascript"
+    ],
+    "jinja": [
+      "javascript",
+      "css",
+      "html",
+      "jinja-html",
+      "jinja"
+    ],
+    "jison": [
+      "javascript",
+      "jison"
+    ],
+    "json": [
+      "json"
+    ],
+    "json5": [
+      "json5"
+    ],
+    "jsonc": [
+      "jsonc"
+    ],
+    "jsonl": [
+      "jsonl"
+    ],
+    "jsonnet": [
+      "jsonnet"
+    ],
+    "jssm": [
+      "jssm"
+    ],
+    "jsx": [
+      "jsx"
+    ],
+    "julia": [
+      "regexp",
+      "c",
+      "glsl",
+      "cpp-macro",
+      "sql",
+      "cpp",
+      "python",
+      "javascript",
+      "r",
+      "julia"
+    ],
+    "just": [
+      "shellscript",
+      "javascript",
+      "typescript",
+      "css",
+      "html",
+      "java",
+      "xml",
+      "sql",
+      "perl",
+      "python",
+      "haml",
+      "jsx",
+      "tsx",
+      "graphql",
+      "regexp",
+      "c",
+      "glsl",
+      "cpp-macro",
+      "cpp",
+      "lua",
+      "yaml",
+      "ruby",
+      "just"
+    ],
+    "kdl": [
+      "kdl"
+    ],
+    "kotlin": [
+      "kotlin"
+    ],
+    "kusto": [
+      "kusto"
+    ],
+    "latex": [
+      "r",
+      "tex",
+      "latex"
+    ],
+    "lean": [
+      "lean"
+    ],
+    "less": [
+      "less"
+    ],
+    "liquid": [
+      "javascript",
+      "css",
+      "html",
+      "json",
+      "liquid"
+    ],
+    "llvm": [
+      "llvm"
+    ],
+    "log": [
+      "log"
+    ],
+    "logo": [
+      "logo"
+    ],
+    "lua": [
+      "c",
+      "lua"
+    ],
+    "luau": [
+      "luau"
+    ],
+    "make": [
+      "make"
+    ],
+    "markdown": [
+      "markdown"
+    ],
+    "marko": [
+      "css",
+      "less",
+      "scss",
+      "typescript",
+      "marko"
+    ],
+    "matlab": [
+      "matlab"
+    ],
+    "mdc": [
+      "markdown",
+      "yaml",
+      "javascript",
+      "css",
+      "html",
+      "html-derivative",
+      "mdc"
+    ],
+    "mdx": [
+      "mdx"
+    ],
+    "mermaid": [
+      "mermaid"
+    ],
+    "mipsasm": [
+      "mipsasm"
+    ],
+    "mojo": [
+      "mojo"
+    ],
+    "moonbit": [
+      "moonbit"
+    ],
+    "move": [
+      "move"
+    ],
+    "narrat": [
+      "narrat"
+    ],
+    "nextflow": [
+      "nextflow-groovy",
+      "nextflow"
+    ],
+    "nextflow-groovy": [
+      "nextflow-groovy"
+    ],
+    "nginx": [
+      "c",
+      "lua",
+      "nginx"
+    ],
+    "nim": [
+      "c",
+      "javascript",
+      "css",
+      "html",
+      "java",
+      "xml",
+      "glsl",
+      "markdown",
+      "nim"
+    ],
+    "nix": [
+      "markdown-nix",
+      "nix"
+    ],
+    "nsis": [
+      "nsis"
+    ],
+    "nushell": [
+      "nushell"
+    ],
+    "objective-c": [
+      "objective-c"
+    ],
+    "objective-cpp": [
+      "objective-cpp"
+    ],
+    "ocaml": [
+      "ocaml"
+    ],
+    "odin": [
+      "odin"
+    ],
+    "openscad": [
+      "openscad"
+    ],
+    "org": [
+      "javascript",
+      "typescript",
+      "tsx",
+      "java",
+      "python",
+      "regexp",
+      "css",
+      "c",
+      "lua",
+      "ini",
+      "make",
+      "html",
+      "xml",
+      "sql",
+      "perl",
+      "r",
+      "haml",
+      "jsx",
+      "graphql",
+      "glsl",
+      "cpp-macro",
+      "cpp",
+      "shellscript",
+      "yaml",
+      "ruby",
+      "json",
+      "php",
+      "vb",
+      "clojure",
+      "coffee",
+      "objective-c",
+      "diff",
+      "docker",
+      "go",
+      "groovy",
+      "less",
+      "scss",
+      "raku",
+      "rust",
+      "scala",
+      "csharp",
+      "dart",
+      "markdown",
+      "nim",
+      "elixir",
+      "erlang",
+      "ocaml",
+      "zig",
+      "xsl",
+      "git-commit",
+      "git-rebase",
+      "tex",
+      "latex",
+      "org"
+    ],
+    "pascal": [
+      "pascal"
+    ],
+    "perl": [
+      "javascript",
+      "css",
+      "html",
+      "java",
+      "xml",
+      "sql",
+      "perl"
+    ],
+    "php": [
+      "javascript",
+      "css",
+      "html",
+      "java",
+      "xml",
+      "sql",
+      "json",
+      "php"
+    ],
+    "pkl": [
+      "pkl"
+    ],
+    "plsql": [
+      "plsql"
+    ],
+    "po": [
+      "po"
+    ],
+    "polar": [
+      "polar"
+    ],
+    "postcss": [
+      "postcss"
+    ],
+    "powerquery": [
+      "powerquery"
+    ],
+    "powershell": [
+      "powershell"
+    ],
+    "prisma": [
+      "prisma"
+    ],
+    "prolog": [
+      "prolog"
+    ],
+    "proto": [
+      "proto"
+    ],
+    "pug": [
+      "javascript",
+      "css",
+      "html",
+      "pug"
+    ],
+    "puppet": [
+      "puppet"
+    ],
+    "purescript": [
+      "purescript"
+    ],
+    "python": [
+      "python"
+    ],
+    "qml": [
+      "javascript",
+      "qml"
+    ],
+    "qmldir": [
+      "qmldir"
+    ],
+    "qss": [
+      "qss"
+    ],
+    "r": [
+      "r"
+    ],
+    "racket": [
+      "racket"
+    ],
+    "raku": [
+      "raku"
+    ],
+    "razor": [
+      "javascript",
+      "css",
+      "html",
+      "csharp",
+      "razor"
+    ],
+    "rbs": [
+      "rbs"
+    ],
+    "reg": [
+      "reg"
+    ],
+    "regexp": [
+      "regexp"
+    ],
+    "rel": [
+      "rel"
+    ],
+    "riscv": [
+      "riscv"
+    ],
+    "ron": [
+      "ron"
+    ],
+    "rosmsg": [
+      "rosmsg"
+    ],
+    "rst": [
+      "javascript",
+      "css",
+      "html",
+      "html-derivative",
+      "regexp",
+      "c",
+      "glsl",
+      "cpp-macro",
+      "sql",
+      "cpp",
+      "python",
+      "shellscript",
+      "yaml",
+      "cmake",
+      "haml",
+      "java",
+      "xml",
+      "typescript",
+      "jsx",
+      "tsx",
+      "graphql",
+      "lua",
+      "ruby",
+      "rst"
+    ],
+    "ruby": [
+      "javascript",
+      "css",
+      "html",
+      "haml",
+      "java",
+      "xml",
+      "sql",
+      "typescript",
+      "jsx",
+      "tsx",
+      "graphql",
+      "regexp",
+      "c",
+      "glsl",
+      "cpp-macro",
+      "cpp",
+      "shellscript",
+      "lua",
+      "yaml",
+      "ruby"
+    ],
+    "rust": [
+      "rust"
+    ],
+    "sas": [
+      "sql",
+      "sas"
+    ],
+    "sass": [
+      "sass"
+    ],
+    "scala": [
+      "scala"
+    ],
+    "scheme": [
+      "scheme"
+    ],
+    "scss": [
+      "css",
+      "scss"
+    ],
+    "sdbl": [
+      "sdbl"
+    ],
+    "shaderlab": [
+      "hlsl",
+      "shaderlab"
+    ],
+    "shellscript": [
+      "shellscript"
+    ],
+    "shellsession": [
+      "shellscript",
+      "shellsession"
+    ],
+    "smalltalk": [
+      "smalltalk"
+    ],
+    "smithy": [
+      "smithy"
+    ],
+    "solidity": [
+      "solidity"
+    ],
+    "soy": [
+      "javascript",
+      "css",
+      "html",
+      "soy"
+    ],
+    "sparql": [
+      "turtle",
+      "sparql"
+    ],
+    "splunk": [
+      "splunk"
+    ],
+    "sql": [
+      "sql"
+    ],
+    "ssh-config": [
+      "ssh-config"
+    ],
+    "stata": [
+      "sql",
+      "stata"
+    ],
+    "stylus": [
+      "stylus"
+    ],
+    "surrealql": [
+      "javascript",
+      "surrealql"
+    ],
+    "svelte": [
+      "javascript",
+      "typescript",
+      "css",
+      "postcss",
+      "svelte"
+    ],
+    "swift": [
+      "swift"
+    ],
+    "system-verilog": [
+      "system-verilog"
+    ],
+    "systemd": [
+      "systemd"
+    ],
+    "talonscript": [
+      "talonscript"
+    ],
+    "tasl": [
+      "tasl"
+    ],
+    "tcl": [
+      "tcl"
+    ],
+    "templ": [
+      "go",
+      "javascript",
+      "css",
+      "templ"
+    ],
+    "terraform": [
+      "terraform"
+    ],
+    "tex": [
+      "r",
+      "tex"
+    ],
+    "toml": [
+      "toml"
+    ],
+    "ts-tags": [
+      "typescript",
+      "css",
+      "javascript",
+      "es-tag-css",
+      "c",
+      "glsl",
+      "es-tag-glsl",
+      "html",
+      "es-tag-html",
+      "sql",
+      "es-tag-sql",
+      "java",
+      "xml",
+      "es-tag-xml",
+      "ts-tags"
+    ],
+    "tsv": [
+      "tsv"
+    ],
+    "tsx": [
+      "tsx"
+    ],
+    "turtle": [
+      "turtle"
+    ],
+    "twig": [
+      "javascript",
+      "css",
+      "scss",
+      "html",
+      "java",
+      "xml",
+      "sql",
+      "json",
+      "php",
+      "python",
+      "haml",
+      "typescript",
+      "jsx",
+      "tsx",
+      "graphql",
+      "regexp",
+      "c",
+      "glsl",
+      "cpp-macro",
+      "cpp",
+      "shellscript",
+      "lua",
+      "yaml",
+      "ruby",
+      "twig"
+    ],
+    "typescript": [
+      "typescript"
+    ],
+    "typespec": [
+      "typespec"
+    ],
+    "typst": [
+      "bat",
+      "bibtex",
+      "c",
+      "clojure",
+      "javascript",
+      "coffee",
+      "regexp",
+      "glsl",
+      "cpp-macro",
+      "sql",
+      "cpp",
+      "css",
+      "csharp",
+      "dart",
+      "diff",
+      "docker",
+      "html",
+      "elixir",
+      "markdown",
+      "erlang",
+      "fsharp",
+      "git-commit",
+      "shellscript",
+      "git-rebase",
+      "go",
+      "groovy",
+      "yaml",
+      "handlebars",
+      "ini",
+      "java",
+      "jsonc",
+      "json",
+      "python",
+      "r",
+      "julia",
+      "tex",
+      "latex",
+      "less",
+      "log",
+      "lua",
+      "make",
+      "objective-c",
+      "xml",
+      "perl",
+      "raku",
+      "php",
+      "powershell",
+      "pug",
+      "haml",
+      "typescript",
+      "jsx",
+      "tsx",
+      "graphql",
+      "ruby",
+      "scss",
+      "swift",
+      "xsl",
+      "rust",
+      "scala",
+      "twig",
+      "verilog",
+      "system-verilog",
+      "vb",
+      "typst"
+    ],
+    "v": [
+      "v"
+    ],
+    "vala": [
+      "vala"
+    ],
+    "vb": [
+      "vb"
+    ],
+    "verilog": [
+      "verilog"
+    ],
+    "vhdl": [
+      "vhdl"
+    ],
+    "viml": [
+      "viml"
+    ],
+    "vue": [
+      "css",
+      "javascript",
+      "typescript",
+      "json",
+      "html",
+      "html-derivative",
+      "markdown-vue",
+      "vue-directives",
+      "vue-interpolations",
+      "vue-sfc-style-variable-injection",
+      "vue"
+    ],
+    "vue-html": [
+      "javascript",
+      "vue-html"
+    ],
+    "vue-vine": [
+      "css",
+      "scss",
+      "less",
+      "stylus",
+      "postcss",
+      "javascript",
+      "vue-vine"
+    ],
+    "vyper": [
+      "vyper"
+    ],
+    "wasm": [
+      "wasm"
+    ],
+    "wenyan": [
+      "wenyan"
+    ],
+    "wgsl": [
+      "wgsl"
+    ],
+    "wikitext": [
+      "wikitext"
+    ],
+    "wit": [
+      "wit"
+    ],
+    "wolfram": [
+      "wolfram"
+    ],
+    "xml": [
+      "java",
+      "xml"
+    ],
+    "xsl": [
+      "java",
+      "xml",
+      "xsl"
+    ],
+    "yaml": [
+      "yaml"
+    ],
+    "zenscript": [
+      "zenscript"
+    ],
+    "zig": [
+      "zig"
+    ]
+  },
+  "grammar": {
+    "abap": [
+      0,
+      5834
+    ],
+    "actionscript-3": [
+      5834,
+      2630
+    ],
+    "ada": [
+      8464,
+      5829
+    ],
+    "ahk": [
+      14293,
+      7671
+    ],
+    "ahk2": [
+      21964,
+      9727
+    ],
+    "javascript": [
+      31691,
+      15682
+    ],
+    "css": [
+      47373,
+      11745
+    ],
+    "html": [
+      59118,
+      11495
+    ],
+    "angular-expression": [
+      70613,
+      2988
+    ],
+    "angular-let-declaration": [
+      73601,
+      427
+    ],
+    "angular-template": [
+      74028,
+      257
+    ],
+    "angular-template-blocks": [
+      74285,
+      635
+    ],
+    "angular-html": [
+      74920,
+      402
+    ],
+    "scss": [
+      75322,
+      4062
+    ],
+    "angular-inline-style": [
+      79384,
+      430
+    ],
+    "angular-inline-template": [
+      79814,
+      402
+    ],
+    "angular-ts": [
+      80216,
+      14954
+    ],
+    "apache": [
+      95170,
+      3640
+    ],
+    "apex": [
+      98810,
+      6725
+    ],
+    "java": [
+      105535,
+      4171
+    ],
+    "xml": [
+      109706,
+      1104
+    ],
+    "json": [
+      110810,
+      713
+    ],
+    "apl": [
+      111523,
+      3928
+    ],
+    "applescript": [
+      115451,
+      5793
+    ],
+    "ara": [
+      121244,
+      1729
+    ],
+    "asciidoc": [
+      122973,
+      9349
+    ],
+    "asm": [
+      132322,
+      8011
+    ],
+    "typescript": [
+      140333,
+      14901
+    ],
+    "postcss": [
+      155234,
+      1835
+    ],
+    "tsx": [
+      157069,
+      15669
+    ],
+    "astro": [
+      172738,
+      7340
+    ],
+    "awk": [
+      180078,
+      1309
+    ],
+    "ballerina": [
+      181387,
+      7870
+    ],
+    "bat": [
+      189257,
+      3153
+    ],
+    "beancount": [
+      192410,
+      2130
+    ],
+    "berry": [
+      194540,
+      732
+    ],
+    "bibtex": [
+      195272,
+      764
+    ],
+    "bicep": [
+      196036,
+      1079
+    ],
+    "bird2": [
+      197115,
+      8236
+    ],
+    "html-derivative": [
+      205351,
+      366
+    ],
+    "sql": [
+      205717,
+      7392
+    ],
+    "blade": [
+      213109,
+      27846
+    ],
+    "sdbl": [
+      240955,
+      1931
+    ],
+    "bsl": [
+      242886,
+      8227
+    ],
+    "c": [
+      251113,
+      10175
+    ],
+    "c3": [
+      261288,
+      3873
+    ],
+    "cadence": [
+      265161,
+      3541
+    ],
+    "python": [
+      268702,
+      8901
+    ],
+    "cairo": [
+      277603,
+      703
+    ],
+    "chapel": [
+      278306,
+      1748
+    ],
+    "clarity": [
+      280054,
+      2419
+    ],
+    "clojure": [
+      282473,
+      1340
+    ],
+    "cmake": [
+      283813,
+      3301
+    ],
+    "cobol": [
+      287114,
+      10665
+    ],
+    "codeowners": [
+      297779,
+      251
+    ],
+    "codeql": [
+      298030,
+      3684
+    ],
+    "coffee": [
+      301714,
+      6212
+    ],
+    "common-lisp": [
+      307926,
+      5981
+    ],
+    "coq": [
+      313907,
+      1877
+    ],
+    "regexp": [
+      315784,
+      1343
+    ],
+    "glsl": [
+      317127,
+      1308
+    ],
+    "cpp-macro": [
+      318435,
+      16137
+    ],
+    "cpp": [
+      334572,
+      27721
+    ],
+    "shellscript": [
+      362293,
+      5916
+    ],
+    "crystal": [
+      368209,
+      4170
+    ],
+    "csharp": [
+      372379,
+      10529
+    ],
+    "csv": [
+      382908,
+      301
+    ],
+    "cue": [
+      383209,
+      1955
+    ],
+    "cypher": [
+      385164,
+      1646
+    ],
+    "d": [
+      386810,
+      8264
+    ],
+    "dart": [
+      395074,
+      1915
+    ],
+    "dax": [
+      396989,
+      2153
+    ],
+    "desktop": [
+      399142,
+      697
+    ],
+    "diff": [
+      399839,
+      619
+    ],
+    "docker": [
+      400458,
+      530
+    ],
+    "dotenv": [
+      400988,
+      543
+    ],
+    "dream-maker": [
+      401531,
+      2170
+    ],
+    "edge": [
+      403701,
+      535
+    ],
+    "elixir": [
+      404236,
+      2612
+    ],
+    "elm": [
+      406848,
+      1991
+    ],
+    "emacs-lisp": [
+      408839,
+      198770
+    ],
+    "haml": [
+      607609,
+      1682
+    ],
+    "jsx": [
+      609291,
+      15767
+    ],
+    "graphql": [
+      625058,
+      2299
+    ],
+    "lua": [
+      627357,
+      3026
+    ],
+    "yaml": [
+      630383,
+      2181
+    ],
+    "ruby": [
+      632564,
+      5333
+    ],
+    "erb": [
+      637897,
+      501
+    ],
+    "markdown": [
+      638398,
+      5509
+    ],
+    "erlang": [
+      643907,
+      4217
+    ],
+    "fennel": [
+      648124,
+      1467
+    ],
+    "fish": [
+      649591,
+      1650
+    ],
+    "fluent": [
+      651241,
+      823
+    ],
+    "fortran-free-form": [
+      652064,
+      10921
+    ],
+    "fortran-fixed-form": [
+      662985,
+      596
+    ],
+    "fsharp": [
+      663581,
+      3983
+    ],
+    "gdshader": [
+      667564,
+      1656
+    ],
+    "gdscript": [
+      669220,
+      3675
+    ],
+    "gdresource": [
+      672895,
+      1213
+    ],
+    "genie": [
+      674108,
+      1139
+    ],
+    "gherkin": [
+      675247,
+      4974
+    ],
+    "git-commit": [
+      680221,
+      430
+    ],
+    "git-rebase": [
+      680651,
+      342
+    ],
+    "gleam": [
+      680993,
+      749
+    ],
+    "glimmer-js": [
+      681742,
+      2759
+    ],
+    "glimmer-ts": [
+      684501,
+      2758
+    ],
+    "gn": [
+      687259,
+      1429
+    ],
+    "gnuplot": [
+      688688,
+      3171
+    ],
+    "go": [
+      691859,
+      4942
+    ],
+    "groovy": [
+      696801,
+      3505
+    ],
+    "hack": [
+      700306,
+      26126
+    ],
+    "handlebars": [
+      726432,
+      2255
+    ],
+    "haskell": [
+      728687,
+      6250
+    ],
+    "haxe": [
+      734937,
+      5883
+    ],
+    "hcl": [
+      740820,
+      1843
+    ],
+    "hjson": [
+      742663,
+      1558
+    ],
+    "hlsl": [
+      744221,
+      2119
+    ],
+    "http": [
+      746340,
+      894
+    ],
+    "hurl": [
+      747234,
+      954
+    ],
+    "hxml": [
+      748188,
+      800
+    ],
+    "hy": [
+      748988,
+      1112
+    ],
+    "imba": [
+      750100,
+      9246
+    ],
+    "ini": [
+      759346,
+      431
+    ],
+    "jinja-html": [
+      759777,
+      271
+    ],
+    "jinja": [
+      760048,
+      1123
+    ],
+    "jison": [
+      761171,
+      1754
+    ],
+    "json5": [
+      762925,
+      767
+    ],
+    "jsonc": [
+      763692,
+      730
+    ],
+    "jsonl": [
+      764422,
+      726
+    ],
+    "jsonnet": [
+      765148,
+      971
+    ],
+    "jssm": [
+      766119,
+      543
+    ],
+    "r": [
+      766662,
+      1744
+    ],
+    "julia": [
+      768406,
+      4073
+    ],
+    "perl": [
+      772479,
+      4391
+    ],
+    "just": [
+      776870,
+      2414
+    ],
+    "kdl": [
+      779284,
+      960
+    ],
+    "kotlin": [
+      780244,
+      2055
+    ],
+    "kusto": [
+      782299,
+      3840
+    ],
+    "tex": [
+      786139,
+      2950
+    ],
+    "latex": [
+      789089,
+      6598
+    ],
+    "lean": [
+      795687,
+      1848
+    ],
+    "less": [
+      797535,
+      14457
+    ],
+    "liquid": [
+      811992,
+      2970
+    ],
+    "llvm": [
+      814962,
+      1930
+    ],
+    "log": [
+      816892,
+      825
+    ],
+    "logo": [
+      817717,
+      1398
+    ],
+    "luau": [
+      819115,
+      3473
+    ],
+    "make": [
+      822588,
+      1687
+    ],
+    "marko": [
+      824275,
+      3467
+    ],
+    "matlab": [
+      827742,
+      2956
+    ],
+    "mdc": [
+      830698,
+      6608
+    ],
+    "mdx": [
+      837306,
+      23211
+    ],
+    "mermaid": [
+      860517,
+      4585
+    ],
+    "mipsasm": [
+      865102,
+      1093
+    ],
+    "mojo": [
+      866195,
+      9052
+    ],
+    "moonbit": [
+      875247,
+      1631
+    ],
+    "move": [
+      876878,
+      2966
+    ],
+    "narrat": [
+      879844,
+      1038
+    ],
+    "nextflow-groovy": [
+      880882,
+      2089
+    ],
+    "nextflow": [
+      882971,
+      1057
+    ],
+    "nginx": [
+      884028,
+      4293
+    ],
+    "nim": [
+      888321,
+      2899
+    ],
+    "markdown-nix": [
+      891220,
+      365
+    ],
+    "nix": [
+      891585,
+      2147
+    ],
+    "nsis": [
+      893732,
+      3984
+    ],
+    "nushell": [
+      897716,
+      5338
+    ],
+    "objective-c": [
+      903054,
+      23173
+    ],
+    "objective-cpp": [
+      926227,
+      29933
+    ],
+    "ocaml": [
+      956160,
+      4851
+    ],
+    "odin": [
+      961011,
+      2847
+    ],
+    "openscad": [
+      963858,
+      940
+    ],
+    "php": [
+      964798,
+      28333
+    ],
+    "vb": [
+      993131,
+      2260
+    ],
+    "raku": [
+      995391,
+      2873
+    ],
+    "rust": [
+      998264,
+      2629
+    ],
+    "scala": [
+      1000893,
+      3805
+    ],
+    "zig": [
+      1004698,
+      1482
+    ],
+    "xsl": [
+      1006180,
+      401
+    ],
+    "org": [
+      1006581,
+      2712
+    ],
+    "pascal": [
+      1009293,
+      1602
+    ],
+    "pkl": [
+      1010895,
+      1296
+    ],
+    "plsql": [
+      1012191,
+      2908
+    ],
+    "po": [
+      1015099,
+      832
+    ],
+    "polar": [
+      1015931,
+      1052
+    ],
+    "powerquery": [
+      1016983,
+      1439
+    ],
+    "powershell": [
+      1018422,
+      3971
+    ],
+    "prisma": [
+      1022393,
+      1406
+    ],
+    "prolog": [
+      1023799,
+      3766
+    ],
+    "proto": [
+      1027565,
+      1343
+    ],
+    "pug": [
+      1028908,
+      2420
+    ],
+    "puppet": [
+      1031328,
+      2021
+    ],
+    "purescript": [
+      1033349,
+      3119
+    ],
+    "qml": [
+      1036468,
+      1283
+    ],
+    "qmldir": [
+      1037751,
+      382
+    ],
+    "qss": [
+      1038133,
+      2503
+    ],
+    "racket": [
+      1040636,
+      14820
+    ],
+    "razor": [
+      1055456,
+      3379
+    ],
+    "rbs": [
+      1058835,
+      652
+    ],
+    "reg": [
+      1059487,
+      628
+    ],
+    "rel": [
+      1060115,
+      1036
+    ],
+    "riscv": [
+      1061151,
+      1888
+    ],
+    "ron": [
+      1063039,
+      909
+    ],
+    "rosmsg": [
+      1063948,
+      987
+    ],
+    "rst": [
+      1064935,
+      1969
+    ],
+    "sas": [
+      1066904,
+      3712
+    ],
+    "sass": [
+      1070616,
+      2402
+    ],
+    "scheme": [
+      1073018,
+      1981
+    ],
+    "shaderlab": [
+      1074999,
+      1973
+    ],
+    "shellsession": [
+      1076972,
+      328
+    ],
+    "smalltalk": [
+      1077300,
+      2068
+    ],
+    "smithy": [
+      1079368,
+      1439
+    ],
+    "solidity": [
+      1080807,
+      3048
+    ],
+    "soy": [
+      1083855,
+      1506
+    ],
+    "turtle": [
+      1085361,
+      896
+    ],
+    "sparql": [
+      1086257,
+      719
+    ],
+    "splunk": [
+      1086976,
+      1452
+    ],
+    "ssh-config": [
+      1088428,
+      1534
+    ],
+    "stata": [
+      1089962,
+      12170
+    ],
+    "stylus": [
+      1102132,
+      7903
+    ],
+    "surrealql": [
+      1110035,
+      3174
+    ],
+    "svelte": [
+      1113209,
+      2962
+    ],
+    "swift": [
+      1116171,
+      14495
+    ],
+    "system-verilog": [
+      1130666,
+      4752
+    ],
+    "systemd": [
+      1135418,
+      2466
+    ],
+    "talonscript": [
+      1137884,
+      1412
+    ],
+    "tasl": [
+      1139296,
+      779
+    ],
+    "tcl": [
+      1140075,
+      1440
+    ],
+    "templ": [
+      1141515,
+      5252
+    ],
+    "terraform": [
+      1146767,
+      2423
+    ],
+    "toml": [
+      1149190,
+      1199
+    ],
+    "es-tag-css": [
+      1150389,
+      535
+    ],
+    "es-tag-glsl": [
+      1150924,
+      522
+    ],
+    "es-tag-html": [
+      1151446,
+      545
+    ],
+    "es-tag-sql": [
+      1151991,
+      1139
+    ],
+    "es-tag-xml": [
+      1153130,
+      430
+    ],
+    "ts-tags": [
+      1153560,
+      150
+    ],
+    "tsv": [
+      1153710,
+      275
+    ],
+    "twig": [
+      1153985,
+      3761
+    ],
+    "typespec": [
+      1157746,
+      2673
+    ],
+    "verilog": [
+      1160419,
+      1855
+    ],
+    "typst": [
+      1162274,
+      9598
+    ],
+    "v": [
+      1171872,
+      2667
+    ],
+    "vala": [
+      1174539,
+      1119
+    ],
+    "vhdl": [
+      1175658,
+      3761
+    ],
+    "viml": [
+      1179419,
+      6643
+    ],
+    "markdown-vue": [
+      1186062,
+      328
+    ],
+    "vue-directives": [
+      1186390,
+      214
+    ],
+    "vue-interpolations": [
+      1186604,
+      189
+    ],
+    "vue-sfc-style-variable-injection": [
+      1186793,
+      334
+    ],
+    "vue": [
+      1187127,
+      2289
+    ],
+    "vue-html": [
+      1189416,
+      1565
+    ],
+    "vue-vine": [
+      1190981,
+      16669
+    ],
+    "vyper": [
+      1207650,
+      10525
+    ],
+    "wasm": [
+      1218175,
+      2099
+    ],
+    "wenyan": [
+      1220274,
+      1010
+    ],
+    "wgsl": [
+      1221284,
+      1318
+    ],
+    "wikitext": [
+      1222602,
+      4651
+    ],
+    "wit": [
+      1227253,
+      2793
+    ],
+    "wolfram": [
+      1230046,
+      76954
+    ],
+    "zenscript": [
+      1307000,
+      1220
+    ]
+  },
+  "themes": {
+    "andromeeda": [
+      1308220,
+      2235
+    ],
+    "aurora-x": [
+      1310455,
+      2195
+    ],
+    "ayu-dark": [
+      1312650,
+      3692
+    ],
+    "ayu-light": [
+      1316342,
+      3667
+    ],
+    "ayu-mirage": [
+      1320009,
+      3681
+    ],
+    "catppuccin-frappe": [
+      1323690,
+      7987
+    ],
+    "catppuccin-latte": [
+      1331677,
+      7981
+    ],
+    "catppuccin-macchiato": [
+      1339658,
+      7990
+    ],
+    "catppuccin-mocha": [
+      1347648,
+      7985
+    ],
+    "dark-plus": [
+      1355633,
+      1948
+    ],
+    "dracula": [
+      1357581,
+      3880
+    ],
+    "dracula-soft": [
+      1361461,
+      3914
+    ],
+    "everforest-dark": [
+      1365375,
+      8077
+    ],
+    "everforest-light": [
+      1373452,
+      8078
+    ],
+    "github-dark": [
+      1381530,
+      2431
+    ],
+    "github-dark-default": [
+      1383961,
+      3009
+    ],
+    "github-dark-dimmed": [
+      1386970,
+      3000
+    ],
+    "github-dark-high-contrast": [
+      1389970,
+      2954
+    ],
+    "github-light": [
+      1392924,
+      2390
+    ],
+    "github-light-default": [
+      1395314,
+      2914
+    ],
+    "github-light-high-contrast": [
+      1398228,
+      2894
+    ],
+    "gruvbox-dark-hard": [
+      1401122,
+      3995
+    ],
+    "gruvbox-dark-medium": [
+      1405117,
+      3995
+    ],
+    "gruvbox-dark-soft": [
+      1409112,
+      3994
+    ],
+    "gruvbox-light-hard": [
+      1413106,
+      4002
+    ],
+    "gruvbox-light-medium": [
+      1417108,
+      4004
+    ],
+    "gruvbox-light-soft": [
+      1421112,
+      4002
+    ],
+    "horizon": [
+      1425114,
+      1866
+    ],
+    "horizon-bright": [
+      1426980,
+      1869
+    ],
+    "houston": [
+      1428849,
+      5603
+    ],
+    "kanagawa-dragon": [
+      1434452,
+      2718
+    ],
+    "kanagawa-lotus": [
+      1437170,
+      2707
+    ],
+    "kanagawa-wave": [
+      1439877,
+      2701
+    ],
+    "laserwave": [
+      1442578,
+      2494
+    ],
+    "light-plus": [
+      1445072,
+      2118
+    ],
+    "material-theme": [
+      1447190,
+      2981
+    ],
+    "material-theme-darker": [
+      1450171,
+      2976
+    ],
+    "material-theme-lighter": [
+      1453147,
+      2976
+    ],
+    "material-theme-ocean": [
+      1456123,
+      3000
+    ],
+    "material-theme-palenight": [
+      1459123,
+      2992
+    ],
+    "min-dark": [
+      1462115,
+      1604
+    ],
+    "min-light": [
+      1463719,
+      1797
+    ],
+    "monokai": [
+      1465516,
+      1878
+    ],
+    "night-owl": [
+      1467394,
+      5025
+    ],
+    "night-owl-light": [
+      1472419,
+      4128
+    ],
+    "nord": [
+      1476547,
+      4268
+    ],
+    "one-dark-pro": [
+      1480815,
+      5864
+    ],
+    "one-light": [
+      1486679,
+      3537
+    ],
+    "plastic": [
+      1490216,
+      1879
+    ],
+    "poimandres": [
+      1492095,
+      5400
+    ],
+    "red": [
+      1497495,
+      1605
+    ],
+    "rose-pine": [
+      1499100,
+      3769
+    ],
+    "rose-pine-dawn": [
+      1502869,
+      3782
+    ],
+    "rose-pine-moon": [
+      1506651,
+      3785
+    ],
+    "slack-dark": [
+      1510436,
+      1876
+    ],
+    "slack-ochin": [
+      1512312,
+      2001
+    ],
+    "snazzy-light": [
+      1514313,
+      3723
+    ],
+    "solarized-dark": [
+      1518036,
+      1798
+    ],
+    "solarized-light": [
+      1519834,
+      1702
+    ],
+    "synthwave-84": [
+      1521536,
+      2763
+    ],
+    "tokyo-night": [
+      1524299,
+      6026
+    ],
+    "vesper": [
+      1530325,
+      1894
+    ],
+    "vitesse-black": [
+      1532219,
+      2917
+    ],
+    "vitesse-dark": [
+      1535136,
+      2914
+    ],
+    "vitesse-light": [
+      1538050,
+      2889
+    ]
+  },
+  "defaults": {
+    "andromeeda": [
+      "#D5CED9",
+      "#23262E"
+    ],
+    "aurora-x": [
+      "#bbbbbb",
+      "#07090F"
+    ],
+    "ayu-dark": [
+      "#bfbdb6",
+      "#0d1017"
+    ],
+    "ayu-light": [
+      "#5c6166",
+      "#f8f9fa"
+    ],
+    "ayu-mirage": [
+      "#cccac2",
+      "#1f2430"
+    ],
+    "catppuccin-frappe": [
+      "#c6d0f5",
+      "#303446"
+    ],
+    "catppuccin-latte": [
+      "#4c4f69",
+      "#eff1f5"
+    ],
+    "catppuccin-macchiato": [
+      "#cad3f5",
+      "#24273a"
+    ],
+    "catppuccin-mocha": [
+      "#cdd6f4",
+      "#1e1e2e"
+    ],
+    "dark-plus": [
+      "#D4D4D4",
+      "#1E1E1E"
+    ],
+    "dracula": [
+      "#F8F8F2",
+      "#282A36"
+    ],
+    "dracula-soft": [
+      "#f6f6f4",
+      "#282A36"
+    ],
+    "everforest-dark": [
+      "#d3c6aa",
+      "#2d353b"
+    ],
+    "everforest-light": [
+      "#5c6a72",
+      "#fdf6e3"
+    ],
+    "github-dark": [
+      "#e1e4e8",
+      "#24292e"
+    ],
+    "github-dark-default": [
+      "#e6edf3",
+      "#0d1117"
+    ],
+    "github-dark-dimmed": [
+      "#adbac7",
+      "#22272e"
+    ],
+    "github-dark-high-contrast": [
+      "#f0f3f6",
+      "#0a0c10"
+    ],
+    "github-light": [
+      "#24292e",
+      "#fff"
+    ],
+    "github-light-default": [
+      "#1f2328",
+      "#ffffff"
+    ],
+    "github-light-high-contrast": [
+      "#0e1116",
+      "#ffffff"
+    ],
+    "gruvbox-dark-hard": [
+      "#ebdbb2",
+      "#1d2021"
+    ],
+    "gruvbox-dark-medium": [
+      "#ebdbb2",
+      "#282828"
+    ],
+    "gruvbox-dark-soft": [
+      "#ebdbb2",
+      "#32302f"
+    ],
+    "gruvbox-light-hard": [
+      "#3c3836",
+      "#f9f5d7"
+    ],
+    "gruvbox-light-medium": [
+      "#3c3836",
+      "#fbf1c7"
+    ],
+    "gruvbox-light-soft": [
+      "#3c3836",
+      "#f2e5bc"
+    ],
+    "horizon": [
+      "#bbbbbb",
+      "#1C1E26"
+    ],
+    "horizon-bright": [
+      "#333333",
+      "#FDF0ED"
+    ],
+    "houston": [
+      "#eef0f9",
+      "#17191e"
+    ],
+    "kanagawa-dragon": [
+      "#C5C9C5",
+      "#181616"
+    ],
+    "kanagawa-lotus": [
+      "#545464",
+      "#F2ECBC"
+    ],
+    "kanagawa-wave": [
+      "#DCD7BA",
+      "#1F1F28"
+    ],
+    "laserwave": [
+      "#ffffff",
+      "#27212e"
+    ],
+    "light-plus": [
+      "#000000",
+      "#FFFFFF"
+    ],
+    "material-theme": [
+      "#EEFFFF",
+      "#263238"
+    ],
+    "material-theme-darker": [
+      "#EEFFFF",
+      "#212121"
+    ],
+    "material-theme-lighter": [
+      "#90A4AE",
+      "#FAFAFA"
+    ],
+    "material-theme-ocean": [
+      "#babed8",
+      "#0F111A"
+    ],
+    "material-theme-palenight": [
+      "#babed8",
+      "#292D3E"
+    ],
+    "min-dark": [
+      "#b392f0",
+      "#1f1f1f"
+    ],
+    "min-light": [
+      "#24292eff",
+      "#ffffff"
+    ],
+    "monokai": [
+      "#F8F8F2",
+      "#272822"
+    ],
+    "night-owl": [
+      "#d6deeb",
+      "#011627"
+    ],
+    "night-owl-light": [
+      "#403f53",
+      "#FBFBFB"
+    ],
+    "nord": [
+      "#d8dee9ff",
+      "#2e3440ff"
+    ],
+    "one-dark-pro": [
+      "#abb2bf",
+      "#282c34"
+    ],
+    "one-light": [
+      "#383A42",
+      "#FAFAFA"
+    ],
+    "plastic": [
+      "#A9B2C3",
+      "#21252B"
+    ],
+    "poimandres": [
+      "#a6accd",
+      "#1b1e28"
+    ],
+    "red": [
+      "#F8F8F8",
+      "#390000"
+    ],
+    "rose-pine": [
+      "#e0def4",
+      "#191724"
+    ],
+    "rose-pine-dawn": [
+      "#575279",
+      "#faf4ed"
+    ],
+    "rose-pine-moon": [
+      "#e0def4",
+      "#232136"
+    ],
+    "slack-dark": [
+      "#E6E6E6",
+      "#222222"
+    ],
+    "slack-ochin": [
+      "#002339",
+      "#FFF"
+    ],
+    "snazzy-light": [
+      "#565869",
+      "#FAFBFC"
+    ],
+    "solarized-dark": [
+      "#839496",
+      "#002B36"
+    ],
+    "solarized-light": [
+      "#657B83",
+      "#FDF6E3"
+    ],
+    "synthwave-84": [
+      "#bbbbbb",
+      "#262335"
+    ],
+    "tokyo-night": [
+      "#a9b1d6",
+      "#1a1b26"
+    ],
+    "vesper": [
+      "#FFF",
+      "#101010"
+    ],
+    "vitesse-black": [
+      "#dbd7cacc",
+      "#000"
+    ],
+    "vitesse-dark": [
+      "#dbd7caee",
+      "#121212"
+    ],
+    "vitesse-light": [
+      "#393a34",
+      "#ffffff"
+    ]
+  }
+}
