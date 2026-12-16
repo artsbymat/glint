@@ -8,6 +8,7 @@ pub(super) struct BasePage {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn append(
+    mut refs: HashMap<String, Vec<String>>,
     content: &Path,
     files: &[String],
     cfg: &PipelineConfig,
@@ -16,15 +17,20 @@ pub(super) fn append(
     tags: &HashSet<String>,
     encryption: &mut Option<Encryption>,
     now: i64,
+    mut preview: Option<&mut Preview>,
 ) -> io::Result<HashMap<String, BasePage>> {
     let mut bases = HashMap::new();
-    let mut refs: HashMap<String, Vec<String>> = HashMap::new();
     for doc in docs.iter() {
         for link in &doc.outgoing_links {
             refs.entry(link.clone()).or_default().push(doc.slug.clone());
         }
     }
-    for rel in files {
+    // Quartz emits Canvas pages before Bases, including in the sitemap.
+    for rel in files
+        .iter()
+        .filter(|p| p.ends_with(".canvas"))
+        .chain(files.iter().filter(|p| p.ends_with(".base")))
+    {
         let Some((_, ext @ ("canvas" | "base"))) = rel.rsplit_once('.') else {
             continue;
         };
@@ -47,11 +53,8 @@ pub(super) fn append(
         by.sort();
         by.dedup();
         let fm = json!({"title":page[1],"tags":[]});
-        let data = json!({"frontmatter":fm,"relativePath":rel,"referencedBy":by,"unlisted":false});
-        let filter = |op: &str| -> io::Result<bool> {
-            Ok(call_json(publish(json!([op, data]).to_string()))? == true)
-        };
-        if !filter("explicit")? || filter("draft")? {
+        let fm = fm.as_object().unwrap();
+        if excluded_by(cfg, fm, rel, &by)?.is_some() {
             continue;
         }
         let path = content.join(rel);
@@ -59,8 +62,8 @@ pub(super) fn append(
         let mut doc = SiteDoc {
             slug,
             relative_path: Some(rel.clone()),
-            frontmatter: fm.as_object().unwrap().clone(),
-            unlisted: filter("unlisted")?,
+            frontmatter: fm.clone(),
+            unlisted: unlisted(cfg, fm),
             created_ms: now,
             modified_ms: now,
             published_ms: now,
@@ -70,6 +73,15 @@ pub(super) fn append(
             ..Default::default()
         };
         if ext == "canvas" {
+            if let Some(state) = preview.as_deref()
+                && state.boards.contains_key(&doc.slug)
+                && !state.dirty.contains(&doc.slug)
+                && by.is_empty()
+            {
+                doc.body_html = state.article(&doc.slug)?;
+                docs.push(doc);
+                continue;
+            }
             let Ok(board) = serde_json::from_str::<Value>(&raw) else {
                 continue;
             };
@@ -93,7 +105,24 @@ pub(super) fn append(
                     default_date_type: "modified".into(),
                 },
             };
-            doc.body_html = canvas(&board, &mut meta, graph, tags, docs)?;
+            if let Some(state) = preview.as_deref_mut() {
+                let files = board["nodes"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|n| slugify_file_path(n["file"].as_str()?.into(), false).ok())
+                    .collect();
+                state.boards.insert(doc.slug.clone(), files);
+            }
+            doc.body_html = canvas(
+                &board,
+                &mut meta,
+                graph,
+                tags,
+                docs,
+                &cfg.raw_config,
+                preview.as_deref(),
+            )?;
         } else {
             let Some(data) = parse_bases_yaml(&raw) else {
                 continue;
@@ -128,13 +157,52 @@ fn color(v: &Value) -> Option<&str> {
     }
 }
 
+// Canvas file nodes contain serialized articles. Scope fragment targets per
+// instance and resolve dot-relative URLs against the source document.
+pub(super) fn scoped_html(html: &str, prefix: &str, base: &str) -> String {
+    let mut out = html.to_owned();
+    for attr in ["id", "href", "src"] {
+        let needle = format!(" {attr}=\"");
+        let mut buf = String::with_capacity(out.len());
+        let mut parts = out.split(&needle);
+        buf.push_str(parts.next().unwrap_or_default());
+        for part in parts {
+            buf.push_str(&needle);
+            if attr == "id" {
+                buf.push_str(prefix);
+            } else if let Some(fragment) = part.strip_prefix('#') {
+                buf.push('#');
+                buf.push_str(prefix);
+                buf.push_str(fragment);
+                continue;
+            } else if !base.is_empty() && (part.starts_with("./") || part.starts_with("../")) {
+                buf.push_str(base);
+                buf.push('/');
+            }
+            buf.push_str(part);
+        }
+        out = buf;
+    }
+    // SVG marker references must follow the scoped IDs on embedded edges.
+    for marker in [r#" marker-start="url(#"#, r#" marker-end="url(#"#] {
+        if out.contains(marker) {
+            out = out.replace(marker, &format!("{marker}{prefix}"));
+        }
+    }
+    out
+}
+
 fn canvas(
     board: &Value,
     meta: &mut ParsedDocMeta,
     graph: &SlugGraph,
     tags: &HashSet<String>,
     docs: &[SiteDoc],
+    raw_config: &Value,
+    preview: Option<&Preview>,
 ) -> io::Result<String> {
+    let syntax_cfg = SyntaxHighlightConfig::from_config(raw_config);
+    let latex_cfg = LatexConfig::from_config(raw_config);
     let mut nodes = HashMap::new();
     let mut html = String::new();
     let mut bounds = None;
@@ -167,8 +235,16 @@ fn canvas(
         match kind {
             "text" => {
                 meta.body = n["text"].as_str().unwrap_or("").to_owned();
-                let tr = transform_markdown_document(meta, graph, tags, ".", &HashMap::new())?;
-                let body = hast_to_html(&tr.hast);
+                let tr = transform_markdown_document_with_options(
+                    meta,
+                    graph,
+                    tags,
+                    &Value::Null,
+                    raw_config,
+                    &syntax_cfg,
+                    &latex_cfg,
+                )?;
+                let body = scoped_html(&hast_to_html(&tr.hast), &format!("node-{id}--"), "");
                 let _ = write!(html, r#"<div class="canvas-node-content">{body}</div>"#);
             }
             "group" => {
@@ -212,16 +288,35 @@ fn canvas(
                         let link = format!(
                             r#"<a href="{href}" class="canvas-file-link internal internal-link">{label}</a>"#
                         );
-                        let body = docs
+                        let body = if let Some(d) = docs
                             .iter()
                             .find(|d| d.slug == slug && !d.encrypted && !d.unlisted)
-                            .map(|d| {
-                                format!(
-                                    r#"<div class="canvas-embed-content">{}</div>"#,
-                                    d.body_html
-                                )
-                            })
-                            .unwrap_or_else(|| link.clone());
+                        {
+                            let restored;
+                            let body = if d.body_html.is_empty()
+                                && let Some(state) = preview
+                                && state.summaries.contains_key(&slug)
+                            {
+                                restored = transform_markdown_document_with_options(
+                                    &state.source(d)?,
+                                    graph,
+                                    tags,
+                                    &Value::Null,
+                                    raw_config,
+                                    &syntax_cfg,
+                                    &latex_cfg,
+                                )?
+                                .body_html;
+                                &restored
+                            } else {
+                                &d.body_html
+                            };
+                            let base = href.rsplit_once('/').map_or("", |(dir, _)| dir);
+                            let body = scoped_html(body, &format!("node-{id}--"), base);
+                            format!(r#"<div class="canvas-embed-content">{body}</div>"#)
+                        } else {
+                            link.clone()
+                        };
                         let _ = write!(
                             html,
                             r#"<div class="canvas-file-label">{link}</div><div class="canvas-node-content">{body}</div>"#
