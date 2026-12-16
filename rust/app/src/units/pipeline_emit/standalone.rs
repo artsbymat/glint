@@ -1,0 +1,309 @@
+use super::*;
+use encrypted::Encryption;
+
+pub(super) struct BasePage {
+    pub data: super::super::bases_render::BasesData,
+    pub file: Value,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn append(
+    content: &Path,
+    files: &[String],
+    cfg: &PipelineConfig,
+    docs: &mut Vec<SiteDoc>,
+    graph: &SlugGraph,
+    tags: &HashSet<String>,
+    encryption: &mut Option<Encryption>,
+    now: i64,
+) -> io::Result<HashMap<String, BasePage>> {
+    let mut bases = HashMap::new();
+    let mut refs: HashMap<String, Vec<String>> = HashMap::new();
+    for doc in docs.iter() {
+        for link in &doc.outgoing_links {
+            refs.entry(link.clone()).or_default().push(doc.slug.clone());
+        }
+    }
+    for rel in files {
+        let Some((_, ext @ ("canvas" | "base"))) = rel.rsplit_once('.') else {
+            continue;
+        };
+        let plugin = if ext == "canvas" {
+            "canvas-page"
+        } else {
+            "bases-page"
+        };
+        if cfg.plugin_options(plugin).is_none() {
+            continue;
+        }
+        let page = call_json(navigation(
+            json!(["virtual",{"path":rel,"dir":content}]).to_string(),
+        ))?;
+        let slug = page[0]
+            .as_str()
+            .ok_or(io::ErrorKind::InvalidData)?
+            .to_string();
+        let mut by = refs.remove(&slug).unwrap_or_default();
+        by.sort();
+        by.dedup();
+        let fm = json!({"title":page[1],"tags":[]});
+        let data = json!({"frontmatter":fm,"relativePath":rel,"referencedBy":by,"unlisted":false});
+        let filter = |op: &str| -> io::Result<bool> {
+            Ok(call_json(publish(json!([op, data]).to_string()))? == true)
+        };
+        if !filter("explicit")? || filter("draft")? {
+            continue;
+        }
+        let path = content.join(rel);
+        let raw = fs::read_to_string(&path)?;
+        let mut doc = SiteDoc {
+            slug,
+            relative_path: Some(rel.clone()),
+            frontmatter: fm.as_object().unwrap().clone(),
+            unlisted: filter("unlisted")?,
+            created_ms: now,
+            modified_ms: now,
+            published_ms: now,
+            fallback_dates: vec!["created", "modified", "published"],
+            default_date_type: "modified".into(),
+            size_bytes: Some(raw.len() as u64),
+            ..Default::default()
+        };
+        if ext == "canvas" {
+            let Ok(board) = serde_json::from_str::<Value>(&raw) else {
+                continue;
+            };
+            let mut meta = ParsedDocMeta {
+                relative_path: rel.clone(),
+                file_path: path,
+                body: String::new(),
+                frontmatter: doc.frontmatter.clone(),
+                raw_frontmatter: Map::new(),
+                bases_file_tags: vec![],
+                bases_note_tags: None,
+                path_slug: doc.slug.clone(),
+                slug: doc.slug.clone(),
+                alias_slugs: vec![],
+                front_links: vec![],
+                dates: super::super::dates::FileDates {
+                    created_ms: now,
+                    modified_ms: now,
+                    published_ms: now,
+                    fallback_dates: doc.fallback_dates.clone(),
+                    default_date_type: "modified".into(),
+                },
+            };
+            doc.body_html = canvas(&board, &mut meta, graph, tags, docs)?;
+        } else {
+            let Some(data) = parse_bases_yaml(&raw) else {
+                continue;
+            };
+            bases.insert(
+                doc.slug.clone(),
+                BasePage {
+                    data,
+                    file: page[3]["file"].clone(),
+                },
+            );
+        }
+        if let Some(enc) = encryption {
+            enc.mark(&mut doc, &by)?;
+        }
+        docs.push(doc);
+    }
+    Ok(bases)
+}
+
+fn color(v: &Value) -> Option<&str> {
+    let s = v["color"].as_str()?;
+    match s {
+        "1" => Some("#fb464c"),
+        "2" => Some("#e9973f"),
+        "3" => Some("#e0de71"),
+        "4" => Some("#44cf6e"),
+        "5" => Some("#53dfdd"),
+        "6" => Some("#a882ff"),
+        _ if s.starts_with('#') && s[1..].bytes().all(|c| c.is_ascii_hexdigit()) => Some(s),
+        _ => None,
+    }
+}
+
+fn canvas(
+    board: &Value,
+    meta: &mut ParsedDocMeta,
+    graph: &SlugGraph,
+    tags: &HashSet<String>,
+    docs: &[SiteDoc],
+) -> io::Result<String> {
+    let mut nodes = HashMap::new();
+    let mut html = String::new();
+    let mut bounds = None;
+    for n in board["nodes"].as_array().into_iter().flatten() {
+        let Some(id) = n["id"].as_str() else { continue };
+        let [Some(x), Some(y), Some(w), Some(h)] =
+            ["x", "y", "width", "height"].map(|k| n[k].as_f64())
+        else {
+            continue;
+        };
+        let (left, top, right, bottom) = bounds.unwrap_or((x, y, x + w, y + h));
+        bounds = Some((
+            x.min(left),
+            y.min(top),
+            (x + w).max(right),
+            (y + h).max(bottom),
+        ));
+        nodes.insert(id, n);
+        let id = html_escape(id);
+        let Some(kind @ ("text" | "group" | "file" | "link")) = n["type"].as_str() else {
+            continue;
+        };
+        let tint = color(n)
+            .map(|c| format!(";--canvas-node-color:{c}"))
+            .unwrap_or_default();
+        let _ = write!(
+            html,
+            r#"<div class="canvas-node canvas-node-{kind}" data-node-id="{id}" style="left:{x}px;top:{y}px;width:{w}px;height:{h}px{tint}">"#
+        );
+        match kind {
+            "text" => {
+                meta.body = n["text"].as_str().unwrap_or("").to_owned();
+                let tr = transform_markdown_document(meta, graph, tags, ".", &HashMap::new())?;
+                let body = hast_to_html(&tr.hast);
+                let _ = write!(html, r#"<div class="canvas-node-content">{body}</div>"#);
+            }
+            "group" => {
+                if let Some(label) = n["label"].as_str() {
+                    let _ = write!(
+                        html,
+                        r#"<div class="canvas-group-label">{}</div>"#,
+                        html_escape(label)
+                    );
+                }
+            }
+            "file" => {
+                if let Some(file) = n["file"].as_str() {
+                    let slug = slugify_file_path(file.into(), false).map_err(io::Error::other)?;
+                    let href = html_escape(
+                        &resolve_relative(meta.slug.clone(), slug.clone())
+                            .map_err(io::Error::other)?,
+                    );
+                    let label = html_escape(
+                        file.rsplit('/')
+                            .next()
+                            .unwrap_or(file)
+                            .trim_end_matches(".md"),
+                    );
+                    if file.rsplit_once('.').is_some_and(|(_, ext)| {
+                        matches!(
+                            ext.to_ascii_lowercase().as_str(),
+                            "png"
+                                | "jpg"
+                                | "jpeg"
+                                | "gif"
+                                | "svg"
+                                | "webp"
+                                | "avif"
+                                | "bmp"
+                                | "ico"
+                        )
+                    }) {
+                        let _ = write!(html, r#"<img src="{href}" alt="{label}" loading="lazy"/>"#);
+                    } else {
+                        let link = format!(
+                            r#"<a href="{href}" class="canvas-file-link internal internal-link">{label}</a>"#
+                        );
+                        let body = docs
+                            .iter()
+                            .find(|d| d.slug == slug && !d.encrypted && !d.unlisted)
+                            .map(|d| {
+                                format!(
+                                    r#"<div class="canvas-embed-content">{}</div>"#,
+                                    d.body_html
+                                )
+                            })
+                            .unwrap_or_else(|| link.clone());
+                        let _ = write!(
+                            html,
+                            r#"<div class="canvas-file-label">{link}</div><div class="canvas-node-content">{body}</div>"#
+                        );
+                    }
+                }
+            }
+            "link" => {
+                if let Some(url) = n["url"]
+                    .as_str()
+                    .filter(|s| s.starts_with("https://") || s.starts_with("http://"))
+                {
+                    let label = html_escape(url.split('/').nth(2).unwrap_or(url));
+                    let url = html_escape(url);
+                    let _ = write!(
+                        html,
+                        r#"<div class="canvas-link-label"><a href="{url}" class="canvas-link external external-link" target="_blank" rel="noopener noreferrer">{label}</a></div><div class="canvas-node-content canvas-iframe-wrapper"><iframe src="{url}" title="{label}" sandbox="allow-scripts allow-same-origin allow-popups" loading="lazy" referrerpolicy="no-referrer"></iframe><div class="canvas-iframe-fallback"><a href="{url}" target="_blank" rel="noopener noreferrer">Open {label} in new tab</a></div></div>"#
+                    );
+                }
+            }
+            _ => unreachable!(),
+        }
+        html.push_str("</div>");
+    }
+    let (x, y, r, b) = bounds.unwrap_or((0., 0., 100., 100.));
+    let (w, h) = (r - x + 100., b - y + 100.);
+    let mut edges = String::new();
+    for edge in board["edges"].as_array().into_iter().flatten() {
+        let endpoint = |key: &str| nodes.get(edge[key].as_str()?).copied();
+        let (Some(from), Some(to)) = (endpoint("fromNode"), endpoint("toNode")) else {
+            continue;
+        };
+        let geo=call_json(navigation(json!(["edge",{"from":from,"to":to,"fromSide":edge["fromSide"],"toSide":edge["toSide"]}]).to_string()))?;
+        let path = geo["d"].as_str().ok_or(io::ErrorKind::InvalidData)?;
+        let id = html_escape(edge["id"].as_str().unwrap_or_default());
+        let stroke = color(edge).unwrap_or("var(--darkgray)");
+        let _ = write!(
+            edges,
+            r#"<g class="canvas-edge" data-edge-id="{id}"><defs>"#
+        );
+        let mut markers = String::new();
+        for (side, prefix, show) in [
+            (
+                "end",
+                "arrow",
+                edge["toEnd"].as_str().unwrap_or("arrow") == "arrow",
+            ),
+            ("start", "arrow-start", edge["fromEnd"] == "arrow"),
+        ] {
+            if show {
+                let _ = write!(
+                    edges,
+                    r#"<marker id="{prefix}-{id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="{stroke}"/></marker>"#
+                );
+                let _ = write!(markers, r#" marker-{side}="url(#{prefix}-{id})""#);
+            }
+        }
+        let _ = write!(
+            edges,
+            r#"</defs><path d="{path}" fill="none" stroke="{stroke}" stroke-width="2"{markers}/>"#
+        );
+        if let Some(label) = edge["label"].as_str().filter(|s| !s.is_empty()) {
+            let width = label.encode_utf16().count() as f64 * 7. + 8.;
+            let mx = geo["mid"]["x"].as_f64().ok_or(io::ErrorKind::InvalidData)?;
+            let my = geo["mid"]["y"].as_f64().ok_or(io::ErrorKind::InvalidData)?;
+            let _ = write!(
+                edges,
+                r#"<g class="canvas-edge-label-group"><rect x="{}" y="{}" width="{width}" height="16" rx="3" class="canvas-edge-label-bg"/><text x="{mx}" y="{my}" class="canvas-edge-label" text-anchor="middle" dy="-8">{}</text></g>"#,
+                mx - width / 2.,
+                my - 20.,
+                html_escape(label)
+            );
+        }
+        edges.push_str("</g>");
+    }
+    // Static controls rendered from the installed CanvasBody with an empty public board.
+    let controls = include_str!("canvas-controls.html");
+    Ok(format!(
+        r#"<div class="canvas-container" data-enable-interaction="true" data-initial-zoom="1" data-min-zoom="0.1" data-max-zoom="5" data-wheel-behavior="pan">{controls}<div class="canvas-viewport" style="width:{w}px;height:{h}px"><div class="canvas-nodes" style="transform:translate({}px,{}px)">{html}</div><svg class="canvas-edges" width="{w}" height="{h}" viewBox="{} {} {w} {h}">{edges}</svg></div></div>"#,
+        50. - x,
+        50. - y,
+        x - 50.,
+        y - 50.
+    ))
+}

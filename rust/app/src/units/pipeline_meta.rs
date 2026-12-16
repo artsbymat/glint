@@ -13,11 +13,172 @@ pub struct ParsedDocMeta {
     pub file_path: PathBuf,
     pub body: String,
     pub frontmatter: Map<String, Value>,
+    pub raw_frontmatter: Map<String, Value>,
+    pub bases_file_tags: Vec<String>,
+    pub bases_note_tags: Option<Vec<String>>,
     pub path_slug: String,
     pub slug: String,
     pub alias_slugs: Vec<String>,
     pub front_links: Vec<String>,
     pub dates: FileDates,
+}
+
+fn with_hash_tag(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.starts_with('#') {
+        trimmed.to_string()
+    } else {
+        format!("#{trimmed}")
+    }
+}
+
+fn is_valid_bases_tag(tag: &str) -> bool {
+    let s = tag.strip_prefix('#').unwrap_or(tag);
+    if s.is_empty() {
+        return false;
+    }
+    let mut all_digit_or_slash = true;
+    for ch in s.chars() {
+        if !(ch.is_alphanumeric() || matches!(ch, '_' | '-' | '/')) {
+            return false;
+        }
+        if !(ch.is_ascii_digit() || ch == '/') {
+            all_digit_or_slash = false;
+        }
+    }
+    !all_digit_or_slash
+}
+
+fn strip_non_prose_for_tags(body: &str) -> String {
+    let mut out = String::with_capacity(body.len());
+    let lines: Vec<&str> = body.split('\n').collect();
+    let mut in_fence: Option<(&str, usize)> = None;
+    for line in lines {
+        let trimmed = line.trim_start();
+        if let Some((fc, flen)) = in_fence {
+            if let Some(rest) = trimmed.strip_prefix(fc)
+                && rest.chars().take_while(|&c| c.to_string() == fc).count() + fc.len() >= flen
+                && trimmed.trim_start_matches(fc).trim().is_empty()
+            {
+                in_fence = None;
+            }
+            out.push('\n');
+            continue;
+        }
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            let fc = if trimmed.starts_with("```") { "`" } else { "~" };
+            let flen = trimmed
+                .bytes()
+                .take_while(|&b| b == fc.as_bytes()[0])
+                .count();
+            in_fence = Some((fc, flen));
+            out.push(' ');
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    // Strip inline code `...`, HTML comments <!-- -->, and Obsidian comments %% %%
+    let mut cleaned = String::with_capacity(out.len());
+    let bytes = out.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'`' {
+            if let Some(end) = out[i + 1..]
+                .find('`')
+                .filter(|&e| !out[i + 1..i + 1 + e].contains('\n'))
+            {
+                cleaned.push(' ');
+                i += end + 2;
+                continue;
+            }
+        } else if out[i..].starts_with("<!--") {
+            if let Some(end) = out[i + 4..].find("-->") {
+                cleaned.push(' ');
+                i += end + 7;
+                continue;
+            }
+        } else if out[i..].starts_with("%%")
+            && let Some(end) = out[i + 2..].find("%%")
+        {
+            cleaned.push(' ');
+            i += end + 4;
+            continue;
+        }
+        let ch = out[i..].chars().next().unwrap();
+        cleaned.push(ch);
+        i += ch.len_utf8();
+    }
+    cleaned
+}
+
+fn extract_bases_tags(
+    raw_fm: &Map<String, Value>,
+    body: &str,
+) -> (Vec<String>, Option<Vec<String>>) {
+    let raw_note = raw_fm
+        .get("tags")
+        .or_else(|| raw_fm.get("tag"))
+        .and_then(|v| {
+            if v.is_null() {
+                return None;
+            }
+            let list: Vec<String> = match v {
+                Value::Array(arr) => arr
+                    .iter()
+                    .filter_map(|x| {
+                        x.as_str()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(with_hash_tag)
+                    })
+                    .collect(),
+                Value::String(s) if !s.trim().is_empty() => vec![with_hash_tag(s)],
+                _ => Vec::new(),
+            };
+            if list.is_empty() && matches!(v, Value::String(s) if s.trim().is_empty()) {
+                None
+            } else {
+                Some(list)
+            }
+        });
+
+    let prose = strip_non_prose_for_tags(body);
+    let mut file_tags: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut prev_ws = true;
+    let mut idx = 0;
+    while idx < prose.len() {
+        let ch = prose[idx..].chars().next().unwrap();
+        if ch == '#' && prev_ws {
+            let start = idx;
+            idx += 1;
+            while idx < prose.len() {
+                let c = prose[idx..].chars().next().unwrap();
+                if c.is_alphanumeric() || matches!(c, '_' | '-' | '/') {
+                    idx += c.len_utf8();
+                } else {
+                    break;
+                }
+            }
+            let tag = &prose[start..idx];
+            if tag.len() > 1 && is_valid_bases_tag(tag) && seen.insert(tag.to_string()) {
+                file_tags.push(tag.to_string());
+            }
+            prev_ws = false;
+            continue;
+        }
+        prev_ws = ch.is_whitespace();
+        idx += ch.len_utf8();
+    }
+    if let Some(note_tags) = &raw_note {
+        for tag in note_tags {
+            if is_valid_bases_tag(tag) && seen.insert(tag.clone()) {
+                file_tags.push(tag.clone());
+            }
+        }
+    }
+    (file_tags, raw_note)
 }
 
 #[derive(Clone, Debug, Default)]
@@ -65,11 +226,7 @@ fn normalize_permalink(raw: &Value) -> Option<String> {
         Value::String(t) => t.clone(),
         other => other.to_string(),
     };
-    let clean = s
-        .trim()
-        .replace('\\', "/")
-        .trim_matches('/')
-        .to_string();
+    let clean = s.trim().replace('\\', "/").trim_matches('/').to_string();
     if clean.is_empty() || clean == "." {
         return None;
     }
@@ -89,6 +246,8 @@ pub fn parse_doc_metadata(
     let (fm_source, body) = split_frontmatter(&source);
 
     let props_json = read_properties(fm_source.to_string()).unwrap_or_else(|_| "{}".into());
+    let raw_frontmatter: Map<String, Value> = serde_json::from_str(&props_json).unwrap_or_default();
+    let (bases_file_tags, bases_note_tags) = extract_bases_tags(&raw_frontmatter, body);
     let fields_json = metadata_fields(props_json).map_err(io::Error::other)?;
     let mut data: Map<String, Value> = serde_json::from_str(&fields_json)?;
 
@@ -134,13 +293,17 @@ pub fn parse_doc_metadata(
 
     let links_in = serde_json::to_string(&fm_val)?;
     let links = front_links(links_in).unwrap_or_default();
-    let path_slug = slugify_file_path(relative_path.to_string(), false).map_err(io::Error::other)?;
+    let path_slug =
+        slugify_file_path(relative_path.to_string(), false).map_err(io::Error::other)?;
 
     Ok(ParsedDocMeta {
         relative_path: relative_path.to_string(),
         file_path: full_path,
         body: body.to_string(),
         frontmatter: data,
+        raw_frontmatter,
+        bases_file_tags,
+        bases_note_tags,
         path_slug: path_slug.clone(),
         slug: path_slug,
         alias_slugs,
@@ -155,7 +318,9 @@ pub fn build_slug_graph(all_files: &[String], docs: &mut [ParsedDocMeta]) -> io:
     for file in all_files {
         let slug = slugify_file_path(file.clone(), false).map_err(io::Error::other)?;
         if file.ends_with(".md") {
-            path_slug_owners.entry(slug.clone()).or_insert_with(|| file.clone());
+            path_slug_owners
+                .entry(slug.clone())
+                .or_insert_with(|| file.clone());
         }
         path_slugs.push(slug);
     }
@@ -200,8 +365,16 @@ pub fn build_slug_graph(all_files: &[String], docs: &mut [ParsedDocMeta]) -> io:
     let mut seen = HashSet::new();
     for s in path_slugs
         .into_iter()
-        .chain(permalinks.values().cloned())
-        .chain(aliases.keys().cloned())
+        .chain(
+            docs.iter()
+                .filter_map(|doc| permalinks.get(&doc.relative_path).cloned()),
+        )
+        .chain(
+            docs.iter()
+                .flat_map(|doc| doc.alias_slugs.iter())
+                .filter(|key| aliases.contains_key(*key))
+                .cloned(),
+        )
     {
         if seen.insert(s.clone()) {
             all_slugs.push(s);
@@ -237,16 +410,30 @@ mod tests {
         let mut docs = Vec::new();
         for f in &files {
             docs.push(
-                parse_doc_metadata(&docs_dir, f, &priority, "modified", 1_797_117_927_000, &mut cache)
-                    .unwrap(),
+                parse_doc_metadata(
+                    &docs_dir,
+                    f,
+                    &priority,
+                    "modified",
+                    1_797_117_927_000,
+                    &mut cache,
+                )
+                .unwrap(),
             );
         }
         assert_eq!(docs[1].slug, "features/latex");
-        assert_eq!(docs[1].frontmatter.get("title").and_then(Value::as_str), Some("LaTeX"));
+        assert_eq!(
+            docs[1].frontmatter.get("title").and_then(Value::as_str),
+            Some("LaTeX")
+        );
         assert!(docs[1].body.contains("## Syntax"));
 
         let graph = build_slug_graph(&files, &mut docs).unwrap();
         assert!(graph.all_slugs.contains(&"features/latex".to_string()));
-        assert!(graph.all_slugs.contains(&"features/syntax-highlighting".to_string()));
+        assert!(
+            graph
+                .all_slugs
+                .contains(&"features/syntax-highlighting".to_string())
+        );
     }
 }
