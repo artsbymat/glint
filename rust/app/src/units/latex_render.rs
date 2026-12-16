@@ -1640,7 +1640,16 @@ fn emit_katex_html_node(node: &MathNode, out: &mut String, style: Style) {
                 matrix_row_layout(rows, env)
             };
             let total_h = top_h + bot_h;
-            let delim_sz = if total_h <= 2.45 {
+            let delim_sz = if env == "bmatrix" {
+                // KaTeX sizes the brackets from the math axis using TeX's delimiter factor.
+                let axis_distance = (top_h - 0.25).max(bot_h + 0.25);
+                let required = (axis_distance * 901.0 / 500.0).max(2.0 * axis_distance - 0.5);
+                // shortcut: cap at size4, use stacked brackets when supporting taller matrices.
+                [1.20001, 1.80002, 2.40003]
+                    .iter()
+                    .position(|&height| height > required)
+                    .map_or(4, |index| index + 1)
+            } else if total_h <= 2.45 {
                 2
             } else if total_h <= 3.6 {
                 3
@@ -1883,10 +1892,8 @@ mod tests {
             false,
         );
         assert!(matrix_html.contains(r#"class="mtable""#));
-        assert!(
-            matrix_html.contains(r#"class="delimsizing size2""#)
-                || matrix_html.contains(r#"class="delimsizing size3""#)
-        );
+        assert!(matrix_html.contains(r#"<span class="delimsizing size3">[</span>"#));
+        assert!(matrix_html.contains(r#"<span class="delimsizing size3">]</span>"#));
         assert!(matrix_html.contains(r#"<span class="pstrut" style="height:3em;"></span>"#));
 
         let sqrt_html = render_katex_html("\\sqrt{\\frac{\\omega}{\\hbar}}", true, &macros, false);
