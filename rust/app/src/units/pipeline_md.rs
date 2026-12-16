@@ -5,11 +5,16 @@ use super::syntax_render::{
     SyntaxHighlightConfig, parse_inline_lang, render_code_block_html_with_options,
     render_inline_code_html_with_options,
 };
-use ast_rs::port::{block_id, block_shield, block_target, callout_frame, smart, to_hast, wiki};
-use hast_rs::port::hast as hast_crate;
+use ast_rs::port::{
+    block_id, block_shield, block_target, callout_frame_value, smart_value, to_hast_tree,
+    wiki_value,
+};
+use hast_rs::port::{
+    ResolveCtx, external_value, link_value, text_value, text_value_with_raw, toc_value,
+};
 use markdown_rs::port::{callout, heading_ids, outline, wiki_display, wiki_parts};
 use metadata_rs::port::describe;
-use ofm_rs::port::parse_markdown;
+use ofm_rs::port::parse_markdown_value;
 use paths_rs::port::{path_to_root, slugify_file_path, slugify_path};
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
@@ -135,6 +140,7 @@ fn transform_mdast(
     owner_slug: &str,
     bases_blocks: &mut Vec<String>,
     syntax_cfg: &SyntaxHighlightConfig,
+    gfm: bool,
 ) -> Option<Value> {
     let ty = node["type"].as_str().unwrap_or_default().to_string();
     match ty.as_str() {
@@ -152,6 +158,7 @@ fn transform_mdast(
                 owner_slug,
                 bases_blocks,
                 syntax_cfg,
+                gfm,
             );
             Some(json!({
                 "type": "emphasis",
@@ -191,18 +198,18 @@ fn transform_mdast(
                     owner_slug,
                     bases_blocks,
                     syntax_cfg,
+                    gfm,
                 );
                 let title_mdast = json!({"type": "root", "children": [{"type": "paragraph", "children": title_kids}]});
-                to_hast(title_mdast.to_string())
-                    .ok()
-                    .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-                    .and_then(|h| {
-                        h["children"]
-                            .as_array()
-                            .and_then(|a| a.first())
-                            .and_then(|p| p["children"].as_array())
-                            .map(|arr| arr.iter().map(hast_to_html).collect::<String>())
-                    })
+                let mut h = to_hast_tree(&title_mdast);
+                if gfm {
+                    apply_smartypants_to_hast(&mut h);
+                }
+                h["children"]
+                    .as_array()
+                    .and_then(|a| a.first())
+                    .and_then(|p| p["children"].as_array())
+                    .map(|arr| arr.iter().map(hast_to_html).collect::<String>())
                     .unwrap_or_else(|| mdast_text(&node["children"][0]))
             } else {
                 let mut chars = raw_ty.trim().chars();
@@ -227,28 +234,24 @@ fn transform_mdast(
                         owner_slug,
                         bases_blocks,
                         syntax_cfg,
+                        gfm,
                     ) {
                         body_children.push(next);
                     }
                 }
             }
-            let frame_json = callout_frame(
-                callout_type.to_string(),
-                extra.to_string(),
-                title_html,
-                fold.to_string(),
+            let frame = callout_frame_value(
+                callout_type,
+                extra,
+                &title_html,
+                fold,
                 !body_children.is_empty(),
-            )
-            .ok();
-            if let Some(Ok(frame)) = frame_json.map(|s| serde_json::from_str::<Value>(&s)) {
-                let mut kids = frame[0].as_array().cloned().unwrap_or_default();
-                if let Some(content_slot) = kids.get_mut(1) {
-                    content_slot["children"] = Value::Array(body_children);
-                }
-                Some(json!({"type": "callout", "children": kids, "data": frame[1]}))
-            } else {
-                Some(json!({"type": "blockquote", "children": body_children}))
+            );
+            let mut kids = frame[0].as_array().cloned().unwrap_or_default();
+            if let Some(content_slot) = kids.get_mut(1) {
+                content_slot["children"] = Value::Array(body_children);
             }
+            Some(json!({"type": "callout", "children": kids, "data": frame[1]}))
         }
         "wikilink" => {
             let embedded = node["embedded"] == true;
@@ -336,13 +339,9 @@ fn transform_mdast(
                 } else {
                     anchor.clone()
                 };
-                wiki(fp, anchor, label, true)
-                    .ok()
-                    .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                wiki_value(&fp, &anchor, &label, true).ok()
             } else {
-                wiki(fp, anchor, alias_val, false)
-                    .ok()
-                    .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                wiki_value(&fp, &anchor, &alias_val, false).ok()
             }
         }
         "tag" => {
@@ -354,16 +353,13 @@ fn transform_mdast(
                 .collect::<Vec<_>>()
                 .join("/");
             let exists = known_tags.contains(&tag_slug);
-            let req = json!([
+            let res = hast_rs::port::hast_value(json!([
                 "tag",
                 node,
                 base_url_prefix,
                 {"slug": tag_slug, "exists": exists, "tags": collected_tags}
-            ]);
-            if let Ok(out) = hast_crate(req.to_string())
-                && let Ok(res) = serde_json::from_str::<Value>(&out)
-                && res.is_array()
-            {
+            ]));
+            if res.is_array() {
                 if let Some(arr) = res[1].as_array() {
                     *collected_tags = arr
                         .iter()
@@ -376,10 +372,8 @@ fn transform_mdast(
             Some(node)
         }
         "image" => {
-            if let Ok(out) = hast_crate(json!(["image", node]).to_string())
-                && let Ok(res) = serde_json::from_str::<Value>(&out)
-                && !res.is_null()
-            {
+            let res = hast_rs::port::hast_value(json!(["image", node]));
+            if !res.is_null() {
                 return Some(res);
             }
             Some(node)
@@ -411,10 +405,8 @@ fn transform_mdast(
                 }
             }
             if lang == "mermaid" {
-                if let Ok(out) = hast_crate(json!(["diagram", node, "pele"]).to_string())
-                    && let Ok(res) = serde_json::from_str::<Value>(&out)
-                    && !res.is_null()
-                {
+                let res = hast_rs::port::hast_value(json!(["diagram", node, "pele"]));
+                if !res.is_null() {
                     return Some(res);
                 }
                 return Some(node);
@@ -450,7 +442,7 @@ fn transform_mdast(
                 Some(node)
             } else {
                 Some(
-                    json!({"type": "html", "value": render_katex_html(raw, true, &latex_cfg.macros, false)}),
+                    json!({"type": "html", "value": render_katex_html(raw, true, &latex_cfg.macros, latex_cfg.mathml)}),
                 )
             }
         }
@@ -464,7 +456,7 @@ fn transform_mdast(
                 Some(node)
             } else {
                 Some(
-                    json!({"type": "html", "value": render_katex_html(raw, false, &latex_cfg.macros, false)}),
+                    json!({"type": "html", "value": render_katex_html(raw, false, &latex_cfg.macros, latex_cfg.mathml)}),
                 )
             }
         }
@@ -488,6 +480,7 @@ fn transform_mdast(
                     owner_slug,
                     bases_blocks,
                     syntax_cfg,
+                    gfm,
                 ));
             }
             Some(next)
@@ -508,6 +501,7 @@ fn transform_children(
     owner_slug: &str,
     bases_blocks: &mut Vec<String>,
     syntax_cfg: &SyntaxHighlightConfig,
+    gfm: bool,
 ) -> Vec<Value> {
     children
         .as_array()
@@ -526,6 +520,7 @@ fn transform_children(
                         owner_slug,
                         bases_blocks,
                         syntax_cfg,
+                        gfm,
                     )
                 })
                 .collect()
@@ -624,7 +619,8 @@ fn extract_raw_attr(raw: &str, name: &str) -> Option<String> {
 
 fn resolve_links_in_hast(
     node: &mut Value,
-    ctx: &Value,
+    ctx: &ResolveCtx<'_>,
+    links: &Value,
     known_slugs: &[String],
     outgoing: &mut Vec<String>,
 ) {
@@ -636,22 +632,18 @@ fn resolve_links_in_hast(
         let block = extract_raw_attr(raw, "data-block").unwrap_or_default();
         let alias = extract_raw_attr(raw, "data-embed-alias").unwrap_or_default();
         let target_input = if url.is_empty() {
-            format!("{}{}", ctx["fileSlug"].as_str().unwrap_or(""), block)
+            format!("{}{}", ctx.file_slug, block)
         } else {
             format!("{url}{block}")
         };
-        if let Ok(res_str) = hast_crate(json!(["resolve", target_input, ctx]).to_string())
-            && let Ok(res) = serde_json::from_str::<Value>(&res_str)
-            && let (Some(rel), Some(full), Some(simple)) =
-                (res[0].as_str(), res[1].as_str(), res[2].as_str())
-        {
-            if !url.is_empty() && !simple.is_empty() {
-                push_unique_link(outgoing, simple.to_string());
+        if let Some((rel, full, simple)) = ctx.resolve(&target_input) {
+            if !url.is_empty() && !simple.is_empty() && !full.ends_with(".base") {
+                push_unique_link(outgoing, simple);
             }
-            let esc_full = html_escape_attr(full);
+            let esc_full = html_escape_attr(&full);
             let esc_block = html_escape_attr(&block);
             let esc_alias = html_escape_attr(&alias);
-            let esc_rel = html_escape_attr(rel);
+            let esc_rel = html_escape_attr(&rel);
             let label = format!("Transclude of {esc_full}{esc_block}");
             node["value"] = json!(format!(
                 r#"<div class="transclude internal-embed markdown-embed inline-embed is-loaded" data-url="{esc_full}" data-block="{esc_block}" data-embed-alias="{esc_alias}"><a href="{esc_rel}" data-slug="{esc_full}" class="internal internal-link transclude-inner">{label}</a></div>"#
@@ -673,67 +665,46 @@ fn resolve_links_in_hast(
             } else {
                 "src"
             };
-            if let Some(raw_val) = node["properties"][attr].as_str().map(str::to_string) {
-                let external: bool = hast_crate(json!(["external", raw_val]).to_string())
-                    .ok()
-                    .and_then(|s| serde_json::from_str(&s).ok())
-                    .unwrap_or(false);
+            if let Some(raw_val) = node["properties"][attr].as_str().map(str::to_owned) {
+                let external = external_value(&raw_val);
                 let is_resource = matches!(tag.as_str(), "source" | "object");
                 let should_resolve = !external
                     && (!is_resource || !raw_val.is_empty())
                     && (!(is_resource || tag == "a") || !raw_val.starts_with('#'));
 
-                let resolved = if should_resolve {
-                    hast_crate(json!(["resolve", raw_val, ctx]).to_string())
-                        .ok()
-                        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-                        .unwrap_or_else(|| json!([raw_val, "", ""]))
-                } else {
-                    json!([raw_val, "", ""])
-                };
+                let resolved = should_resolve
+                    .then(|| ctx.resolve(&raw_val))
+                    .flatten()
+                    .unwrap_or_else(|| (raw_val.clone(), String::new(), String::new()));
                 let decoded_val = percent_decode_str(&raw_val);
-                let link_req = json!([
-                    "link",
+                let options = json!({
+                    "disableBrokenWikilinks": true,
+                    "prettyLinks": true,
+                    "externalLinkIcon": links["externalLinkIcon"] != false,
+                    "openLinksInNewTab": links["openLinksInNewTab"] == true,
+                    "lazyLoad": links["lazyLoad"] == true,
+                    "markdownLinkResolution": ctx.strategy,
+                });
+                if let Some(outgoing_links) = link_value(
                     node,
+                    &options,
+                    external,
+                    &decoded_val,
+                    &resolved.0,
+                    &resolved.1,
+                    &resolved.2,
+                    known_slugs,
+                ) {
+                    if tag == "a"
+                        && raw_val.starts_with('#')
+                        && let Some(p) = node["properties"].as_object_mut()
+                        && p.get("data-slug").and_then(Value::as_str) == Some("")
                     {
-                        "disableBrokenWikilinks": true,
-                        "prettyLinks": true,
-                        "externalLinkIcon": ctx["links"]["externalLinkIcon"] != false,
-                        "openLinksInNewTab": ctx["links"]["openLinksInNewTab"] == true,
-                        "lazyLoad": ctx["links"]["lazyLoad"] == true,
-                        "markdownLinkResolution": ctx["strategy"]
-                    },
-                    {
-                        "external": external,
-                        "decoded": decoded_val,
-                        "rel": resolved[0],
-                        "full": resolved[1],
-                        "simple": resolved[2],
-                        "known": known_slugs
+                        p.remove("data-slug");
                     }
-                ]);
-                if let Ok(res_str) = hast_crate(link_req.to_string())
-                    && let Ok(res) = serde_json::from_str::<Value>(&res_str)
-                    && res.is_array()
-                {
-                    if let Some(props) = res[0].get("properties") {
-                        node["properties"] = props.clone();
-                        if tag == "a"
-                            && raw_val.starts_with('#')
-                            && let Some(p) = node["properties"].as_object_mut()
-                            && p.get("data-slug").and_then(Value::as_str) == Some("")
-                        {
-                            p.remove("data-slug");
-                        }
-                    }
-                    if tag == "a" && res[0]["children"].is_array() {
-                        node["children"] = res[0]["children"].clone();
-                    }
-                    if let Some(arr) = res[1].as_array() {
-                        for item in arr {
-                            if let Some(s) = item.as_str() {
-                                push_unique_link(outgoing, s.to_string());
-                            }
+                    for item in outgoing_links {
+                        if let Some(s) = item.as_str() {
+                            push_unique_link(outgoing, s.to_string());
                         }
                     }
                 }
@@ -742,7 +713,7 @@ fn resolve_links_in_hast(
     }
     if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
         for ch in children {
-            resolve_links_in_hast(ch, ctx, known_slugs, outgoing);
+            resolve_links_in_hast(ch, ctx, links, known_slugs, outgoing);
         }
     }
 }
@@ -1114,8 +1085,7 @@ fn apply_smartypants_text(s: &str, prev_boundary: &str, next_boundary: &str) -> 
             out.push('”');
             continue;
         }
-        if let Ok(res_str) = smart(toks[i].text.clone(), prev, next, word, after)
-            && let Ok(res) = serde_json::from_str::<Value>(&res_str)
+        if let Some(res) = smart_value(&toks[i].text, &prev, &next, word, &after)
             && let Some(rep) = res[0].as_str()
         {
             out.push_str(rep);
@@ -1171,7 +1141,15 @@ fn edge_char_kind(node: &Value, from_end: bool) -> &'static str {
     }
 }
 
+fn wiki_label(node: &Value) -> bool {
+    node["properties"]["dataWikilink"] == true || node["properties"]["data-wikilink"] == true
+}
+
 fn apply_smartypants_to_hast(node: &mut Value) {
+    // OFM expands wiki labels after SmartyPants, including aliases containing CLI flags.
+    if wiki_label(node) {
+        return;
+    }
     if node["type"] == "element" {
         let tag = node["tagName"].as_str().unwrap_or("");
         if matches!(
@@ -1190,6 +1168,18 @@ fn apply_smartypants_to_hast(node: &mut Value) {
     let len = children.len();
     for i in 0..len {
         if children[i]["type"] == "text" {
+            // OFM removes wiki tokens from the surrounding prose before quote conversion.
+            if i >= 2
+                && wiki_label(&children[i - 1])
+                && children[i - 2]["value"]
+                    .as_str()
+                    .is_some_and(|s| s.trim_end().ends_with(char::is_alphanumeric))
+                && let Some(tail) = children[i]["value"]
+                    .as_str()
+                    .and_then(|s| s.strip_prefix("'s"))
+            {
+                children[i]["value"] = json!(format!("‘s{tail}"));
+            }
             let prev = if i > 0 {
                 edge_char_kind(&children[i - 1], true)
             } else {
@@ -2424,11 +2414,14 @@ fn heading_aliases(tree: &mut Value) {
 
 fn apply_obsidian_and_gfm_hast(
     hast: &mut Value,
-    resolve_ctx: &Value,
+    resolve_ctx: &ResolveCtx<'_>,
+    links: &Value,
+    ofm: bool,
+    gfm: bool,
     known_slugs: &[String],
     outgoing: &mut Vec<String>,
 ) {
-    if resolve_ctx["ofm"] == true {
+    if ofm {
         apply_block_references(hast);
         apply_youtube_embeds(hast);
         apply_tweet_embeds(hast);
@@ -2439,31 +2432,17 @@ fn apply_obsidian_and_gfm_hast(
         apply_collapse_indicators(hast);
         apply_coloured_highlights(hast);
     }
-    if resolve_ctx["gfm"] == true {
+    if gfm {
         apply_smartypants_to_hast(hast);
     }
     apply_heading_data(hast);
     heading_aliases(hast);
     apply_block_wrappers(hast);
     wrap_table_containers(hast);
-    if resolve_ctx["gfm"] == true {
+    if gfm {
         apply_autolink_headings(hast);
     }
-    resolve_links_in_hast(hast, resolve_ctx, known_slugs, outgoing);
-}
-
-fn clean_raw_for_text(node: &Value) -> Value {
-    let mut cloned = node.clone();
-    if cloned["type"] == "raw" {
-        let s = cloned["value"].as_str().unwrap_or("");
-        return json!({"type": "text", "value": strip_inline_html_for_text(s)});
-    }
-    if let Some(arr) = cloned.get_mut("children").and_then(Value::as_array_mut) {
-        for ch in arr.iter_mut() {
-            *ch = clean_raw_for_text(ch);
-        }
-    }
-    cloned
+    resolve_links_in_hast(hast, resolve_ctx, links, known_slugs, outgoing);
 }
 
 pub fn transform_markdown_document(
@@ -2492,6 +2471,7 @@ pub fn transform_markdown_document_with_syntax(
     syntax_cfg: &SyntaxHighlightConfig,
 ) -> io::Result<TransformedDoc> {
     let latex_cfg = LatexConfig {
+        mathml: false,
         enabled: true,
         macros: macros.clone(),
     };
@@ -2527,9 +2507,8 @@ pub fn transform_markdown_document_with_options(
     let ofm = active("obsidian-flavored-markdown");
     let gfm = active("github-flavored-markdown");
     let links = &config["configuration"]["links"];
-    let raw_md =
-        parse_markdown(doc.body.clone(), latex_cfg.enabled, ofm, gfm).map_err(io::Error::other)?;
-    let mut mdast: Value = serde_json::from_str(&raw_md)?;
+    let mut mdast: Value =
+        parse_markdown_value(&doc.body, latex_cfg.enabled, ofm, gfm).map_err(io::Error::other)?;
 
     let mut labels = Vec::new();
     let mut depths = Vec::new();
@@ -2626,6 +2605,7 @@ pub fn transform_markdown_document_with_options(
         &doc.slug,
         &mut bases_blocks,
         syntax_cfg,
+        gfm,
     )
     .unwrap_or_else(|| json!({"type": "root", "children": []}));
 
@@ -2644,44 +2624,35 @@ pub fn transform_markdown_document_with_options(
         &doc.slug,
         &mut dummy_bases,
         syntax_cfg,
+        gfm,
     );
-    let mut hast_for_text = transformed_for_text
-        .and_then(|m| to_hast(m.to_string()).ok())
-        .and_then(|s| serde_json::from_str::<Value>(&s).ok());
+    let mut hast_for_text = transformed_for_text.map(|m| to_hast_tree(&m));
 
-    let hast_str = to_hast(transformed_mdast.to_string()).map_err(io::Error::other)?;
-    let mut hast: Value = serde_json::from_str(&hast_str)?;
+    let mut hast: Value = to_hast_tree(&transformed_mdast);
 
     let mut headings = Vec::new();
     collect_hast_headings(&hast, &mut headings);
-    let heading_texts: Vec<String> = headings
-        .iter()
-        .map(|h| {
-            hast_crate(json!(["text", h]).to_string())
-                .ok()
-                .and_then(|s| serde_json::from_str::<String>(&s).ok())
-                .unwrap_or_default()
-        })
-        .collect();
-    let assigned_ids = heading_ids(heading_texts).unwrap_or_default();
-    for (h, id) in headings.iter_mut().zip(assigned_ids.iter()) {
-        if h["properties"].is_null() {
-            h["properties"] = json!({});
+    if !headings.is_empty() {
+        let heading_texts: Vec<String> = headings.iter().map(text_value).collect();
+        let assigned_ids = heading_ids(heading_texts).unwrap_or_default();
+        for (h, id) in headings.iter_mut().zip(assigned_ids.iter()) {
+            if h["properties"].is_null() {
+                h["properties"] = json!({});
+            }
+            h["properties"]["id"] = json!(id);
         }
-        h["properties"]["id"] = json!(id);
     }
 
-    let toc_sync_in: Vec<Value> = toc_entries
-        .iter()
-        .map(|t| json!({"depth": t.depth, "text": t.text, "slug": t.slug}))
-        .collect();
-    if let Ok(synced_str) = hast_crate(json!(["toc", headings, toc_sync_in]).to_string())
-        && let Ok(synced) = serde_json::from_str::<Value>(&synced_str)
-        && let Some(ids) = synced[0].as_array()
-    {
+    let mut toc_sync = Value::Array(
+        toc_entries
+            .iter()
+            .map(|t| json!({"depth": t.depth, "text": t.text, "slug": t.slug}))
+            .collect(),
+    );
+    if let Some(ids) = toc_value(headings, &mut toc_sync) {
         let mut cursor = 0;
-        apply_heading_ids(&mut hast, ids, &mut cursor);
-        if let Some(entries) = synced[1].as_array() {
+        apply_heading_ids(&mut hast, &ids, &mut cursor);
+        if let Some(entries) = toc_sync.as_array() {
             for (dst, src) in toc_entries.iter_mut().zip(entries.iter()) {
                 if let Some(s) = src["slug"].as_str() {
                     dst.slug = s.to_string();
@@ -2696,72 +2667,58 @@ pub fn transform_markdown_document_with_options(
         .filter(|s| !slug_graph.aliases.contains_key(*s))
         .cloned()
         .collect();
-    let resolve_ctx = json!({
+    let resolve_value = json!({
         "fileSlug": doc.slug,
         "pathSlug": doc.path_slug,
         "strategy": links["markdownLinkResolution"].as_str().unwrap_or("shortest"),
-        "links": links, "ofm":ofm, "gfm":gfm,
         "aliases": slug_graph.aliases,
         "permalinks": slug_graph.permalinks,
         "pages": page_only_slugs,
         "slugs": slug_graph.all_slugs,
     });
+    let resolve_ctx = ResolveCtx::new(&resolve_value).ok_or(io::ErrorKind::InvalidData)?;
     let mut outgoing: Vec<String> = Vec::new();
+    let apply_hast = |tree: &mut Value, outgoing: &mut Vec<String>| {
+        apply_obsidian_and_gfm_hast(
+            tree,
+            &resolve_ctx,
+            links,
+            ofm,
+            gfm,
+            &slug_graph.all_slugs,
+            outgoing,
+        );
+    };
+    apply_hast(&mut hast, &mut outgoing);
     for fm_link in &doc.front_links {
-        let external: bool = hast_crate(json!(["external", fm_link]).to_string())
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or(false);
-        if external {
+        if external_value(fm_link) {
             continue;
         }
         let target_raw = fm_link.split('#').next().unwrap_or("");
         if target_raw.is_empty() {
             continue;
         }
-        if let Ok(res_str) = hast_crate(json!(["resolve", target_raw, resolve_ctx]).to_string())
-            && let Ok(res) = serde_json::from_str::<Value>(&res_str)
-            && let Some(simple) = res[2].as_str()
+        if let Some((_, _, simple)) = resolve_ctx.resolve(target_raw)
             && !simple.is_empty()
         {
-            push_unique_link(&mut outgoing, simple.to_string());
+            push_unique_link(&mut outgoing, simple);
         }
     }
-    apply_obsidian_and_gfm_hast(
-        &mut hast,
-        &resolve_ctx,
-        &slug_graph.all_slugs,
-        &mut outgoing,
-    );
-    // OFM embeds are raw HTML, so the ordinary anchor visitor misses page-type references.
-    fn embeds(node: &Value, links: &mut Vec<String>) {
-        if node["type"] == "raw"
-            && let Some(raw) = node["value"]
-                .as_str()
-                .filter(|s| s.starts_with(r#"<div class="transclude "#))
-            && let Some(url) = raw
-                .split_once("data-url=\"")
-                .and_then(|(_, s)| s.split_once('"'))
-                .map(|(s, _)| s)
-            && (url.ends_with(".base") || url.ends_with(".canvas"))
-        {
-            push_unique_link(links, url.to_string());
-        }
-        for child in node["children"].as_array().into_iter().flatten() {
-            embeds(child, links)
-        }
-    }
-    embeds(&hast, &mut outgoing);
     let outgoing_links = outgoing;
 
     if let Some(h_txt) = hast_for_text.as_mut() {
-        apply_obsidian_and_gfm_hast(h_txt, &resolve_ctx, &slug_graph.all_slugs, &mut Vec::new());
+        apply_hast(h_txt, &mut Vec::new());
     }
-    let clean_text_tree = clean_raw_for_text(hast_for_text.as_ref().unwrap_or(&hast));
-    let raw_page_text: String = hast_crate(json!(["text", clean_text_tree]).to_string())
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
+    let text_source = hast_for_text.as_ref().unwrap_or(&hast);
+    let raw_page_text = text_value_with_raw(text_source, &|raw: &str| {
+        if raw.starts_with(r#"<div class="transclude "#)
+            && extract_raw_attr(raw, "data-url").is_some_and(|url| url.ends_with(".base"))
+        {
+            String::new()
+        } else {
+            strip_inline_html_for_text(raw)
+        }
+    });
 
     let fm_desc = doc
         .frontmatter
@@ -2818,6 +2775,31 @@ mod tests {
     use super::super::pipeline_meta::{build_slug_graph, parse_doc_metadata};
     use super::*;
     use std::path::Path;
+
+    #[test]
+    fn native_heading_ids_preserve_fragments_and_disambiguate_duplicates() {
+        let heading = json!({"type":"element","tagName":"h2","properties":{},
+            "children":[{"type":"text","value":"Example"}]});
+        let mut explicit = heading.clone();
+        explicit["properties"]["id"] = json!("custom");
+        let ids =
+            hast_rs::port::heading_ids_value(vec![explicit, heading.clone(), heading]).unwrap();
+        assert_eq!(ids, ["custom", "example", "example-1"]);
+    }
+
+    #[test]
+    fn wiki_labels_preserve_cli_flags() {
+        let mut tree = json!({"type":"root","children":[
+            {"type":"text","value":"With "},
+            {"type":"element","tagName":"a","properties":{"dataWikilink":true},"children":[{"type":"text","value":"install --latest"}]},
+            {"type":"text","value":"'s default -- option"}
+        ]});
+        apply_smartypants_to_hast(&mut tree);
+        assert_eq!(
+            hast_to_html(&tree),
+            "With <a>install --latest</a>‘s default — option"
+        );
+    }
 
     #[test]
     fn preserve_diagram_punctuation() {
@@ -2932,7 +2914,7 @@ mod tests {
             Some("https://www.youtube.com/embed/videoseries?list=PL123")
         );
         assert_eq!(
-            parse_youtube_embed_url("https://example.org/cover.webp"),
+            parse_youtube_embed_url("https://pub-0123.r2.dev/Sisifo.webp"),
             None
         );
         assert_eq!(
