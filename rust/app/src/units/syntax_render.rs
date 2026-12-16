@@ -98,17 +98,15 @@ impl SyntaxHighlightConfig {
         format!("{} {}", self.light_theme, self.dark_theme)
     }
 
-    fn pre_style(&self, light: &ShikiThemePalette, dark: &ShikiThemePalette) -> String {
+    fn theme_style_attr(&self, light: &ShikiThemePalette, dark: &ShikiThemePalette) -> String {
+        if !self.keep_background {
+            return String::new();
+        }
         let [fg_light, bg_light] = textmate::defaults(light.name).expect("bundled light theme");
         let [fg_dark, bg_dark] = textmate::defaults(dark.name).expect("bundled dark theme");
-        let mut style = format!("--shiki-light:{fg_light};--shiki-dark:{fg_dark};");
-        if self.keep_background {
-            let _ = write!(
-                style,
-                "--shiki-light-bg:{bg_light};--shiki-dark-bg:{bg_dark};"
-            );
-        }
-        style
+        format!(
+            r#" style="--shiki-light:{fg_light};--shiki-dark:{fg_dark};--shiki-light-bg:{bg_light};--shiki-dark-bg:{bg_dark};""#
+        )
     }
 }
 
@@ -1264,7 +1262,7 @@ pub fn render_code_block_html_with_options(
 ) -> String {
     let parsed = parse_fence_meta(lang, meta);
     let (light_pal, dark_pal) = cfg.resolve_palettes();
-    let pre_style = cfg.pre_style(light_pal, dark_pal);
+    let pre_style = cfg.theme_style_attr(light_pal, dark_pal);
     let theme_pair = html_escape(&cfg.theme_pair());
 
     let lines: Vec<&str> = code.split('\n').collect();
@@ -1310,7 +1308,7 @@ pub fn render_code_block_html_with_options(
     }
     let _ = write!(
         out,
-        r#"<pre style="{pre_style}" tabindex="0" data-language="{}" data-theme="{theme_pair}"><code{code_attrs}>"#,
+        r#"<pre{pre_style} tabindex="0" data-language="{}" data-theme="{theme_pair}"><code{code_attrs}>"#,
         html_escape(&parsed.lang)
     );
 
@@ -1382,12 +1380,12 @@ pub fn render_inline_code_html_with_options(raw: &str, cfg: &SyntaxHighlightConf
         return format!("<code>{}</code>", html_escape(raw));
     };
     let (light_pal, dark_pal) = cfg.resolve_palettes();
-    let style = cfg.pre_style(light_pal, dark_pal);
+    let style = cfg.theme_style_attr(light_pal, dark_pal);
     let theme_pair = html_escape(&cfg.theme_pair());
     let mut out = String::with_capacity(code.len() * 3 + 128);
     let _ = write!(
         out,
-        r#"<span data-rehype-pretty-code-figure=""><code data-language="{}" data-theme="{theme_pair}" style="{style}"><span data-line="">"#,
+        r#"<span data-rehype-pretty-code-figure=""><code data-language="{}" data-theme="{theme_pair}"{style}><span data-line="">"#,
         html_escape(lang)
     );
     if let Some(result) = textmate::highlight(code, lang, light_pal.name, dark_pal.name) {
@@ -1626,6 +1624,21 @@ mod tests {
     }
 
     #[test]
+    fn released_quartz_grammar_handles_template_declarations_and_css_math() {
+        // The npm plugin and the rebuilt workspace resolve different grammar versions.
+        let fixture = include_str!("../../../../fixtures/code-parity-fixture.md");
+        let block = |lang| {
+            let (_, tail) = fixture.split_once(&format!("```{lang}\n")).unwrap();
+            let (code, _) = tail.split_once("\n```").unwrap();
+            render_code_block_html(code, lang, "", false)
+        };
+        let cpp = block("cpp");
+        assert_eq!(cpp.matches(r#"data-token-type="operator">&lt;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">User</span>"#).count(),2);
+        assert!(cpp.contains(r#"data-token-type="property">vector</span>"#));
+        assert!(block("css").contains(r#"data-token-type="important"> -</span>"#));
+    }
+
+    #[test]
     fn resolves_and_renders_configured_shiki_themes_and_keep_background() {
         let cfg_json = json!({
             "plugins": [{
@@ -1648,7 +1661,9 @@ mod tests {
 
         let html = render_code_block_html_with_options("const x = 1", "ts", "", &cfg);
         assert!(html.contains(r#"data-theme="everforest-light everforest-dark""#));
-        assert!(html.contains(r#"style="--shiki-light:#5c6a72;--shiki-dark:#d3c6aa;""#));
+        assert!(html.contains(
+            r#"<pre tabindex="0" data-language="ts" data-theme="everforest-light everforest-dark">"#
+        ));
         assert!(!html.contains("--shiki-light-bg"));
         assert!(html.contains("--shiki-light:#F57D26;--shiki-dark:#E69875"));
         let mut fallback = String::new();
@@ -1666,5 +1681,22 @@ mod tests {
         let inline = render_inline_code_html_with_options("const x = 1{:ts}", &cfg);
         assert!(inline.contains(r#"data-theme="everforest-light everforest-dark""#));
         assert!(!inline.contains("--shiki-light-bg"));
+        assert!(inline.contains(
+            r#"<code data-language="ts" data-theme="everforest-light everforest-dark">"#
+        ));
+        assert!(inline.contains("--shiki-light:#F57D26;--shiki-dark:#E69875"));
+
+        let cfg = SyntaxHighlightConfig {
+            keep_background: true,
+            ..cfg
+        };
+        let block = render_code_block_html_with_options("const x = 1", "ts", "", &cfg);
+        let inline = render_inline_code_html_with_options("const x = 1{:ts}", &cfg);
+        for (html, tag) in [(&block, "<pre "), (&inline, "<code ")] {
+            let opening = html.split_once(tag).unwrap().1.split_once('>').unwrap().0;
+            assert!(opening.contains(r#"style="--shiki-light:#5c6a72;--shiki-dark:#d3c6aa;"#));
+            assert!(opening.contains("--shiki-light-bg:"));
+            assert!(opening.contains("--shiki-dark-bg:"));
+        }
     }
 }
