@@ -4,6 +4,7 @@ use serde_json::Value;
 use std::io::Write;
 
 pub(crate) const PALETTES: &[(&str, &str)] = &[
+    ("default", super::super::embedded::DEFAULT_PALETTE),
     ("catppuccin", include_str!("palettes/catppuccin.yaml")),
     ("nord", include_str!("palettes/nord.yaml")),
     ("tokyo-night", include_str!("palettes/tokyo-night.yaml")),
@@ -37,7 +38,7 @@ pub(crate) fn safe_dir(path: &Path) -> io::Result<()> {
         other => other,
     }
 }
-fn validate(root: &Path, path: &Path) -> io::Result<()> {
+pub(crate) fn validate(root: &Path, path: &Path) -> io::Result<()> {
     let mut current = root.to_owned();
     for part in path
         .strip_prefix(root)
@@ -73,7 +74,7 @@ fn yaml(path: &Path) -> io::Result<Value> {
     serde_yaml::from_slice(&fs::read(path)?)
         .map_err(|_| io::Error::other("Invalid local asset YAML"))
 }
-fn merge(base: &mut Value, patch: Value) {
+pub(crate) fn merge(base: &mut Value, patch: Value) {
     if let (Some(dst), Some(src)) = (base.as_object_mut(), patch.as_object()) {
         for (k, v) in src {
             merge(dst.entry(k).or_insert(Value::Null), v.clone());
@@ -86,17 +87,31 @@ pub(crate) fn theme(root: &Path, cfg: &mut Value) -> io::Result<Option<PathBuf>>
     let Some(name) = cfg["configuration"]["theme"]["name"].as_str() else {
         return Ok(None);
     };
-    if name == "default" || name.is_empty() {
+    if name.is_empty() {
         return Ok(None);
     }
     check_name(name)?;
     let dir = root.join("themes").join(name);
     let path = dir.join("theme.yaml");
     validate(root, &path)?;
-    let mut patch = if !path.try_exists()?
-        && let Some((_, palette)) = PALETTES.iter().find(|(id, _)| *id == name)
+    // Older projects used "default" with an inline palette and no theme file.
+    if name == "default"
+        && !path.try_exists()?
+        && cfg["configuration"]["theme"]["colors"].is_object()
     {
-        serde_yaml::from_str(palette).map_err(io::Error::other)?
+        return Ok(None);
+    }
+    let mut patch = if !path.try_exists()? {
+        if let Some((_, palette)) = PALETTES.iter().find(|(id, _)| *id == name) {
+            serde_yaml::from_str(palette).map_err(io::Error::other)?
+        } else {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!(
+                    "Unknown theme '{name}' (not found in themes/{name}/theme.yaml or built-in palettes)"
+                ),
+            ));
+        }
     } else {
         yaml(&path)?
     };
@@ -104,6 +119,12 @@ pub(crate) fn theme(root: &Path, cfg: &mut Value) -> io::Result<Option<PathBuf>>
         return Err(io::Error::other("theme.yaml must contain a mapping"));
     }
     let theme = &mut cfg["configuration"]["theme"];
+    // Partial palettes inherit Quartz tokens such as highlight and textHighlight.
+    if theme["colors"].is_null() {
+        let mut defaults: Value = serde_yaml::from_str(super::super::embedded::DEFAULT_PALETTE)
+            .map_err(io::Error::other)?;
+        theme["colors"] = defaults["colors"].take();
+    }
     if !theme["overrides"].is_null() && !theme["overrides"].is_object() {
         return Err(io::Error::other("Theme overrides must be a mapping"));
     }
@@ -162,6 +183,12 @@ pub(super) fn copy_public(root: &Path, theme: Option<&Path>, out: &Path) -> io::
     let mut count = 0;
     for (dir, prefix) in dirs {
         for path in list(root, &dir)? {
+            if prefix.as_os_str().is_empty() && path == Path::new("og-image.png") {
+                let dst = out.join("static/og-image.png");
+                count += usize::from(!dst.exists());
+                copy_creating_parent(&dir.join(path), &dst)?;
+                continue;
+            }
             let dst = out.join(&prefix).join(&path);
             if dst.exists() && dst != out.join("favicon.ico") {
                 return Err(io::Error::other(
@@ -466,6 +493,12 @@ fn plugins(
         let dir = root.join("plugins").join(name);
         let path = dir.join("plugin.yaml");
         validate(root, &path)?;
+        if !path.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("Local plugin not found: plugins/{name}/plugin.yaml"),
+            ));
+        }
         let mut spec = yaml(&path)?;
         if !spec["assets"].is_object() {
             return Err(io::Error::other("plugin.yaml requires an assets mapping"));
@@ -520,4 +553,34 @@ fn plugins(
         }
     }
     Ok(())
+}
+
+pub(crate) fn og_path(root: &Path, cfg: &Value) -> io::Result<PathBuf> {
+    let name = cfg["configuration"]["theme"]["name"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("default");
+    check_name(name)?;
+    let path = root.join("themes").join(name).join("og.yaml");
+    validate(root, &path)?;
+    Ok(path)
+}
+
+pub(crate) fn og_files(yaml: &Path) -> io::Result<Vec<PathBuf>> {
+    let theme = yaml.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    let mut files = Vec::new();
+    for path in [
+        yaml.to_owned(),
+        theme.join("og/template.html"),
+        theme.join("og/style.css"),
+    ] {
+        validate(theme, &path)?;
+        if path.try_exists()? {
+            if !path.is_file() {
+                return Err(io::Error::other("Expected an OG template file"));
+            }
+            files.push(path);
+        }
+    }
+    Ok(files)
 }
