@@ -34,13 +34,12 @@ pub(super) fn snapshot(
     input: &Path,
 ) -> io::Result<Snapshot> {
     let config_stamp = stamp(config)?;
-    let raw = build_plan_rs::port::parse_fixture(fs::read_to_string(config)?)
-        .map_err(io::Error::other)?;
+    let cfg = crate::units::pipeline::parse_config(&fs::read(config)?)?;
     let mut dirs = BTreeMap::new();
     let mut watch = |path: &Path| {
         dirs.insert(path.to_owned(), stamp(path).ok());
     };
-    let manifest = discovery::discover_with_dirs(input, &serde_json::from_str(&raw)?, |dir| {
+    let manifest = discovery::discover_with_dirs(input, &cfg, |dir| {
         watch(dir);
         let ignore = dir.join(".gitignore");
         if ignore.is_file() {
@@ -56,7 +55,13 @@ pub(super) fn snapshot(
         content.insert(rel.to_owned(), stamp(&input.join(rel))?);
     }
     let mut assets = BTreeMap::new();
-    if let Some(root) = overrides {
+    let base = config.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    for root in overrides.into_iter().map(Path::to_owned).chain(
+        crate::units::assets::local::DIRS
+            .iter()
+            .map(|d| base.join(d)),
+    ) {
+        let root = root.as_path();
         watch(root);
         if root.is_dir() {
             let mut todo = vec![PathBuf::new()];
@@ -69,7 +74,7 @@ pub(super) fn snapshot(
                         watch(&entry.path());
                         todo.push(rel);
                     } else if ty.is_file() {
-                        assets.insert(rel, stamp(&entry.path())?);
+                        assets.insert(entry.path(), stamp(&entry.path())?);
                     }
                 }
             }
@@ -109,19 +114,17 @@ impl Snapshot {
                     _ => {}
                 }
             }
-            if let Some(root) = overrides {
-                for (rel, m) in &mut self.overrides {
-                    match stamp(&root.join(rel)) {
-                        Ok(next) if next != *m => {
-                            *m = next;
-                            changes.overrides.insert(rel.clone());
-                        }
-                        Err(_) => {
-                            rescan = true;
-                            break;
-                        }
-                        _ => {}
+            for (rel, m) in &mut self.overrides {
+                match stamp(rel) {
+                    Ok(next) if next != *m => {
+                        *m = next;
+                        changes.overrides.insert(rel.clone());
                     }
+                    Err(_) => {
+                        rescan = true;
+                        break;
+                    }
+                    _ => {}
                 }
             }
         }
