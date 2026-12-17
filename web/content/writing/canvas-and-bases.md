@@ -7,8 +7,6 @@ tags:
   - features
 ---
 
-In addition to Markdown notes, Glint treats Obsidian **`.canvas`** boards and **`.base`** database files as first-class pages.
-
 ## Canvas boards (`.canvas`)
 
 With `canvas-page` enabled (default), any [JSON Canvas](https://jsoncanvas.org) `.canvas` file inside `content/` becomes an interactive pan-and-zoom page with fit/reset controls.
@@ -21,27 +19,29 @@ Supported canvas elements:
 - **Group nodes** with labels and colors.
 - **Edges** with arrows, labels, and connection styles.
 
-You can embed a canvas inside any Markdown note using `![[json-canvas.canvas]]` or open it as its own full-screen board: [[json-canvas.canvas|Open the JSON Canvas demo]].
+Embed a canvas with `![[json-canvas.canvas]]` or open the board directly. [[json-canvas.canvas|Open the JSON Canvas demo]].
 
 ![[json-canvas.canvas]]
 
 ## Obsidian Bases (`.base` and ` ```base `)
 
-With `bases-page` enabled (default), Glint renders Obsidian Bases queries both from standalone `.base` files (embedded via `![[Notes.base]]` or visited directly) and from inline `base` code blocks right inside Markdown.
+With `bases-page` enabled, open a `.base` file directly or embed it with `![[Notes.base]]`. Use a fenced `base` block to define a query in Markdown.
 
 Supported view types:
 
-- **Table** — rows and columns of notes and properties.
-- **List** — compact list view.
-- **Cards** — card grid with selected fields.
-- **Gallery** — larger visual cards.
-- **Board** — columns grouped by a property.
+- **Table**. Rows and columns of notes and properties.
+- **List**. Compact list view.
+- **Cards**. Card grid with selected fields.
+- **Gallery**. Larger visual cards.
+- **Board**. Columns grouped by a property.
 
 Bases support **filters** (`and`, `or`, `not`), **sorting**, **computed formulas**, **column summaries**, and custom **display names**.
 
 ### Live example
 
-Below is a live inline `base` block listing pages on this site tagged `#writing`:
+[[writing/writing-guides.base|Open Writing Guides as a standalone Base]] to switch between a table and a list. Both views are built from notes tagged `#writing`.
+
+This inline example lists notes tagged `#writing`.
 
 ````markdown
 ```base

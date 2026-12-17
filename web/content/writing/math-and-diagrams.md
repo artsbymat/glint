@@ -6,7 +6,7 @@ tags:
   - writing
 ---
 
-Glint supports both mathematical notation (rendered at build time in pure Rust) and diagrams written directly inside Markdown code blocks.
+Glint renders LaTeX math at build time. Write Mermaid diagrams in fenced Markdown code blocks.
 
 ## LaTeX math
 
@@ -64,4 +64,4 @@ flowchart LR
   Build --> Site["Static public/ Site"]
 ```
 
-Mermaid diagrams automatically adapt to light and dark mode on the page.
+Mermaid diagrams follow the page’s light or dark theme.

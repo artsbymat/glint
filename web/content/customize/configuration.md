@@ -7,7 +7,7 @@ tags:
   - config
 ---
 
-Your `glint.config.yaml` file has three top-level sections: `configuration`, `plugins`, and an optional `layout`. Glint looks for `glint.config.yaml` first, then `quartz.config.yaml` and `quartz.config.default.yaml`. Use `-c` to select another config file.
+`glint.config.yaml` contains `configuration`, `plugins`, and an optional `layout` section. Glint looks for `glint.config.yaml` first, then `quartz.config.yaml` and `quartz.config.default.yaml`. Use `-c` to select another config file.
 
 ## General settings (`configuration`)
 
@@ -55,7 +55,7 @@ configuration:
 
 ## Configuring `plugins`
 
-Glint supports **both** a clean shorthand map syntax and the Quartz v5 list syntax.
+Glint accepts plugin settings as a map or as a Quartz v5 list.
 
 ### Map syntax (recommended for readability)
 
@@ -80,7 +80,7 @@ plugins:
 
 ### List syntax (Quartz v5 compatible)
 
-If you are migrating an existing Quartz v5 configuration, list entries using `source` work out of the box too:
+Glint also accepts Quartz v5 plugin lists with a `source` field.
 
 ```yaml
 plugins:

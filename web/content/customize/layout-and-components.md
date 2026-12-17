@@ -7,17 +7,17 @@ tags:
   - layout
 ---
 
-Every UI piece in Glint — from `search` and `explorer` to `table-of-contents`, `backlinks`, and `footer` — can be positioned, ordered, grouped, or hidden for specific page types.
+Set where a component appears, its order, and which page types display it.
 
 ## Component positions
 
 Each UI plugin's `layout` block places it in one of five regions on the page:
 
-- `left` — left sidebar
-- `right` — right sidebar
-- `beforeBody` — above the main article content (e.g. `breadcrumbs`, `article-title`, `content-meta`, `note-properties`)
-- `afterBody` — below the main article content (e.g. `recent-notes`, `comments`)
-- `footer` — bottom of the page
+- `left`. Left sidebar.
+- `right`. Right sidebar.
+- `beforeBody`. Above the main article content (e.g. `breadcrumbs`, `article-title`, `content-meta`, `note-properties`).
+- `afterBody`. Below the main article content (e.g. `recent-notes`, `comments`).
+- `footer`. Bottom of the page.
 
 Inside any region, components sort by `priority` (lower numbers appear first), and you can restrict visibility with `display`:
 
@@ -56,7 +56,7 @@ Then assign plugins to that group in their `layout` config (`group: toolbar`).
 
 ## Per-page-type overrides (`layout.byPageType`)
 
-Different pages sometimes need different sidebars. Under `layout.byPageType`, you can customize layouts independently for:
+Use `layout.byPageType` to customize the following page types.
 
 - `content` (regular Markdown notes)
 - `folder` (folder listing pages)

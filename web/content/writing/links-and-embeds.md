@@ -7,7 +7,7 @@ tags:
   - links
 ---
 
-Connecting notes together is what powers Glint's hover previews, backlinks, and graph view. You can use standard Markdown links `[label](path)` or Obsidian-style `[[wikilinks]]`.
+Link notes with standard Markdown links `[label](path)` or Obsidian-style `[[wikilinks]]`. Glint uses these links for hover previews, backlinks, and the graph.
 
 ## Wikilinks
 
@@ -20,7 +20,7 @@ Link to another note by its name or path:
 [[frontmatter#^example-block]]
 ```
 
-Here is a live example linking to [[frontmatter|Frontmatter & Page Settings]] — hover over it (when popovers are enabled) to preview the target page without leaving this note.
+With popovers enabled, hover over [[frontmatter|Frontmatter & Page Settings]] to preview the page.
 
 ### How links resolve
 
@@ -34,9 +34,9 @@ configuration:
 
 Supported modes:
 
-- `shortest` _(default)_ — matches by unique filename anywhere in `content/`, falling back to folder paths when two files share a name (for example `[[start/index|Start Here]]` vs `[[writing/index|Writing Notes]]`).
-- `relative` — resolves links relative to the current note's folder.
-- `absolute` — resolves links from the root of `content/`.
+- `shortest` _(default)_. Match by unique filename anywhere in `content/`, falling back to folder paths when two files share a name (for example `[[start/index|Start Here]]` vs `[[writing/index|Writing Notes]]`).
+- `relative`. Resolve links relative to the current note's folder.
+- `absolute`. Resolve links from the root of `content/`.
 
 ## Embeds (Transclusion)
 

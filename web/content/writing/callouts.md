@@ -6,7 +6,7 @@ tags:
   - writing
 ---
 
-Callouts turn a blockquote into a styled banner box — handy for tips, warnings, definitions, or side notes.
+Use callouts to mark tips, warnings, definitions, and side notes. A callout starts with a blockquote.
 
 ## Basic syntax
 

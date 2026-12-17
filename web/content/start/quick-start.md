@@ -6,8 +6,6 @@ tags:
   - getting-started
 ---
 
-With `glint` ready, you can create a new site folder and launch a live local preview in just two commands.
-
 ## 1. Create a new project
 
 Create an empty directory for your site and run `glint create`:
@@ -20,16 +18,16 @@ glint create
 
 The interactive setup wizard prompts for your content, site title, preset, theme, and publishing mode.
 
-1. **Content source** — choose **Empty Glint** for a fresh welcome note, **copy** an existing folder/vault into `content/`, or **symlink** an existing folder in place so edits appear immediately.
-2. **Site title** — press Enter at `Site title [Glint]` to accept the default.
-3. **Site preset** — pick a starter setup tailored to how you publish:
-   - `Digital Garden` — balanced setup with search, explorer, graph, backlinks, and popovers.
-   - `Documentation` — structured layout suited for guides and manuals.
-   - `Personal Blog` — focused reading setup with recent notes and clean navigation.
-   - `Minimal` — lightweight layout with only the essentials.
-   - `Blank` — clean slate with minimal plugins enabled.
-4. **Theme** — choose `default` (Everforest Medium), `quartz` (upstream Quartz styling and fonts), `catppuccin`, `nord`, `tokyo-night`, or a local theme in `themes/`.
-5. **Publishing mode** — choose between publishing **all notes except drafts** or **only notes marked `publish: true`**.
+1. **Content source**. Choose **Empty Glint** for a fresh welcome note, **copy** an existing folder/vault into `content/`, or **symlink** an existing folder in place so edits appear immediately.
+2. **Site title**. Press Enter at `Site title [Glint]` to accept the default.
+3. **Site preset**. Choose a preset for the initial layout and plugins.
+   - `Digital Garden`. Search, Explorer, Graph, Backlinks, and popovers.
+   - `Documentation`. Layout for guides and manuals.
+   - `Personal Blog`. Includes Recent Notes.
+   - `Minimal`. Layout with fewer components.
+   - `Blank`. Starts with few plugins enabled.
+4. **Theme**. Choose `default` (Everforest Medium), `quartz` (upstream Quartz styling and fonts), `catppuccin`, `nord`, `tokyo-night`, or a local theme in `themes/`.
+5. **Publishing mode**. Choose between publishing **all notes except drafts** or **only notes marked `publish: true`**.
 
 > [!tip] Skipping the wizard
 > Prefer scripted or non-interactive setup? Pass `--no-interactive` along with optional flags:
@@ -52,11 +50,11 @@ Open `http://localhost:8080` in your browser. Whenever you edit a Markdown file 
 
 Useful preview flags:
 
-- `--port 8080` — change the local HTTP port.
-- `--wsPort 3001` — change the live-reload WebSocket port.
-- `--baseDir /my-site` — preview under a subpath (useful when testing GitHub Pages project URLs).
-- `--check-links` — print warnings if any `[[wikilink]]` or `![[embed]]` points to a missing page.
-- `--strict-links` — fail the build when broken internal links exist.
+- `--port 8080`. Change the local HTTP port.
+- `--wsPort 3001`. Change the live-reload WebSocket port.
+- `--baseDir /my-site`. Preview under a subpath (useful when testing GitHub Pages project URLs).
+- `--check-links`. Print warnings if any `[[wikilink]]` or `![[embed]]` points to a missing page.
+- `--strict-links`. Fail the build when broken internal links exist.
 
 ## 3. Build for deployment
 

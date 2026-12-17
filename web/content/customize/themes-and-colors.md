@@ -7,7 +7,7 @@ tags:
   - theme
 ---
 
-Glint ships with built-in color palettes and lets you define your own `theme.yaml` or override individual colors and fonts right in `glint.config.yaml`.
+Select a built-in palette, define a theme in `theme.yaml`, or override colors and fonts in `glint.config.yaml`.
 
 ## Selecting a theme and fonts
 
@@ -35,7 +35,7 @@ Built-in theme names include:
 
 An empty or omitted `theme.name` also selects Quartz compatibility. All other named themes use Glint’s embedded styles, scripts, and social card template.
 
-You can also set `fontOrigin: local` if you serve fonts locally instead of loading them from Google Fonts, and pass `theme.overrides` or inline `theme.colors` to tweak individual tokens without creating a separate file.
+Set `fontOrigin: local` to serve fonts locally. Use `theme.overrides` or inline `theme.colors` to change individual color tokens.
 
 ## Custom themes (`themes/<name>/theme.yaml`)
 
@@ -87,4 +87,4 @@ colors:
 Need extra styles or small browser tweaks without ejecting components?
 
 - Place custom styles or static files in an overrides directory (auto-detected if `overrides/` or `quartz/` has `styles/` or `static/`, or pass `--overrides <DIR>` to `glint build`).
-- Or eject individual component stylesheets cleanly with `glint component eject <name> --style`.
+- To edit a built-in stylesheet, run `glint component eject <name> --style`.

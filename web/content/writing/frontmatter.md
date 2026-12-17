@@ -7,7 +7,7 @@ tags:
   - metadata
 ---
 
-Frontmatter is an optional YAML block at the very top of a Markdown file, surrounded by `---`. It lets you give each page its own title, dates, tags, URL behavior, and visibility rules.
+Frontmatter is an optional YAML block at the start of a Markdown file, enclosed by `---` lines. Use it to set a page’s title, dates, tags, URL, and visibility.
 
 ```yaml
 ---

@@ -7,8 +7,6 @@ tags:
   - privacy
 ---
 
-Whether you publish an entire Obsidian vault or selectively share certain notes, Glint gives you layered control over what becomes public and how links are shared.
-
 ## Filtering out private notes
 
 ### Ignore patterns (`ignorePatterns`)
@@ -29,7 +27,7 @@ Mark any unfinished note with `draft: true` in its frontmatter to skip it during
 
 ### Explicit publish (`explicit-publish`)
 
-Want an opt-in workflow where **nothing** goes public unless you approve it? Enable `explicit-publish: true` in `glint.config.yaml`. Only notes with `publish: true` in their frontmatter (plus assets/boards they embed) will be included.
+Enable `explicit-publish: true` in `glint.config.yaml` to publish only notes with `publish: true` and the assets or boards they embed.
 
 ## Unlisted pages (`unlisted-pages`)
 
@@ -42,15 +40,22 @@ Add `unlisted: true` to a note's frontmatter when you want a page to exist at it
 
 ## Password-protected pages (`encrypted-pages`)
 
-Glint can encrypt individual notes at build time using **PBKDF2 + AES-GCM** so visitors must enter a password in their browser to decrypt and read the content. No server is needed — decryption runs locally in the visitor's browser.
+Glint encrypts notes at build time using PBKDF2 and AES-GCM. Visitors enter the password to decrypt the note in their browser.
 
-Add a password to any note's frontmatter:
+Enable the plugin in `glint.config.yaml`:
+
+```yaml
+plugins:
+  encrypted-pages: true
+```
+
+Add a password to the note's frontmatter, then rebuild the site:
 
 ```yaml
 ---
-title: Private Journal
-password: my-secret-passphrase
-stealth: false
+title: Protected Page Demo
+publish: true
+password: "glint-demo"
 ---
 ```
 
@@ -63,7 +68,11 @@ Key options for `encrypted-pages` in `glint.config.yaml`:
 | `unlistWhenEncrypted` | `false`                               | Automatically hide encrypted pages from listings/search. |
 | `outputPath`          | `"static/encryptedContentIndex.json"` | Output path for the encrypted payload index.             |
 
-Set `stealth: true` on an encrypted page to also keep it out of public navigation and search, and note that `.canvas` or `.base` files linked solely from an encrypted note inherit its password.
+`publish: true` lets the note through when explicit publishing is enabled. Set `stealth: true` to keep the encrypted page out of public navigation and search while allowing visitors to unlock it at its direct URL. A `.canvas` or `.base` file linked solely from an encrypted note inherits its password.
+
+### Try a protected page
+
+Open the [[features/protected-page-demo|Protected Page Demo]] and enter **`glint-demo`** to reveal the sample note. This is a public demo password. For your own notes, use a unique passphrase and keep the Markdown source containing it private.
 
 ## Redirects and short links
 
@@ -73,7 +82,7 @@ When you rename a note or change its `permalink`, list old paths under `aliases:
 
 ### Short permalinks (`short-permalinks`)
 
-Generate compact, shareable short URLs (like `/s/a1b2c3d4`) that redirect to the full note and optionally display a copyable short-link pill on the page:
+Use `short-permalinks` to create redirect URLs such as `/s/a1b2c3d4`. Set `showUrl` to display a copyable short link on the page.
 
 ```yaml
 plugins:

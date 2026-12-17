@@ -6,21 +6,19 @@ tags:
   - features
 ---
 
-Glint handles the polish that makes a site feel complete when shared on social media, subscribed to in feed readers, or read across languages.
-
 ## Social previews and favicons
 
 ### Open Graph images (`og-image`)
 
-Glint includes a built-in pure Rust Open Graph image generator that renders social preview cards (`og:image`) for your pages using your site's theme colors, page title, description, and `static/icon.png`.
+Glint generates Open Graph cards (`og:image`) from the theme colors, page title, description, and `static/icon.png`.
 
 - Set a custom preview image per note with `socialImage` (or `image` / `cover`) and `socialDescription` in frontmatter.
 - Skip image generation during fast local iterations with `glint build --no-og`.
-- Customize the card design by running `glint component eject og --html`, which writes `themes/<theme>/og.yaml` and `themes/<theme>/og/{template.html,style.css}` for full control.
+- Customize the card design by running `glint component eject og --html`, which writes `themes/<theme>/og.yaml` and `themes/<theme>/og/{template.html,style.css}`.
 
 ### Favicon (`favicon`)
 
-Place an `icon.png` inside `static/icon.png` and enable `favicon: true` to automatically emit the site icon metadata.
+Save the favicon as `static/icon.png` and enable `favicon: true`.
 
 ## Feeds, sitemap, and search index (`content-index`)
 

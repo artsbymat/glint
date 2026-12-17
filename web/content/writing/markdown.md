@@ -7,11 +7,11 @@ tags:
   - markdown
 ---
 
-Glint combines standard CommonMark with **GitHub Flavored Markdown (GFM)** and **Obsidian Flavored Markdown (OFM)**, so most existing notes work without any rewriting.
+Glint supports CommonMark, GitHub Flavored Markdown (GFM), and Obsidian Flavored Markdown (OFM).
 
 ## Standard and GFM formatting
 
-Everyday formatting works just as expected:
+Glint supports the following Markdown formatting.
 
 - **Bold** (`**text**`), _italic_ (`*text*`), _**bold italic**_ (`***text***`), and ~~strikethrough~~ (`~~text~~`).
 - Inline `code` with backticks.
@@ -37,13 +37,13 @@ Task lists render as interactive checkboxes (read-only in static HTML):
 
 With `obsidian-flavored-markdown: true` (on by default), Glint adds:
 
-- **Highlights** — wrap text in `==double equals==` to highlight ==like this==.
-- **Private comments** — wrap text in `%%hidden note%%` to omit it completely from the published HTML.
-- **Inline tags** — write `#topic` or nested `#guides/markdown` anywhere in a note to link directly to its tag page.
-- **Block IDs** — end any paragraph or list item with `^my-block-id` so other notes can link to or embed that exact block.
-- **HTML embeds** — wikilinks and embeds work inside inline HTML blocks too when `enableInHtmlEmbed` is enabled.
+- **Highlights**. Wrap text in `==double equals==` to highlight ==like this==.
+- **Private comments**. Wrap text in `%%hidden note%%` to omit it completely from the published HTML.
+- **Inline tags**. Write `#topic` or nested `#guides/markdown` anywhere in a note to link directly to its tag page.
+- **Block IDs**. End any paragraph or list item with `^my-block-id` so other notes can link to or embed that exact block.
+- **HTML embeds**. Wikilinks and embeds work inside inline HTML blocks too when `enableInHtmlEmbed` is enabled.
 
 > [!info] Line breaks
-> By default, a single Enter in Markdown continues the same paragraph (standard Markdown behavior). If you prefer every single line break to become a `<br>`, enable the `hard-line-breaks` plugin in `glint.config.yaml`.
+> By default, a single Enter in Markdown continues the same paragraph (standard Markdown behavior). Enable `hard-line-breaks` in `glint.config.yaml` to render a line break as `<br>`.
 
 [^1]: Footnotes automatically jump back and forth between the reference and the bottom of the page.

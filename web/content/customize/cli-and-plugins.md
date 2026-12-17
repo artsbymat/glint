@@ -7,8 +7,6 @@ tags:
   - cli
 ---
 
-The `glint` executable gives you five subcommands for creating, inspecting, building, previewing, and extending your site.
-
 ## `glint build`
 
 Compiles your notes and config into static HTML files in `public/`.
@@ -91,7 +89,7 @@ Ejected files match the active theme. Glint preserves existing local files.
 
 ## `glint plugin`
 
-Scaffold a brand-new local browser plugin with its own config, styles, and script:
+Create a local browser plugin with `glint plugin create`.
 
 ```sh
 glint plugin create my-widget
@@ -99,9 +97,9 @@ glint plugin create my-widget
 
 This creates `./plugins/my-widget/` containing:
 
-- `plugin.yaml` — plugin metadata and layout placement
-- `style.scss` — component styles
-- `script.js` — client-side JavaScript
+- `plugin.yaml`. Plugin metadata and layout placement.
+- `style.scss`. Component styles.
+- `script.js`. Client-side JavaScript.
 
 Activate it in `glint.config.yaml` under `plugins`:
 

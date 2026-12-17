@@ -7,7 +7,7 @@ tags:
   - deployment
 ---
 
-Because `glint build` outputs plain static files into `public/`, you can host your site on **GitHub Pages**, **Cloudflare Pages**, **Netlify**, **Vercel**, or any standard web server.
+`glint build` writes static files to `public/`. Deploy that directory to a static host such as GitHub Pages, Cloudflare Pages, Netlify, or Vercel.
 
 ## Set your `baseUrl`
 
@@ -37,7 +37,7 @@ When the `cname` plugin is enabled (it is on by default) and your `baseUrl` is a
 You can publish from a GitHub Actions workflow by uploading the generated `public/` directory:
 
 1. Ensure `baseUrl` in `glint.config.yaml` matches your GitHub Pages URL (for example `artsbymat.github.io/glint`).
-2. Run `glint build` in CI (using your prebuilt `glint` binary or building from source) with `--strict-links` if you want broken links to catch mistakes before deployment:
+2. Run `glint build` in CI. Add `--strict-links` to fail the build on a broken internal link.
    ```sh
    glint build -d content -c glint.config.yaml -o public --strict-links
    ```
@@ -47,6 +47,6 @@ You can publish from a GitHub Actions workflow by uploading the generated `publi
 
 Before pushing a new build live, it helps to run:
 
-- `glint info` — verify which config file and plugins are active.
-- `glint build --check-links` — scan all internal wikilinks and embeds for typos or missing files.
-- `glint build --no-og` — optional flag for ultra-fast local test builds when you want to skip Open Graph image generation.
+- `glint info`. Verify which config file and plugins are active.
+- `glint build --check-links`. Scan all internal wikilinks and embeds for typos or missing files.
+- `glint build --no-og`. Skip Open Graph image generation during a local build.

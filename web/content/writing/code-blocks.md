@@ -7,7 +7,7 @@ tags:
   - code
 ---
 
-Glint highlights code blocks at build time in pure Rust using TextMate grammars and dual light/dark color palettes. Visitors get crisp colors immediately with no client-side highlighting delay, plus a built-in copy button.
+Glint highlights code blocks at build time using TextMate grammars and separate light and dark palettes. Each block has a copy button.
 
 ## Fenced code blocks
 
@@ -31,10 +31,10 @@ fn greet(name: &str) {
 
 You can add optional metadata right after the language name:
 
-- `title="path/to/file.rs"` — shows a filename header above the code block.
-- `showLineNumbers` — displays line numbers starting at `1`, or `showLineNumbers{20}` to start at line `20`.
-- `{1,3-5}` — highlights specific lines.
-- `/word/` — highlights matching words inside the code block.
+- `title="path/to/file.rs"`. Show a filename header above the code block.
+- `showLineNumbers`. Display line numbers starting at `1`, or `showLineNumbers{20}` to start at line `20`.
+- `{1,3-5}`. Highlight specific lines.
+- `/word/`. Highlight matching words inside the code block.
 
 ````markdown
 ```rust title="src/main.rs" showLineNumbers{10} {2} /greet/

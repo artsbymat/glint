@@ -1,0 +1,24 @@
+filters:
+  and:
+    - file.hasTag("writing")
+properties:
+  file.name:
+    displayName: Page
+  description:
+    displayName: Description
+views:
+  - type: table
+    name: Writing Guides
+    order:
+      - file.name
+      - description
+    sort:
+      - property: file.name
+        direction: ASC
+  - type: list
+    name: Guide List
+    order:
+      - file.name
+    sort:
+      - property: file.name
+        direction: ASC

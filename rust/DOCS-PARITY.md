@@ -7,9 +7,8 @@
 
 [`quartz.env`](quartz.env) pins version 5.5.0 at
 [`ec550518`](https://github.com/jackyzha0/quartz/commit/ec55051880c91264d6fa1627448aee2d827b83e8).
-The setup command fetches Quartz and its locked dependencies into ignored
-paths. It generates the browser and plugin assets, locale data, and the
-reference adapters used by the Rust port.
+Setup fetches Quartz and its locked dependencies into ignored paths, then
+generates the browser assets, locale data, and reference adapters.
 
 ## Compare the sites
 
@@ -26,7 +25,6 @@ bash rust/compare-docs.sh docs
 
 Open `comparison.json` in the run directory printed by the command. The report
 covers the file inventory, page content, links, indexes, and social previews.
-A completed comparison can report differences.
 
 For browser checks, install Chromium with `npx playwright install chromium`.
 Set `run` to the comparison directory and use the same profile for the builds
@@ -83,5 +81,5 @@ rust-anything diff rust/cname-rs
 rust-anything gate rust/cname-rs
 ```
 
-Use the unit diff to diagnose mismatches and the documentation profiles to
-measure site-level behavior.
+Use the unit diff for port mismatches and the documentation profiles for
+site-wide differences.

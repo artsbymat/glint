@@ -1,10 +1,12 @@
 # glint
 
-glint is a Rust port of [Quartz](https://github.com/jackyzha0/quartz) built
-with [rust-anything](https://crates.io/crates/rust-anything). Its primary goal
-is parity with the [original Quartz documentation site](https://quartz.jzhao.xyz/)
-under Quartz's default configuration. The upstream `docs` preset is a secondary
-baseline. Full parity is in progress.
+Glint builds static sites from Markdown notes. It is a Rust port of
+[Quartz](https://github.com/jackyzha0/quartz) built with
+[rust-anything](https://crates.io/crates/rust-anything). The primary parity
+baseline is the [Quartz documentation site](https://quartz.jzhao.xyz/) with
+its default configuration. The upstream `docs` preset is the secondary
+baseline. See the [parity results](rust/DOCS-PARITY.md#baseline-results) for
+the remaining differences.
 
 ## Install Glint
 
@@ -23,8 +25,10 @@ cargo build --locked --manifest-path rust/app/Cargo.toml --bin glint
 cargo test --locked --manifest-path rust/app/Cargo.toml
 ```
 
-Setup fetches the pinned Quartz revision and generates the assets the Rust
-build embeds. The compiled CLI runs without Node.js. To start a site:
+Setup fetches the pinned Quartz revision and prepares the assets embedded in
+the binary. The compiled CLI runs without Node.js.
+
+Create and preview a site from a new directory:
 
 ```sh
 mkdir my-site
@@ -33,10 +37,8 @@ cd my-site
 /path/to/glint/rust/app/target/debug/glint build --serve
 ```
 
-Run `glint create` to start with a new note, copy an
-existing folder, or link a folder in place. The wizard shows the destination
-and asks for the source path when you choose copy or symlink. Use
-`glint create --no-interactive` for unattended setup.
+The setup wizard can start with a new note, copy an existing folder, or link a
+folder in place. Use `glint create --no-interactive` to skip the prompts.
 
 See [the parity guide](rust/DOCS-PARITY.md) for comparison commands, browser
 checks, and how to update the upstream pin.
