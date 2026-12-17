@@ -65,7 +65,7 @@ body {
   }
 
   .page[data-frame="default"] > #quartz-body .page-header,
-  .page[data-frame="default"] > #quartz-body .center > :is(article, [data-quartz-plugin="folder-page"], [data-quartz-plugin="tag-page"]),
+  .page[data-frame="default"] > #quartz-body .center > :is(article, [data-quartz-component="BasesBody"], [data-quartz-plugin="folder-page"], [data-quartz-plugin="tag-page"]),
   .page[data-frame="default"] > #quartz-body footer {
     max-width: 72ch;
     width: 100%;
@@ -79,7 +79,7 @@ body {
     box-sizing: border-box;
   }
 
-  .page[data-frame="default"] > #quartz-body .center > :is(article, [data-quartz-plugin="folder-page"], [data-quartz-plugin="tag-page"]),
+  .page[data-frame="default"] > #quartz-body .center > :is(article, [data-quartz-component="BasesBody"], [data-quartz-plugin="folder-page"], [data-quartz-plugin="tag-page"]),
   .page[data-frame="default"] > #quartz-body footer {
     padding-left: 1.5rem;
     padding-right: 1.5rem;
@@ -510,4 +510,21 @@ pre > .clipboard-button:hover {
 .popover > .popover-inner {
   border-radius: 10px;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.16);
+}
+
+.encrypted-page-form {
+  position: relative;
+  padding-block-end: 3.5rem;
+}
+
+.encrypted-page-form > .encrypted-page-error {
+  position: absolute;
+  inset-block-start: calc(100% - 3rem);
+  inset-inline: 0;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: 6px;
+  color: var(--red, light-dark(#a93f42, #e67e80));
+  background: color-mix(in srgb, currentColor 9%, var(--light));
+  line-height: 1.4;
 }
