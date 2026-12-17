@@ -201,33 +201,14 @@ body[data-slug="404"] .center.minimal > article > a:hover {
   align-items: center;
 }
 
-.sidebar.left .flex-component > .darkmode,
-.sidebar.left .flex-component > .readermode {
-  width: 2.35rem;
-  height: 2.35rem;
-  border: 1px solid var(--lightgray);
-  border-radius: 8px;
-  background-color: var(--light);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition:
-    border-color 0.2s ease,
-    box-shadow 0.2s ease,
-    background-color 0.2s ease;
-}
+.sidebar.left .flex-component > button:is(.darkmode, .readermode),
+.sidebar.left .flex-component > div > button:is(.darkmode, .readermode) {
+  display: grid;
+  place-items: center;
 
-.sidebar.left .flex-component > .darkmode:hover,
-.sidebar.left .flex-component > .readermode:hover {
-  border-color: var(--secondary);
-  box-shadow: 0 0 0 3px var(--highlight);
-}
-
-.sidebar.left .flex-component > .darkmode svg,
-.sidebar.left .flex-component > .readermode svg {
-  position: static;
-  width: 17px;
-  height: 17px;
+  svg {
+    position: static;
+  }
 }
 
 // 5. Article typography & spacing

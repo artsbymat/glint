@@ -143,7 +143,6 @@ button.desktop-explorer h2 {
   opacity: 1;
   color: var(--secondary);
   background-color: transparent;
-  font-weight: 600;
 }
 
 .explorer-content .folder-outer {
@@ -168,11 +167,11 @@ button.desktop-explorer h2 {
   overflow: hidden;
 }
 
-.explorer-content .folder-outer > ul > li > a.active {
+.explorer-content .folder-outer > ul > li > :is(a.active, .folder-container:has(.folder-button[aria-current="page"])) {
   position: relative;
 }
 
-.explorer-content .folder-outer > ul > li > a.active::before {
+.explorer-content .folder-outer > ul > li > :is(a.active, .folder-container:has(.folder-button[aria-current="page"]))::before {
   content: "";
   position: absolute;
   top: 0;
@@ -203,6 +202,11 @@ button.desktop-explorer h2 {
 .folder-container:hover {
   color: var(--secondary);
   background-color: color-mix(in srgb, var(--lightgray) 35%, transparent);
+}
+
+.folder-container:has(.folder-button[aria-current="page"]) {
+  color: var(--secondary);
+  background-color: transparent;
 }
 
 .folder-container div > a {
