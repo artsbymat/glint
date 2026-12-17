@@ -1,0 +1,616 @@
+use super::super::assets::emit_component_resources;
+use super::*;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use ring::aead;
+use std::path::PathBuf;
+
+struct Temp(PathBuf);
+impl Temp {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("quartz-{name}-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        fs::create_dir(dir.join("content")).unwrap();
+        Self(dir)
+    }
+    fn build(&self, repo: &Path) -> PathBuf {
+        let out = self.0.join("public");
+        build_site_end_to_end(repo, &self.0.join("content"), &out, None).unwrap();
+        out
+    }
+}
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap()
+}
+
+#[test]
+fn docs_pages() {
+    let temp = Temp::new("docs-pages");
+    let content = temp.0.join("content");
+    for name in ["Canvas.canvas", "Base.base"] {
+        fs::copy(
+            repo().join("packages/quartz/docs").join(name),
+            content.join(name),
+        )
+        .unwrap();
+        fs::copy(content.join(name), content.join(format!("Hidden{name}"))).unwrap();
+    }
+    fs::write(
+        content.join("index.md"),
+        "---\ntitle: Example\npublish: true\n---\n[[Canvas.canvas]]\n\n![[Base.base]]",
+    )
+    .unwrap();
+    fs::create_dir_all(content.join("features")).unwrap();
+    fs::write(
+        content.join("features/Canvas.md"),
+        "---\ntitle: Canvas Support\npublish: true\n---\n![[Canvas.canvas]]",
+    )
+    .unwrap();
+    fs::write(
+        content.join("draft.md"),
+        "---\npublish: true\ndraft: true\n---\n[[HiddenCanvas.canvas]] [[HiddenBase.base]]",
+    )
+    .unwrap();
+    fs::create_dir(content.join("tags")).unwrap();
+    fs::write(
+        content.join("tags/component.md"),
+        "---\ntitle: Components\npublish: true\n---\nComponents",
+    )
+    .unwrap();
+    let out = temp.0.join("public");
+    build_project_end_to_end(&publication_spec(&repo(), &temp.0, true), &out, None).unwrap();
+    let tag = fs::read_to_string(out.join("tags/component.html")).unwrap();
+    assert!(tag.contains(r#"<a href="../tags/">tags</a>"#));
+    let index = fs::read_to_string(out.join("static/contentIndex.json")).unwrap();
+    let sitemap = fs::read_to_string(out.join("sitemap.xml")).unwrap();
+    for slug in ["canvas.canvas", "base.base"] {
+        assert!(out.join(format!("{slug}.html")).exists(), "{slug}");
+        assert!(!out.join(format!("hidden{slug}.html")).exists());
+        assert!(index.contains(slug) && sitemap.contains(slug));
+    }
+    let canvas = fs::read_to_string(out.join("canvas.canvas.html")).unwrap();
+    assert!(
+        canvas.contains("canvas-frame")
+            && canvas.contains("canvas-node-text")
+            && canvas.contains("<p>")
+    );
+    assert!(canvas.contains("id=\"node-title--canvaspage-plugin\""));
+    let data: Value = serde_json::from_str(&index).unwrap();
+    assert!(
+        !data["index"]["links"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("base.base"))
+    );
+    assert_eq!(canvas.matches("data-edge-id=").count(), 9);
+    assert!(canvas.contains("<path d=\"M ") && canvas.contains(" C "));
+    let base = fs::read_to_string(out.join("base.base.html")).unwrap();
+    assert!(
+        base.contains("All Documentation")
+            && base.contains("<table")
+            && base.contains("bases-view-container")
+    );
+    let embedded_canvas = fs::read_to_string(out.join("features/canvas.html")).unwrap();
+    assert!(embedded_canvas.contains(r#"<article class="canvas-page" data-quartz-plugin="canvas-page" data-quartz-component="CanvasPage">"#));
+    let arrows = embedded_canvas.split(r#" marker-end="url(#"#).skip(1);
+    assert_eq!(arrows.clone().count(), 9);
+    for arrow in arrows {
+        let id = arrow.split_once(')').unwrap().0;
+        assert!(embedded_canvas.contains(&format!(r#"<marker id="{id}""#)));
+    }
+    assert!(embedded_canvas.contains("href=\"#canvas-canvas--node-title--canvaspage-plugin\""));
+    assert!(embedded_canvas.contains(r#"<div class="canvas-container""#));
+    assert!(embedded_canvas.contains(r#"href="../canvas.canvas""#));
+    assert!(!embedded_canvas.contains("transclude-inner"));
+    assert_eq!(
+        fs::read_to_string(out.join("static/encryptedContentIndex.json")).unwrap(),
+        r#"{"version":1,"entries":[]}"#
+    );
+}
+
+fn decrypt(data: &str, pw: &str, rounds: u32) -> Option<String> {
+    let bytes = STANDARD.decode(data).ok()?;
+    let key = call_json(publish(
+        json!(["key",{"salt":hex::encode(&bytes[..16]),"password":pw,"rounds":rounds}]).to_string(),
+    ))
+    .ok()?;
+    let key = aead::UnboundKey::new(&aead::AES_256_GCM, &hex::decode(key.as_str()?).ok()?).ok()?;
+    let mut body = [&bytes[44..], &bytes[28..44]].concat();
+    let plain = aead::LessSafeKey::new(key)
+        .open_in_place(
+            aead::Nonce::assume_unique_for_key(bytes[16..28].try_into().ok()?),
+            aead::Aad::empty(),
+            &mut body,
+        )
+        .ok()?;
+    String::from_utf8(plain.to_vec()).ok()
+}
+
+#[test]
+fn listed_encrypted() {
+    let temp = Temp::new("listed-encrypted");
+    fs::create_dir(temp.0.join("content/secure")).unwrap();
+    fs::write(
+        temp.0.join("content/secure/file.md"),
+        "---\npublish: true\npassword: 1234\ntitle: Locked\n---\n# SecretHeading\nSensitiveContent",
+    )
+    .unwrap();
+    fs::write(
+        temp.0.join("content/index.md"),
+        "---\npublish: true\n---\n![[Locked]]",
+    )
+    .unwrap();
+    let out = temp.build(&repo());
+    let owner = fs::read_to_string(out.join("index.html")).unwrap();
+    assert!(
+        owner.contains(r#"href="./secure/file" class="internal internal-link transclude-src""#)
+    );
+    assert_eq!(owner.matches(r#"class="encrypted-page""#).count(), 1);
+    assert!(!owner.contains("encrypted-page popover-hint"));
+    let payload = extract_attr(&owner, "data-encrypted").unwrap();
+    assert!(decrypt(&payload, "wrong", 600000).is_none());
+    assert!(
+        decrypt(&payload, "1234", 600000)
+            .unwrap()
+            .contains("SensitiveContent")
+    );
+    assert!(!owner.contains("SensitiveContent") && !owner.contains("SecretHeading"));
+    let html = fs::read_to_string(out.join("secure/file.html")).unwrap();
+    assert!(!html.contains("SensitiveContent") && !html.contains("SecretHeading"));
+    // Search clones every .popover-hint subtree, including nested matches.
+    let article = html
+        .split_once("<article")
+        .unwrap()
+        .1
+        .split_once("</article>")
+        .unwrap()
+        .0;
+    assert_eq!(article.matches("popover-hint").count(), 1);
+    assert!(html.contains(r#"class="encrypted-page popover-hint""#));
+    let data = extract_attr(&html, "data-encrypted").unwrap();
+    assert!(
+        decrypt(&data, "1234", 600000)
+            .unwrap()
+            .contains("SensitiveContent")
+    );
+    let index = fs::read_to_string(out.join("static/contentIndex.json")).unwrap();
+    assert!(index.contains("Locked") && !index.contains("SensitiveContent"));
+    assert_eq!(
+        fs::read_to_string(out.join("static/encryptedContentIndex.json")).unwrap(),
+        r#"{"version":1,"entries":[]}"#
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn shadow_index() {
+    use std::os::unix::fs::symlink;
+    let temp = Temp::new("encrypted-pages");
+    let fixture = "fixtures/site";
+    let root = &temp.0;
+    fs::create_dir_all(root.join(fixture)).unwrap();
+    fs::create_dir(root.join("rust")).unwrap();
+    for rel in ["packages", "rust/assets-pack", "fixtures/site/overrides"] {
+        symlink(repo().join(rel), root.join(rel)).unwrap();
+    }
+    let config = Path::new(fixture).join("quartz.config.yaml");
+    let yaml = fs::read_to_string(repo().join(&config))
+        .unwrap()
+        .replace("iterations: 600000", "iterations: 1000")
+        .replace("passwordField: password", "passwordField: passcode")
+        .replace("unlistWhenEncrypted: false", "unlistWhenEncrypted: true")
+        .replace("static/encryptedContentIndex.json", "private/shadow.json");
+    fs::write(root.join(config), yaml).unwrap();
+    fs::write(root.join("content/locked.md"),"---\ntitle: LockedTitle\npublish: true\npasscode: lock-test-value\n---\nSensitiveContent **strong**\n\n## HiddenHeadingOne\n\n## HiddenHeadingTwo\n\n## HiddenHeadingThree\n\n![[Public]]\n\n[[Board.canvas]]\n\n![[Sheet.base]]\n\n```base\nviews:\n  - type: table\n```").unwrap();
+    fs::write(
+        root.join("content/index.md"),
+        "---\ntitle: Public\npublish: true\n---\nPublic note",
+    )
+    .unwrap();
+    fs::write(
+        root.join("content/Public.md"),
+        "---\npublish: true\n---\nTranscludedExample",
+    )
+    .unwrap();
+    fs::write(root.join("content/Board.canvas"),r#"{"nodes":[{"type":"text","id":"a","x":1,"y":1,"width":100,"height":100,"text":"HiddenBoard"}]}"#).unwrap();
+    fs::write(
+        root.join("content/stealth.md"),
+        "---\npublish: true\npasscode: lock-test-value\nstealth: true\n---\nStealthExample",
+    )
+    .unwrap();
+    fs::write(
+        root.join("content/Sheet.base"),
+        "views:\n  - type: table\n    name: Sample",
+    )
+    .unwrap();
+    let out = temp.build(root);
+    let html = fs::read_to_string(out.join("locked.html")).unwrap();
+    assert!(
+        html.contains("encrypted-page popover-hint") && html.contains("data-iterations=\"1000\"")
+    );
+    assert!(!html.contains("SensitiveContent") && !html.contains("lock-test-value"));
+    let pw = "lock-test-value";
+    let blob = extract_attr(&html, "data-encrypted").unwrap();
+    let plain = decrypt(&blob, pw, 1000).unwrap();
+    assert!(
+        plain.contains("SensitiveContent")
+            && plain.contains("<strong>strong</strong>")
+            && plain.contains("bases-view-container")
+    );
+    assert!(!html.to_lowercase().contains("hiddenheading"));
+    assert!(plain.contains(r##"href="#hiddenheadingone" data-for="hiddenheadingone""##));
+    assert!(plain.contains("TranscludedExample"));
+    assert_eq!(plain.matches("bases-view-container").count(), 2);
+    assert!(decrypt(&blob, "wrong", 1000).is_none());
+    let board = fs::read_to_string(out.join("board.canvas.html")).unwrap();
+    assert!(!board.contains("HiddenBoard"));
+    let board_data = extract_attr(&board, "data-encrypted").unwrap();
+    assert!(
+        decrypt(&board_data, pw, 1000)
+            .unwrap()
+            .contains("HiddenBoard")
+    );
+    let shadow: Value =
+        serde_json::from_slice(&fs::read(out.join("private/shadow.json")).unwrap()).unwrap();
+    assert_eq!(shadow["entries"].as_array().unwrap().len(), 3);
+    let first = &shadow["entries"][0];
+    assert_eq!(first["iterations"], 1000);
+    let entry: Value =
+        serde_json::from_str(&decrypt(first["ciphertext"].as_str().unwrap(), pw, 1000).unwrap())
+            .unwrap();
+    let second = &shadow["entries"][1];
+    let inherited: Value =
+        serde_json::from_str(&decrypt(second["ciphertext"].as_str().unwrap(), pw, 1000).unwrap())
+            .unwrap();
+    assert_eq!(inherited["slug"], "board.canvas");
+    let sheet = fs::read_to_string(out.join("sheet.base.html")).unwrap();
+    assert!(!sheet.contains("<table"));
+    assert!(
+        decrypt(&extract_attr(&sheet, "data-encrypted").unwrap(), pw, 1000)
+            .unwrap()
+            .contains("<table")
+    );
+    assert_eq!(entry["slug"], "locked");
+    assert_eq!(entry["entry"]["title"], "LockedTitle");
+    assert_eq!(entry["entry"]["content"], "");
+    for file in [
+        "static/contentIndex.json",
+        "sitemap.xml",
+        "index.xml",
+        "index.html",
+    ] {
+        let raw = fs::read_to_string(out.join(file)).unwrap();
+        assert!(
+            !raw.contains("LockedTitle")
+                && !raw.contains("SensitiveContent")
+                && !raw.contains("lock-test-value")
+        );
+    }
+    assert!(
+        html.contains("__encryptedPagesShadowIndexPath") && html.contains("private/shadow.json")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn dynamic_browser_assets() {
+    use std::os::unix::fs::symlink;
+    let temp = Temp::new("dynamic-assets");
+    let root = &temp.0;
+    let site = "fixtures/site";
+    let fixture = root.join(site);
+    let styles = fixture.join("overrides/styles");
+    fs::create_dir_all(&styles).unwrap();
+    fs::create_dir(root.join("rust")).unwrap();
+    symlink(repo().join("packages"), root.join("packages")).unwrap();
+    let pack = root.join("rust/assets-pack");
+    let src = repo().join("rust/assets-pack");
+    let manifest: Value =
+        serde_json::from_slice(&fs::read(src.join("manifest.json")).unwrap()).unwrap();
+    for name in manifest["files"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .chain(["manifest.json"])
+    {
+        let path = pack.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::copy(src.join(name), path).unwrap();
+    }
+    for file in ["callouts.scss", "custom.scss"] {
+        fs::copy(
+            repo().join(site).join("overrides/styles").join(file),
+            styles.join(file),
+        )
+        .unwrap();
+    }
+    symlink(src.join("fonts"), pack.join("fonts")).unwrap();
+    let mut yaml = fs::read_to_string(repo().join(site).join("quartz.config.yaml"))
+        .unwrap()
+        .replace("#284b63", "#ff0000")
+        .replace("#7b97aa", "#334455")
+        .replace("header: Inter", "header: Test Sans");
+    for name in ["graph", "search", "explorer", "reader-mode"] {
+        let source = format!("@quartz-community/{name}\"\n    enabled: ");
+        yaml = yaml.replace(&format!("{source}true"), &format!("{source}false"));
+    }
+    fs::write(fixture.join("quartz.config.yaml"), &yaml).unwrap();
+    fs::write(
+        root.join("content/index.md"),
+        "---\ntitle: Test\npublish: true\n---\nExample",
+    )
+    .unwrap();
+    let out = temp.build(root);
+    let html = fs::read_to_string(out.join("index.html")).unwrap();
+    let read = |prefix: &str| {
+        let entry = fs::read_dir(&out)
+            .unwrap()
+            .flatten()
+            .find(|e| {
+                e.file_name().to_string_lossy().starts_with(prefix)
+                    && e.path()
+                        .extension()
+                        .is_some_and(|ext| ext == "css" || ext == "js")
+            })
+            .unwrap();
+        assert!(html.contains(entry.file_name().to_str().unwrap()));
+        fs::read_to_string(entry.path()).unwrap()
+    };
+    let css = read("index-");
+    for token in [
+        "--secondary:#ff0000",
+        "--secondary:#334455",
+        "--accent-h:0;--accent-s:100%;--accent-l:50%",
+        r#"--titleFont:"Test Sans""#,
+        r#"--headerFont:"Test Sans""#,
+    ] {
+        assert!(css.contains(token), "{token}");
+    }
+    assert!(html.contains("Test%20Sans"));
+    for name in ["graph", "explorer", "search", "reader-mode"] {
+        assert!(!html.contains(&format!("data-quartz-plugin=\"{name}\"")));
+    }
+    let post = read("postscript-");
+    assert!(post.contains("await import("));
+    for (file, owner) in manifest["scriptOwners"].as_object().unwrap() {
+        if matches!(
+            owner.as_str(),
+            Some("plugin:graph" | "plugin:explorer" | "plugin:search")
+        ) {
+            assert!(!post.contains(file), "{file}");
+        }
+    }
+    let pre = read("prescript-");
+    assert!(pre.contains("darkmode") && !pre.contains("readermode"));
+    fs::write(
+        fixture.join("quartz.config.yaml"),
+        yaml.replace("fontOrigin: googleFonts", "fontOrigin: local"),
+    )
+    .unwrap();
+    let cfg = PipelineConfig::load(root).unwrap();
+    assert!(cfg.google_fonts_href().is_none());
+    fs::write(
+        styles.join("custom.scss"),
+        "$gap: 7px; .probe { .inner { margin: $gap; } }",
+    )
+    .unwrap();
+    fs::write(
+        styles.join("callouts.scss"),
+        ".callout { &.probe { padding: 11px; } }",
+    )
+    .unwrap();
+    let updated = emit_component_resources(&pack, &fixture, &out).unwrap();
+    let css = fs::read_to_string(out.join(updated.index_css)).unwrap();
+    assert!(
+        css.contains(".probe .inner{margin:7px}") && css.contains(".callout.probe{padding:11px}")
+    );
+    assert!(!css.contains(".fixture-highlight") && css.contains("Test Sans"));
+
+    let out_no_spa = temp.0.join("no-spa");
+    fs::write(
+        fixture.join("quartz.config.yaml"),
+        yaml.replace("enableSPA: true", "enableSPA: false")
+            .replace("enablePopovers: true", "enablePopovers: false"),
+    )
+    .unwrap();
+    let no_spa = emit_component_resources(&pack, &fixture, &out_no_spa).unwrap();
+    let no_spa_post = fs::read_to_string(out_no_spa.join(&no_spa.postscript_js)).unwrap();
+    assert!(no_spa_post.contains("window.location.assign(url)"));
+    assert!(no_spa_post.contains(r#"new CustomEvent("nav""#));
+    assert!(!no_spa_post.contains("script-15-"));
+    assert!(!no_spa_post.contains("script-12-"));
+    assert!(
+        !out_no_spa
+            .join("static/scripts/script-15-f2af1689.js")
+            .exists()
+    );
+    assert!(
+        !out_no_spa
+            .join("static/scripts/script-12-54d56322.js")
+            .exists()
+    );
+    let pf_path = fs::read_dir(out_no_spa.join("static/scripts"))
+        .unwrap()
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().starts_with("script-14-"))
+        .unwrap()
+        .path();
+    let pf_js = fs::read_to_string(pf_path).unwrap();
+    assert!(pf_js.contains("window.__quartzSpa = false;"));
+
+    fs::write(
+        pack.join(manifest["named"]["index.css"].as_str().unwrap()),
+        "bad",
+    )
+    .unwrap();
+    assert_eq!(
+        emit_component_resources(&pack, &fixture, &out)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+}
+
+#[test]
+fn publication_toggles() {
+    let temp = Temp::new("publication");
+    let root = &temp.0;
+    let spec = publication_spec(&repo(), root, false);
+    for (name, field) in [
+        ("index", "title: Example"),
+        ("optout", "publish: false"),
+        ("draft", "draft: true"),
+        ("quiet", "unlisted: true"),
+    ] {
+        fs::write(
+            spec.content_dir.join(format!("{name}.md")),
+            format!("---\n{field}\n---\nExample"),
+        )
+        .unwrap();
+    }
+    for file in ["Canvas.canvas", "Base.base"] {
+        fs::copy(
+            repo().join("packages/quartz/docs").join(file),
+            spec.content_dir.join(file),
+        )
+        .unwrap();
+    }
+    let out = root.join("default");
+    let stats = build_project_end_to_end(&spec, &out, None).unwrap();
+    assert_eq!(stats.filtered_out, 1);
+    let index: Value =
+        serde_json::from_slice(&fs::read(out.join("static/contentIndex.json")).unwrap()).unwrap();
+    for slug in ["index", "optout", "canvas.canvas", "base.base"] {
+        assert!(out.join(format!("{slug}.html")).exists());
+        assert!(index.get(slug).is_some(), "{slug}");
+    }
+    assert!(out.join("quiet.html").exists() && index.get("quiet").is_none());
+    assert!(!out.join("draft.html").exists());
+    let mut cfg: Value =
+        serde_yaml::from_str(&fs::read_to_string(&spec.config_path).unwrap()).unwrap();
+    cfg["configuration"]["drafts"] = json!({"publish":true});
+    for p in cfg["plugins"].as_array_mut().unwrap() {
+        if p["source"] == "@quartz-community/unlisted-pages" {
+            p["enabled"] = json!(false);
+        }
+    }
+    fs::write(&spec.config_path, serde_yaml::to_string(&cfg).unwrap()).unwrap();
+    let out = root.join("preview");
+    let stats = build_project_end_to_end(&spec, &out, None).unwrap();
+    assert_eq!(stats.filtered_out, 0);
+    let index: Value =
+        serde_json::from_slice(&fs::read(out.join("static/contentIndex.json")).unwrap()).unwrap();
+    assert!(index.get("quiet").is_some() && index.get("draft").is_some());
+}
+
+#[test]
+fn preview_og_reuses_only_verified_unchanged_cards() {
+    let temp = Temp::new("preview-og");
+    let spec = publication_spec(&repo(), &temp.0, true);
+    let live = temp.0.join("live");
+    let stage = temp.0.join("stage");
+    let mut cache = OgCache::new(&live);
+    let note = spec.content_dir.join("index.md");
+    fs::write(&note, "---\npublish: true\ntitle: First\n---\nExample").unwrap();
+    let build = |path: &Path, cache: &mut OgCache| {
+        cache.hits = 0;
+        build_with_phases(&spec, path, None, &|_| {}, Some(cache), None).unwrap();
+        fs::read(path.join("index-og-image.webp")).unwrap()
+    };
+    let first = build(&live, &mut cache);
+    assert_eq!(cache.hits, 0);
+    assert!(build(&stage, &mut cache) == first);
+    let hits = cache.hits;
+    assert!(hits > 0);
+    let mut disk_cache = OgCache::new(&live);
+    assert_eq!(build(&stage, &mut disk_cache), first);
+    assert_eq!(disk_cache.hits, 0);
+    let mut broken = first.clone();
+    broken[0] ^= 1;
+    fs::write(live.join("index-og-image.webp"), broken).unwrap();
+    assert!(build(&stage, &mut cache) == first);
+    assert_eq!(cache.hits, hits - 1);
+    fs::write(live.join("index-og-image.webp"), &first).unwrap();
+    fs::write(&note, "---\npublish: true\ntitle: Changed\n---\nExample").unwrap();
+    assert!(build(&stage, &mut cache) != first);
+    assert_eq!(cache.hits, hits - 1);
+}
+
+#[test]
+fn no_og_skips_cards_but_builds_site_indexes() {
+    let temp = Temp::new("no-og");
+    let mut spec = publication_spec(&repo(), &temp.0, true);
+    spec.no_og = true;
+    fs::write(
+        spec.content_dir.join("index.md"),
+        "---\ntitle: Home\npublish: true\n---\nWelcome",
+    )
+    .unwrap();
+    let out = temp.0.join("public");
+    build_project_end_to_end(&spec, &out, None).unwrap();
+    assert!(!out.join("index-og-image.webp").exists());
+    assert!(out.join("index.html").is_file());
+    assert!(out.join("sitemap.xml").is_file());
+}
+
+#[test]
+fn jobs_one_and_four_emit_identical_files() {
+    use sha2::{Digest, Sha256};
+
+    fn files(root: &Path, path: &Path, out: &mut BTreeMap<PathBuf, [u8; 32]>) {
+        for entry in fs::read_dir(path).unwrap() {
+            let file = entry.unwrap().path();
+            if file.is_dir() {
+                files(root, &file, out);
+            } else {
+                let rel = file.strip_prefix(root).unwrap().to_owned();
+                out.insert(rel, Sha256::digest(fs::read(file).unwrap()).into());
+            }
+        }
+    }
+    let temp = Temp::new("jobs");
+    let spec = publication_spec(&repo(), &temp.0, true);
+    for i in 0..6 {
+        let body = if i == 0 { "![[Page 1]]" } else { "[[Page 0]]" };
+        fs::write(spec.content_dir.join(format!("Page {i}.md")),format!(
+            "---\npublish: true\ntitle: Page {i}\ntags: [demo]\naliases: [Alias {i}]\n---\n# Section {i}\n{body}\n\n**Example** {i}\n"
+        )).unwrap();
+    }
+    let build = |jobs: &str| {
+        let mut spec = spec.clone();
+        spec.jobs = Some(jobs.parse().unwrap());
+        spec.fixed_now_ms = Some(1_797_118_715_803);
+        let out = temp.0.join(jobs);
+        build_project_end_to_end(&spec, &out, None).unwrap();
+        let root = temp.0.join(jobs);
+        let mut result = BTreeMap::new();
+        files(&root, &root, &mut result);
+        result
+    };
+    let serial = build("1");
+    for file in [
+        "page-0.html",
+        "page-0-og-image.webp",
+        "static/contentIndex.json",
+        "sitemap.xml",
+        "index.xml",
+    ] {
+        assert!(serial.contains_key(Path::new(file)), "{file}");
+    }
+    let parallel = build("4");
+    let different: Vec<_> = serial.keys().chain(parallel.keys()).collect();
+    let different: Vec<_> = different
+        .into_iter()
+        .filter(|path| serial.get(*path) != parallel.get(*path))
+        .map(|path| path.display().to_string())
+        .collect();
+    assert!(different.is_empty(), "different paths: {different:?}");
+}

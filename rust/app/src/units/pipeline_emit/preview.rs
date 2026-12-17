@@ -372,7 +372,7 @@ impl Preview {
         let previous = self.pages.get(&doc.slug);
         let reused = doc.body_html.is_empty()
             && (self.summaries.contains_key(&doc.slug) || doc.is_folder_or_tag_virtual)
-            && !self.dirty.contains(&doc.slug);
+            && previous.is_some();
         let body = if reused {
             previous.ok_or(io::ErrorKind::InvalidData)?.body
         } else {
@@ -394,11 +394,7 @@ impl Preview {
             .match_indices('/')
             .map(|(i, _)| {
                 let slug = format!("{}/index", &doc.slug[..i]);
-                index
-                    .pages
-                    .iter()
-                    .find(|p| p.slug == slug)
-                    .and_then(|p| p.title)
+                index.breadcrumb_title(&slug)
             })
             .collect();
         let tags: Vec<_> = doc
@@ -414,6 +410,11 @@ impl Preview {
             tags,
             &index.recent,
             (
+                index.listings.get(doc.slug.as_str()),
+                index.tag_index_crumb(doc),
+            ),
+            (
+                cfg.encrypted_toc,
                 &cfg.resources.index_css,
                 &cfg.resources.component_css,
                 &cfg.resources.prescript_js,

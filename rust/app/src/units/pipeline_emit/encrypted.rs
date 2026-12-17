@@ -100,12 +100,50 @@ impl Encryption {
         ))?;
         doc.encrypted = true;
         doc.unlisted = state["unlisted"] == true;
-        doc.toc.clear();
         doc.page_text.clear();
         doc.description.clear();
         doc.frontmatter.remove("description");
         doc.bases_raw_props.remove("description");
         Ok(())
+    }
+
+    // Resolve title-only references without publishing redirects or exposing hidden pages.
+    pub(super) fn add_title_fallbacks(
+        &self,
+        graph: &mut SlugGraph,
+        docs: &[ParsedDocMeta],
+        cfg: &PipelineConfig,
+    ) {
+        if self.unlist || self.passwords.is_empty() {
+            return;
+        }
+        let mut taken: HashSet<_> = graph
+            .all_slugs
+            .iter()
+            .map(|s| {
+                let slug = s.strip_suffix("/index").unwrap_or(s);
+                slug.rsplit('/').next().unwrap_or(slug).to_owned()
+            })
+            .collect();
+        taken.extend(["index".into(), "404".into()]);
+        let mut candidates = HashMap::new();
+        for doc in docs {
+            let Some(title) = doc.frontmatter.get("title").and_then(Value::as_str) else {
+                continue;
+            };
+            let key = paths_rs::port::slugify_path(title.trim());
+            if key.is_empty() || key.contains('/') || !taken.insert(key.clone()) {
+                candidates.remove(&key);
+                continue;
+            }
+            if self.passwords.contains_key(&doc.slug)
+                && !unlisted(cfg, &doc.frontmatter)
+                && doc.frontmatter.get("stealth") != Some(&Value::Bool(true))
+            {
+                candidates.insert(key, doc.slug.clone());
+            }
+        }
+        graph.aliases.extend(candidates);
     }
 
     pub(super) fn can_embed(&self, owner: &str, target: &str) -> bool {
@@ -114,19 +152,57 @@ impl Encryption {
             .is_none_or(|pw| self.passwords.get(owner) == Some(pw))
     }
 
-    pub(super) fn finish(self, docs: &mut [SiteDoc], output: &Path) -> io::Result<()> {
+    pub(super) fn locked_html(
+        &self,
+        slug: &str,
+        html: &str,
+        standalone: bool,
+    ) -> io::Result<String> {
+        let pw = self.passwords.get(slug).ok_or(io::ErrorKind::InvalidData)?;
+        let data = encrypt(html, pw, self.iterations)?;
+        let class = if standalone {
+            "encrypted-page popover-hint"
+        } else {
+            "encrypted-page"
+        };
+        Ok(format!(
+            r#"<div class="{class}" data-encrypted="{data}" data-iterations="{}"></div>"#,
+            self.iterations
+        ))
+    }
+
+    pub(super) fn finish(
+        self,
+        encrypted_toc: bool,
+        docs: &mut [SiteDoc],
+        markdown_count: usize,
+        output: &Path,
+        mut preview: Option<&mut Preview>,
+    ) -> io::Result<()> {
         let mut entries = Vec::new();
         // Expand public whole-note embeds only after their Bases views have been resolved.
         // An encrypted target must never be copied as plaintext to another page.
         let public: HashMap<_, _> = if self.passwords.is_empty() {
             HashMap::new()
         } else {
-            docs.iter()
-                .filter(|d| !d.encrypted && d.hast.is_some())
+            docs[..markdown_count]
+                .iter()
+                .filter(|d| !d.encrypted)
                 .map(|d| (d.slug.clone(), d.body_html.clone()))
                 .collect()
         };
         for doc in docs.iter_mut().filter(|d| d.encrypted) {
+            if let Some(state) = preview.as_deref_mut() {
+                if state.summaries.contains_key(&doc.slug) && !state.dirty.contains(&doc.slug) {
+                    if let Some(entry) = state.shadows.get(&doc.slug) {
+                        entries.push(entry.clone());
+                    }
+                    doc.body_html.clear();
+                    doc.hast = None;
+                    continue;
+                }
+                state.shadows.remove(&doc.slug);
+            }
             let pw = self
                 .passwords
                 .get(&doc.slug)
@@ -140,16 +216,22 @@ impl Encryption {
                     hast_to_html(tree)
                 );
             }
-            let data = encrypt(&doc.body_html, pw, iterations)?;
-            doc.body_html = format!(
-                r#"<div class="encrypted-page popover-hint" data-encrypted="{data}" data-iterations="{iterations}"></div>"#
-            );
+            if encrypted_toc && !doc.toc.is_empty() {
+                doc.body_html.push_str(r#"<template data-private-toc>"#);
+                doc.body_html.push_str(&toc_items(&doc.toc));
+                doc.body_html.push_str("</template>");
+            }
+            doc.body_html = self.locked_html(&doc.slug, &doc.body_html, true)?;
             doc.hast = None;
             doc.bases_blocks.clear();
             if doc.unlisted && doc.frontmatter.get("stealth") != Some(&Value::Bool(true)) {
                 let shadow=call_json(publish(json!(["shadow",{"slug":doc.slug,"frontmatter":doc.frontmatter,"relativePath":doc.relative_path,"links":doc.outgoing_links}]).to_string()))?;
                 let ciphertext = encrypt(&shadow.to_string(), pw, iterations)?;
-                entries.push(json!({"ciphertext":ciphertext,"iterations":iterations}));
+                let entry = json!({"ciphertext":ciphertext,"iterations":iterations});
+                if let Some(state) = preview.as_deref_mut() {
+                    state.shadows.insert(doc.slug.clone(), entry.clone());
+                }
+                entries.push(entry);
             }
         }
         write_slug_file(
@@ -162,9 +244,9 @@ impl Encryption {
 
 fn expand_public(tree: &mut Value, public: &HashMap<String, String>) -> bool {
     if tree["type"] == "raw"
-        && let Some(raw) = tree["value"]
-            .as_str()
-            .filter(|s| s.starts_with(r#"<div class="transclude "#))
+        && let Some(raw) = tree["value"].as_str().filter(|s| {
+            s.starts_with(r#"<div class="transclude "#) && !s.contains("markdown-embed-content")
+        })
         && extract_attr(raw, "data-block").is_none_or(|s| s.is_empty())
         && let Some(url) = extract_attr(raw, "data-url")
         && let Some(body) = public.get(&url)
