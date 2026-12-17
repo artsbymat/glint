@@ -1117,7 +1117,11 @@ impl<'a> RenderIndex<'a> {
     }
 }
 
-fn note_properties_vnode(doc: &SiteDoc, all_docs: &[DocSummary<'_>]) -> Option<Value> {
+fn note_properties_vnode(
+    doc: &SiteDoc,
+    all_docs: &[DocSummary<'_>],
+    glint_design: bool,
+) -> Option<Value> {
     if doc.is_folder_or_tag_virtual || doc.relative_path.is_none() {
         return None;
     }
@@ -1271,8 +1275,17 @@ fn note_properties_vnode(doc: &SiteDoc, all_docs: &[DocSummary<'_>]) -> Option<V
         "note-properties metadata-container"
     };
     let count = entries.len();
+    let heading = if glint_design {
+        format!(
+            r#"<div class="note-properties-title metadata-properties-title">Properties <span class="note-properties-count">({count})</span></div>"#
+        )
+    } else {
+        format!(
+            r#"<div class="note-properties-title metadata-properties-title">Properties</div><span class="note-properties-count">{count}</span>"#
+        )
+    };
     let inner = format!(
-        r#"<summary class="note-properties-header metadata-properties-heading"><div class="collapse-indicator collapse-icon"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="0" stroke-linecap="round" stroke-linejoin="round" class="svg-icon right-triangle" aria-hidden="true"><path d="M3 8L12 17L21 8"></path></svg></div><div class="note-properties-title metadata-properties-title">Properties</div><span class="note-properties-count">{count}</span></summary><div class="metadata-content"><div class="metadata-properties">{rows_html}</div></div>"#
+        r#"<summary class="note-properties-header metadata-properties-heading"><div class="collapse-indicator collapse-icon"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="0" stroke-linecap="round" stroke-linejoin="round" class="svg-icon right-triangle" aria-hidden="true"><path d="M3 8L12 17L21 8"></path></svg></div>{heading}</summary><div class="metadata-content"><div class="metadata-properties">{rows_html}</div></div>"#
     );
     let mut props = Map::new();
     props.insert("className".into(), json!(cls));
@@ -2042,7 +2055,11 @@ fn render_site_doc_html(
         && !bases
         && !canvas
         && cfg.plugin_options("note-properties").is_some()
-        && let Some(props_node) = note_properties_vnode(doc, &index.pages)
+        && let Some(props_node) = note_properties_vnode(
+            doc,
+            &index.pages,
+            super::pipeline::glint_design(&cfg.raw_config),
+        )
     {
         before_body.push(props_node);
     }
