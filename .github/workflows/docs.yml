@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       GLINT_RELEASE: v0.1.0
+      PAGES_BASE_PATH: /glint
     steps:
       - uses: actions/checkout@v7
         with:
@@ -37,7 +38,16 @@ jobs:
           test "$(./glint --version)" = "glint ${GLINT_RELEASE#v}"
       - name: Build documentation and check links
         working-directory: web
-        run: '"$RUNNER_TEMP/glint/glint" build --strict-links'
+        run: |
+          "$RUNNER_TEMP/glint/glint" build --strict-links
+          # shortcut: v0.1.0 omits the base path, remove when the release supports subpath builds.
+          find public -type f -name '*.html' -exec sed -i \
+            "s|\(<body [^>]*\) data-basepath>|\1 data-basepath=\"$PAGES_BASE_PATH\">|" {} +
+          sed -i \
+            -e "s|href=\"/|href=\"$PAGES_BASE_PATH/|g" \
+            -e "s|src=\"/|src=\"$PAGES_BASE_PATH/|g" \
+            -e "s|\"/static/|\"$PAGES_BASE_PATH/static/|g" \
+            public/404.html
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main'
         with:
