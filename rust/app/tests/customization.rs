@@ -203,7 +203,9 @@ fn wizard_eject_replace_extend_reset() {
     );
     p.run("build");
     assert!(p.asset("component-").contains(".explorer{flex-direction:"));
-    assert!(!p.asset("postscript-").contains("explorer-extra-"));
+    let restored_js = p.asset("postscript-");
+    assert!(restored_js.contains("explorer-extra-"));
+    assert_ne!(restored_js, js);
     fs::rename(backup, p.0.join("components/explorer")).unwrap();
     p.run("build");
     assert_eq!(p.asset("component-"), comp);
@@ -325,13 +327,13 @@ fn design_modes_use_their_own_assets_and_config_discovery() {
     bare.run("component eject search");
     assert_eq!(
         bare.read("components/search/extra.js"),
-        include_str!("../../../web/components/search/extra.js")
+        include_str!("../src/units/glint_defaults/components/search/extra.js")
     );
     bare.run("component reset search --yes");
     bare.run("component eject og --html");
     assert_eq!(
         bare.read("themes/default/og/style.css"),
-        include_str!("../../../web/themes/default/og/style.css")
+        include_str!("../src/units/glint_defaults/og/style.css")
     );
     bare.run("component reset og --yes");
 

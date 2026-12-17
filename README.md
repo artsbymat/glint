@@ -12,7 +12,7 @@ the remaining differences.
 
 Download the archive for your OS and processor from [GitHub Releases](https://github.com/artsbymat/quartz-rs/releases).
 Extract it and run `./glint --version` on macOS or Linux, or `.\glint.exe --version` in PowerShell.
-See the [installation guide](web/content/start/installation.md) for archive names.
+See the [installation guide](docs/content/start/installation.md) for archive names.
 
 ## Build from source
 

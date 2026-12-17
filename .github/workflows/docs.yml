@@ -18,7 +18,7 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     env:
-      GLINT_RELEASE: v0.1.0
+      GLINT_RELEASE: v0.1.1
       PAGES_BASE_PATH: /glint
     steps:
       - uses: actions/checkout@v7
@@ -37,10 +37,10 @@ jobs:
           tar -xzf "$archive" glint
           test "$(./glint --version)" = "glint ${GLINT_RELEASE#v}"
       - name: Build documentation and check links
-        working-directory: web
+        working-directory: docs
         run: |
           "$RUNNER_TEMP/glint/glint" build --strict-links
-          # shortcut: v0.1.0 omits the base path, remove when the release supports subpath builds.
+          # Glint still omits the Pages subpath in data-basepath and root-relative 404 links.
           find public -type f -name '*.html' -exec sed -i \
             "s|\(<body [^>]*\) data-basepath>|\1 data-basepath=\"$PAGES_BASE_PATH\">|" {} +
           sed -i \
@@ -51,7 +51,7 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main'
         with:
-          path: web/public
+          path: docs/public
 
   deploy:
     if: github.ref == 'refs/heads/main'
