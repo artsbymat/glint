@@ -1,0 +1,59 @@
+name: Publish documentation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      GLINT_RELEASE: v0.1.0
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Download and verify the Glint release
+        shell: bash
+        run: |
+          archive="glint-${GLINT_RELEASE}-x86_64-unknown-linux-musl.tar.gz"
+          release="https://github.com/artsbymat/glint/releases/download/${GLINT_RELEASE}"
+          mkdir -p "$RUNNER_TEMP/glint"
+          cd "$RUNNER_TEMP/glint"
+          curl --fail --silent --show-error --location --retry 3 --remote-name "$release/$archive"
+          curl --fail --silent --show-error --location --retry 3 --remote-name "$release/SHA256SUMS"
+          sha256sum --check --ignore-missing SHA256SUMS
+          tar -xzf "$archive" glint
+          test "$(./glint --version)" = "glint ${GLINT_RELEASE#v}"
+      - name: Build documentation and check links
+        working-directory: web
+        run: '"$RUNNER_TEMP/glint/glint" build --strict-links'
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: web/public
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy documentation to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
