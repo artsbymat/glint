@@ -1,9 +1,7 @@
-mod cli;
-mod original;
-mod units;
-
 use std::ffi::OsString;
 use std::process::ExitCode;
+
+use quartz_fixture::{cli, original, units};
 
 fn main() -> ExitCode {
     original::report_fallbacks();

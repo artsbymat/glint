@@ -1,0 +1,60 @@
+[package]
+name = "quartz-fixture"
+version = "5.5.0"
+edition = "2024"
+publish = false
+default-run = "quartz-rs"
+description = "Pure Rust Quartz v5 static site generator (`quartz-rs`) and fixture front door (`quartz-fixture`)"
+
+[lib]
+name = "quartz_fixture"
+path = "src/lib.rs"
+
+[[bin]]
+name = "quartz-rs"
+path = "src/bin/quartz_rs.rs"
+
+[[bin]]
+name = "quartz-fixture"
+path = "src/main.rs"
+
+[dependencies]
+roxmltree = "0.20"
+simplecss = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_yaml = "0.9"
+ignore = "0.4"
+globset = "0.4.22"
+clap = "4"
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+unicode-normalization = "0.1"
+base64 = "0.22"
+ring = "0.17"
+hex = "0.4"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+resvg = { version = "0.45", default-features = false, features = ["raster-images"] }
+cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
+image = { version = "0.25", default-features = false, features = ["webp", "jpeg", "png"] }
+cname-rs = { path = "../cname-rs", default-features = false }
+build-plan-rs = { path = "../build-plan-rs", default-features = false }
+paths-rs = { path = "../paths-rs", default-features = false }
+metadata-rs = { path = "../metadata-rs", default-features = false }
+markdown-rs = { path = "../markdown-rs", default-features = false }
+ast-rs = { path = "../ast-rs", default-features = false }
+ofm-rs = { path = "../ofm-rs", default-features = false }
+hast-rs = { path = "../hast-rs", default-features = false }
+publish-rs = { path = "../publish-rs", default-features = false }
+layout-rs = { path = "../layout-rs", default-features = false }
+navigation-rs = { path = "../navigation-rs", default-features = false }
+latex-rs = { path = "../latex-rs", default-features = false }
+syntax-rs = { path = "../syntax-rs", default-features = false }
+og-rs = { path = "../og-rs", default-features = false }
+dates-rs = { path = "../dates-rs", default-features = false }
+irosashi = { version = "=0.4.0", default-features = false }
+miniz_oxide = "0.8"
+
+[workspace]
+
+[build-dependencies]
+serde_yaml = "0.9"
