@@ -1,0 +1,817 @@
+use std::{
+    fs,
+    io::Write,
+    path::PathBuf,
+    process::{Command, Stdio},
+};
+struct Project(PathBuf);
+impl Project {
+    fn new(name: &str) -> Self {
+        let root = std::env::temp_dir().join(format!("quartz-local-{name}-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        Self(root)
+    }
+    fn output(&self, cmd: &str, stdin: &str) -> std::process::Output {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_quartz-rs"))
+            .current_dir(&self.0)
+            .args(cmd.split_ascii_whitespace())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(stdin.as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap()
+    }
+    fn cli(&self, cmd: &str, stdin: &str, ok: bool) -> String {
+        let output = self.output(cmd, stdin);
+        assert_ne!(output.status.code(), Some(101), "panic in {cmd}");
+        assert_eq!(
+            output.status.success(),
+            ok,
+            "{cmd}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    }
+    fn fails(&self, cmd: &str) -> String {
+        let output = self.output(cmd, "");
+        assert_ne!(output.status.code(), Some(101), "panic in {cmd}");
+        assert!(!output.status.success(), "{cmd} unexpectedly succeeded");
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    }
+    fn run(&self, cmd: &str) -> String {
+        self.cli(cmd, "", true)
+    }
+    fn read(&self, rel: &str) -> String {
+        fs::read_to_string(self.0.join(rel)).unwrap()
+    }
+    fn write(&self, rel: &str, text: &str) {
+        let path = self.0.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap()
+    }
+    fn asset(&self, prefix: &str) -> String {
+        let dir = self.0.join("public");
+        let file = fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .find(|e| {
+                e.file_name().to_string_lossy().starts_with(prefix)
+                    && e.path()
+                        .extension()
+                        .is_some_and(|ext| ext == "css" || ext == "js")
+            })
+            .unwrap();
+        fs::read_to_string(file.path()).unwrap()
+    }
+}
+impl Drop for Project {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn wizard_eject_replace_extend_reset() {
+    let p = Project::new("components");
+    p.cli("create --interactive", "A: title\n2\n2\n1\n", true);
+    let yaml = p.read("quartz.config.yaml");
+    let cfg: serde_json::Value = serde_yaml::from_str(&yaml).unwrap();
+    assert_eq!(cfg["configuration"]["pageTitle"], "A: title");
+    assert_eq!(cfg["configuration"]["theme"]["name"], "catppuccin");
+    assert_eq!(cfg["plugins"]["explicit-publish"], true);
+    assert_eq!(cfg["plugins"]["graph"], false);
+    assert!(p.run("component list").contains("explorer"));
+    p.write("assets/styles/custom.scss", ".unfinished {");
+    p.cli("build", "", false);
+    p.write("assets/styles/custom.scss", "");
+    p.run("component eject explorer --style");
+    assert!(!p.0.join("components/explorer/script.js").exists());
+    p.run("component eject explorer --script");
+    assert!(p.read("components/explorer/script.js").lines().count() > 100);
+    p.write(
+        "components/explorer/style.scss",
+        ".my-explorer { content: 'م'; }",
+    );
+    p.write(
+        "components/explorer/script.js",
+        "window.customExplorer = true;",
+    );
+    p.write(
+        "components/explorer/extra.scss",
+        ".extended { opacity: .5; }",
+    );
+    p.write(
+        "components/explorer/extra.js",
+        "window.extraExplorer = true;",
+    );
+    p.cli("component eject explorer", "", false);
+    p.cli("component reset explorer", "", false);
+    p.cli("build -o components", "", false);
+    p.run("build");
+    let comp = p.asset("component-");
+    assert!(
+        comp.contains(".my-explorer")
+            && comp.contains("م")
+            && !comp.contains(".explorer{flex-direction:")
+    );
+    let index = p.asset("index-");
+    assert!(index.contains(".extended") && index.contains("#8839ef"));
+    let js = p.asset("postscript-");
+    assert!(js.contains("scripts/explorer-") && js.contains("explorer-extra-"));
+    assert!(!js.contains("scripts/script-4-") && !js.contains("scripts/script-5-"));
+    p.run("component reset explorer --yes");
+    let backup = fs::read_dir(p.0.join(".quartz/backups"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    assert_eq!(
+        fs::read_to_string(backup.join("script.js")).unwrap(),
+        "window.customExplorer = true;"
+    );
+    p.run("build");
+    assert!(p.asset("component-").contains(".explorer{flex-direction:"));
+    assert!(!p.asset("postscript-").contains("explorer-extra-"));
+    fs::rename(backup, p.0.join("components/explorer")).unwrap();
+    p.run("build");
+    assert_eq!(p.asset("component-"), comp);
+    assert_eq!(p.asset("index-"), index);
+    assert_eq!(p.asset("postscript-"), js);
+}
+
+#[test]
+fn local_plugin_theme_and_public_files() {
+    let p = Project::new("plugins");
+    p.run("create --no-interactive");
+    p.cli("plugin create ../bad", "", false);
+    p.run("plugin create demo");
+    p.cli("plugin create demo", "", false);
+    p.write("static/og-image.png", "custom OG");
+    p.write("static/robots.txt", "User-agent: *");
+    p.write("static/.hidden", "do not publish");
+    p.write("assets/fonts/example.woff2", "font");
+    p.write("plugins/demo/style.scss", ".plugin-example{color:red}");
+    p.write(
+        "plugins/demo/script.js",
+        "window.value=pluginOptions.value;",
+    );
+    p.write(
+        "themes/sample/theme.yaml",
+        "colors:\n  lightMode:\n    secondary: '#123456'\n",
+    );
+    p.write("themes/sample/theme.css", ".theme-example{color:blue}");
+    p.write("assets/styles/custom.scss", ".last-example{color:green}");
+    let config = p
+        .read("quartz.config.yaml")
+        .replacen("name: default", "name: sample", 1)
+        .replacen(
+            "plugins:\n",
+            "plugins:\n  ./plugins/demo:\n    enabled: true\n    value: 123\n",
+            1,
+        );
+    p.write("quartz.config.yaml", &config);
+    p.run("build");
+    let css = p.asset("index-");
+    assert!(css.contains("#123456"));
+    assert!(css.find(".plugin-example").unwrap() < css.find(".theme-example").unwrap());
+    assert!(css.find(".theme-example").unwrap() < css.find(".last-example").unwrap());
+    assert_eq!(p.read("public/robots.txt"), "User-agent: *");
+    assert!(!p.0.join("public/.hidden").exists());
+    assert_eq!(p.read("public/static/og-image.png"), "custom OG");
+    assert!(!p.0.join("public/og-image.png").exists());
+    assert_eq!(p.read("public/static/fonts/example.woff2"), "font");
+    let module = fs::read_dir(p.0.join("public/static/scripts"))
+        .unwrap()
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().starts_with("plugin-demo-"))
+        .unwrap();
+    assert!(
+        fs::read_to_string(module.path())
+            .unwrap()
+            .contains("\"value\":123")
+    );
+    p.write(
+        "plugins/demo/plugin.yaml",
+        "name: demo\nassets: {scripts: ['../../private.js']}",
+    );
+    p.cli("build", "", false);
+    p.write(
+        "quartz.config.yaml",
+        &config.replacen("enabled: true", "enabled: false", 1),
+    );
+    p.run("build");
+    assert!(!p.asset("postscript-").contains("plugin-demo-"));
+    assert!(!p.asset("index-").contains(".plugin-example"));
+}
+
+#[test]
+fn short_names_and_default_palette_match_legacy_config() {
+    let p = Project::new("palette");
+    p.run("create --no-interactive");
+    let config = p.read("quartz.config.yaml");
+    let palette = p.read("themes/default/theme.yaml");
+    p.run("build");
+    let html = p.read("public/index.html");
+    let css = p.asset("index-");
+    assert!(css.contains("#284b63"));
+    let mut legacy: serde_json::Value = serde_yaml::from_str(&config).unwrap();
+    let defaults: serde_json::Value =
+        serde_yaml::from_str(quartz_fixture::units::embedded::DEFAULT_CONFIG_YAML).unwrap();
+    legacy["plugins"] = defaults["plugins"].clone();
+    legacy["layout"] = defaults["layout"].clone();
+    for entry in legacy["plugins"].as_array_mut().unwrap() {
+        entry["source"] = format!("@quartz-community/{}", entry["source"].as_str().unwrap()).into();
+    }
+    let theme = legacy["configuration"]["theme"].as_object_mut().unwrap();
+    theme.remove("name");
+    theme.insert(
+        "colors".into(),
+        serde_yaml::from_str::<serde_json::Value>(&palette).unwrap()["colors"].clone(),
+    );
+    p.write(
+        "quartz.config.yaml",
+        &serde_yaml::to_string(&legacy).unwrap(),
+    );
+    p.run("build");
+    assert!(html == p.read("public/index.html"));
+    assert!(css == p.asset("index-"));
+    p.write("quartz.config.yaml", &config);
+    p.write(
+        "themes/default/theme.yaml",
+        &palette.replace("#284b63", "#231bac"),
+    );
+    p.run("build");
+    assert!(p.asset("index-").contains("#231bac"));
+}
+
+#[test]
+fn partial_mapping_controls_toc_and_publication() {
+    let p = Project::new("partial");
+    p.run("create --no-interactive");
+    let config = p.read("quartz.config.yaml");
+    let settings = config.split_once("\nplugins:\n").unwrap().0;
+    p.write("quartz.config.yaml",&format!("{settings}\nplugins:\n  explicit-publish: true\n  table-of-contents:\n    minDepth: 2\n    maxDepth: 2\n"));
+    p.write(
+        "content/index.md",
+        "---\ntitle: Test\npublish: true\n---\n# One\n\n## Two\n\n### Three\n\n## Four\n",
+    );
+    p.write(
+        "content/hidden.md",
+        "---\ntitle: Hidden\n---\nNever publish",
+    );
+    p.run("build");
+    let html = p.read("public/index.html");
+    assert!(!p.0.join("public/hidden.html").exists());
+    for slug in ["two", "four"] {
+        assert!(html.contains(&format!("data-for=\"{slug}\"")));
+    }
+    for slug in ["one", "three"] {
+        assert!(!html.contains(&format!("data-for=\"{slug}\"")));
+    }
+}
+
+#[test]
+fn og_template_follows_active_theme_and_reset_preserves_assets() {
+    let p = Project::new("og");
+    p.cli("create --interactive", "Garden\n1\n2\n1\n", true);
+    let card = || fs::read(p.0.join("public/index-og-image.webp")).unwrap();
+    p.run("build");
+    let original = card();
+    p.run("component eject og");
+    let file = "themes/catppuccin/og.yaml";
+    assert!(p.read(file).contains("titleSize:"));
+    assert!(
+        p.run("component list")
+            .lines()
+            .any(|line| line.starts_with("og ") && line.contains("local"))
+    );
+    p.cli("component eject og", "", false);
+    p.run("build");
+    let pixel = || {
+        image::load_from_memory(&card())
+            .unwrap()
+            .to_rgba8()
+            .get_pixel(0, 0)
+            .0
+    };
+    assert_eq!(pixel(), [239, 241, 245, 255]);
+    p.write(file, "titleFont: ../theme.yaml");
+    p.cli("build", "", false);
+    p.run("build --no-og");
+    let html = p.read("public/index.html");
+    assert!(html.contains("/static/og-image.png"));
+    assert!(html.contains(r#"property="og:image:height" content="675""#));
+    assert!(!html.contains("index-og-image.webp"));
+    let dir = p.0.join("themes/catppuccin");
+    fs::create_dir_all(dir.join("fonts")).unwrap();
+    fs::copy(p.0.join("static/icon.png"), dir.join("brand.png")).unwrap();
+    let font = dir.join("fonts/title.ttf");
+    let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets-pack/fonts");
+    fs::copy(fonts.join("Inter-400.ttf"), &font).unwrap();
+    p.write(file,"titleFont: fonts/title.ttf\nicon: brand.png\ncolors: { light: '#123456' }\ntitleSize: 52\npadding: 55\nshowDate: false\n");
+    p.run("build");
+    assert_eq!(pixel(), [18, 52, 86, 255]);
+    let first = card();
+    fs::copy(fonts.join("Inter-700.ttf"), &font).unwrap();
+    p.run("build");
+    assert!(card() != first);
+    p.cli("component reset og", "", false);
+    p.run("component reset og --yes");
+    assert!(font.exists() && dir.join("theme.yaml").exists() && !dir.join("og.yaml").exists());
+    p.run("build");
+    assert!(card() == original);
+}
+
+#[test]
+fn native_html_og_uses_css_and_invalidates_cache() {
+    let p = Project::new("og-html");
+    p.run("create --no-interactive");
+
+    p.write(
+        "content/index.md",
+        "---\ntitle: 'A & B <raw> {{date}}'\npublish: true\n---\nHello",
+    );
+    p.run("build");
+    let card = || fs::read(p.0.join("public/index-og-image.webp")).unwrap();
+    let original = card();
+    p.run("component eject og --html");
+    assert!(!p.0.join("themes/default/og.yaml").exists());
+    assert!(
+        p.run("component list")
+            .lines()
+            .any(|s| s.starts_with("og ") && s.contains("local"))
+    );
+
+    p.run("build");
+    let first = card();
+    assert!(first == original);
+    let css = "themes/default/og/style.css";
+    p.write(css, &p.read(css).replace("var(--light)", "#124578"));
+    p.run("build");
+    let second = card();
+    assert!(first != second);
+    let decoded = image::load_from_memory(&second).unwrap().to_rgba8();
+    assert_eq!(decoded.get_pixel(0, 0).0, [18, 69, 120, 255]);
+    assert!(
+        decoded
+            .enumerate_pixels()
+            .any(|(_, y, px)| (120..285).contains(&y) && px.0 != [18, 69, 120, 255])
+    );
+    p.write(
+        "themes/default/og/template.html",
+        "<article><h1>Other</h1></article>",
+    );
+    p.run("build");
+    assert!(card() != second);
+    p.run("component reset og --yes");
+    p.run("build");
+    assert!(card() == original);
+    assert!(!p.0.join(css).exists());
+    assert!(
+        fs::read_dir(p.0.join(".quartz/backups"))
+            .unwrap()
+            .any(|entry| entry.unwrap().path().join("og/style.css").is_file())
+    );
+}
+
+#[test]
+fn plugin_switches_and_links() {
+    let p = Project::new("switches");
+    p.run("create --no-interactive");
+    let base = p.read("quartz.config.yaml");
+    let build = |cfg: &str| {
+        p.write("quartz.config.yaml", cfg);
+        p.run("build --no-og");
+    };
+    let exists = |file: &str| p.0.join("public").join(file).exists();
+    let page = || p.read("public/lab/detail.html");
+    p.write(
+        "content/lab/detail.md",
+        r#"---
+title: Detail
+aliases: [old]
+tags: [garden]
+published: '2024-02-11'
+modified: '2025-03-25'
+---
+## First
+
+==highlight== ~~strike~~ [[small]] #inline
+
+> [!tip]+ Test
+
+## Second
+
+| a | b |
+|---|---|
+| c | d |
+
+[external](https://example.org/)
+
+![image](https://example.org/image.png)
+
+```ts
+const key = 1
+```
+"#,
+    );
+    p.write("content/archive/small.md", "[detail](../lab/detail.md)");
+    build(&base);
+    for path in [
+        "old.html",
+        "favicon.ico",
+        "CNAME",
+        "tags/index.html",
+        "archive/index.html",
+        "sitemap.xml",
+        "index.xml",
+    ] {
+        assert!(exists(path), "{path}");
+    }
+    for marker in [
+        "<mark",
+        "<del",
+        "<table",
+        "role=\"anchor\"",
+        "--shiki-light",
+        "article:published_time",
+        "article:modified_time",
+        "../archive/small",
+    ] {
+        assert!(page().contains(marker), "{marker}");
+    }
+    let mut cfg = base.clone();
+    for plugin in [
+        "created-modified-date",
+        "syntax-highlighting",
+        "obsidian-flavored-markdown",
+        "description",
+        "alias-redirects",
+        "favicon",
+        "cname",
+        "folder-page",
+        "tag-page",
+        "enableRSS",
+    ] {
+        cfg = cfg.replace(&format!("{plugin}: true"), &format!("{plugin}: false"));
+    }
+    build(&cfg);
+    for path in [
+        "old.html",
+        "favicon.ico",
+        "CNAME",
+        "tags/index.html",
+        "archive/index.html",
+        "index.xml",
+    ] {
+        assert!(!exists(path), "{path}");
+    }
+    assert!(exists("sitemap.xml"));
+    let html = page();
+    for marker in [
+        "==highlight==",
+        "[[small]]",
+        "[!tip]+",
+        "<del",
+        "<table",
+        "min read",
+        "No description provided",
+        "const key",
+    ] {
+        assert!(html.contains(marker), "{marker}");
+    }
+    for marker in [
+        "--shiki-light",
+        "article:published_time",
+        "article:modified_time",
+        "<time ",
+        "tags/inline",
+    ] {
+        assert!(!html.contains(marker), "{marker}");
+    }
+    let index: serde_json::Value =
+        serde_json::from_str(&p.read("public/static/contentIndex.json")).unwrap();
+    assert!(index["lab/detail"].get("date").is_none());
+    for (strategy, href) in [("absolute", "../small"), ("relative", "./small")] {
+        build(&base.replace("github-flavored-markdown: true","github-flavored-markdown: false").replace("enableSiteMap: true","enableSiteMap: false").replace("shortest",&format!("{strategy}\n    lazyLoad: true\n    openLinksInNewTab: true\n    externalLinkIcon: false")));
+        let html = page();
+        for marker in [
+            "~~strike~~",
+            "<mark",
+            "target=\"_blank\"",
+            "loading=\"lazy\"",
+            &format!("href=\"{href}\""),
+        ] {
+            assert!(html.contains(marker), "{marker}");
+        }
+        for marker in ["<table", "<del", "role=\"anchor\"", "external-icon"] {
+            assert!(!html.contains(marker), "{marker}");
+        }
+        assert!(!exists("sitemap.xml") && exists("index.xml"));
+    }
+    build(&base.replace("content-page: true", "content-page: false"));
+    assert!(
+        !exists("lab/detail.html") && exists("archive/index.html") && exists("tags/index.html")
+    );
+}
+
+#[test]
+fn locale_sidebar_and_footer() {
+    let p = Project::new("localized");
+    p.run("create --no-interactive");
+    let base = p
+        .read("quartz.config.yaml")
+        .replace(
+            "table-of-contents: true",
+            "table-of-contents: {layout: {position: left, priority: 5, display: desktop-only}}",
+        )
+        .replace("footer: true", "footer: {layout: {display: mobile-only}}")
+        .replace(
+            "comments: false",
+            "comments: {options: {options: {optIn: true, repo: a/b, repoId: x, category: C, categoryId: y}}}",
+        );
+    p.write(
+        "content/detail.md",
+        "---\nmodified: '2025-03-25'\ntags: [garden]\n---\n## First\n\n## Second\n\n## Last",
+    );
+    p.write("content/index.md", "[[detail]]");
+    for (locale, dir, date, toc, backlinks, footer, error) in [
+        (
+            "ar-SA",
+            "rtl",
+            "٢٥ مارس ٢٠٢٥",
+            "فهرس المحتويات",
+            "وصلات العودة",
+            "أُنشئ باستخدام",
+            "غير موجود",
+        ),
+        (
+            "ja-JP",
+            "ltr",
+            "2025年3月25日",
+            "目次",
+            "バックリンク",
+            "作成",
+            "ページが存在しないか、非公開設定になっています。",
+        ),
+    ] {
+        p.write("quartz.config.yaml", &base.replace("en-US", locale));
+        p.run("build --no-og");
+        let html = p.read("public/detail.html");
+        for marker in [
+            date,
+            toc,
+            backlinks,
+            footer,
+            "class=\"giscus\"",
+            "class=\"search-button\"",
+            "class=\"explorer\"",
+            "class=\"graph\"",
+            "<div class=\"mobile-only\"><footer",
+            &format!("dir=\"{dir}\""),
+        ] {
+            assert!(html.contains(marker), "{marker}");
+        }
+        let pos = html
+            .find("<div class=\"desktop-only\"><div class=\"toc\"")
+            .unwrap();
+        assert!(pos < html.find("data-quartz-plugin=\"page-title\"").unwrap());
+        assert!(p.read("public/404.html").contains(error));
+    }
+}
+
+#[test]
+fn font_sources_and_plugin_roles() {
+    let p = Project::new("fonts");
+    p.run("create --no-interactive");
+    p.write("content/lab/detail.md", "# Fonts");
+    let base = p.read("quartz.config.yaml");
+    let build = |cfg: String| {
+        p.write("quartz.config.yaml", &cfg);
+        p.run("build --no-og");
+        p.read("public/lab/detail.html")
+    };
+    let html = build(base.replace("cdnCaching: true", "cdnCaching: false"));
+    assert!(html.contains("../static/fonts/quartz-fonts.css"));
+    assert!(!html.contains("fonts.googleapis.com"));
+    let css = p.read("public/static/fonts/quartz-fonts.css");
+    for name in ["IBM Plex Mono", "Source Sans Pro", "Schibsted Grotesk"] {
+        assert!(css.contains(name));
+    }
+    assert_eq!(css.matches("url(").count(), 8);
+    for src in css.split("url(").skip(1) {
+        let name = src.split_once(')').unwrap().0;
+        assert!(p.0.join("public/static/fonts").join(name).is_file());
+    }
+    let html = build(base.replace(
+        "header: Schibsted Grotesk",
+        "header: Outfit\n      h1: Inter\n      interface: Inter",
+    ));
+    assert!(html.contains("family=Outfit") && !html.contains("family=Inter"));
+    let styles = || {
+        fs::read_dir(p.0.join("public/static"))
+            .unwrap()
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("resource-style-")
+            })
+            .map(|e| fs::read_to_string(e.path()).unwrap())
+            .collect::<String>()
+    };
+    let html = build(
+        base.replace(
+            "configuration:",
+            "configuration:\n  fonts: {body: Lora, fontOrigin: googleFonts}",
+        )
+        .replace(
+            "fontOrigin: googleFonts\n    cdnCaching",
+            "fontOrigin: local\n    cdnCaching",
+        ),
+    );
+    assert!(html.contains("family=Lora") && styles().contains("--font-text-override:Lora"));
+    let html = build(base.replace(
+        "configuration:",
+        "configuration:\n  fonts: {enabled: false, body: Lora}",
+    ));
+    assert!(
+        !html.contains("family=Lora")
+            && !styles().contains("@layer quartz-fonts")
+            && !styles().contains("--h1-font")
+    );
+}
+
+#[test]
+fn markdown_listings_and_shortlinks() {
+    let p = Project::new("listings");
+    p.run("create --no-interactive");
+    let config = p.read("quartz.config.yaml").replace(
+        "short-permalinks: true",
+        "short-permalinks:\n    optIn: true\n    prefix: go",
+    );
+    p.write("quartz.config.yaml", &config);
+    p.write("content/lab/index.md", "Folder introduction");
+    p.write("content/tags/botany.md", "Tag introduction");
+    p.write(
+        "content/lab/child.md",
+        "---\ntitle: Child\ntags: [botany]\nshortlink: plant\n---\nLeaf",
+    );
+    p.run("build --no-og");
+    for (path, intro) in [
+        ("lab/index", "Folder introduction"),
+        ("tags/botany", "Tag introduction"),
+        ("tags/index", "Tag introduction"),
+    ] {
+        let html = p.read(&format!("public/{path}.html"));
+        assert!(
+            html.contains(intro) && html.contains("section-li") && html.contains("lab/child"),
+            "{path}"
+        );
+    }
+    assert!(p.read("public/go/plant.html").contains("lab/child"));
+    let child = p.read("public/lab/child.html");
+    assert!(child.contains("short-permalink-copy") && child.contains("go/plant"));
+    assert!(
+        !p.read("public/lab/index.html")
+            .contains("short-permalink-copy")
+    );
+    p.write(
+        "quartz.config.yaml",
+        &config.replace("folder-page: true", "folder-page: false"),
+    );
+    p.run("build --no-og");
+    let folder = p.read("public/lab/index.html");
+    assert!(folder.contains("Folder introduction") && !folder.contains("section-li"));
+    p.write(
+        "quartz.config.yaml",
+        &config.replace("prefix: go", "prefix: ../go"),
+    );
+    p.cli("build --no-og", "", false);
+}
+
+#[test]
+fn accessible_math_from_yaml() {
+    let p = Project::new("mathml");
+    p.run("create --no-interactive");
+    p.write("content/index.md", r"Inline $\ratio{a}{b}$");
+    let cfg = p.read("quartz.config.yaml").replace(
+        "latex: true",
+        r"latex:
+    customMacros:
+      '\ratio': '\frac{#1}{#2}'
+    katexOptions:
+      output: htmlAndMathml",
+    );
+    p.write("quartz.config.yaml", &cfg);
+    p.run("build --no-og");
+    let page = p.read("public/index.html");
+    assert!(page.contains("<mfrac>") && page.contains(r#"class="katex-html" aria-hidden="true""#));
+    assert!(page.contains(r#"encoding="application/x-tex">\ratio{a}{b}"#));
+}
+
+#[test]
+fn reports_unknown_theme_and_missing_local_plugin() {
+    let p = Project::new("config-errors");
+    p.run("create --no-interactive --title T");
+    let cfg = p
+        .read("quartz.config.yaml")
+        .replace("    name: default", "    name: ghost-theme");
+    p.write("quartz.config.yaml", &cfg);
+    let err = p.fails("build");
+    assert!(
+        err.contains("Unknown theme 'ghost-theme'"),
+        "unclear theme error: {err}"
+    );
+    assert!(!err.contains("os error 2"), "raw theme error: {err}");
+
+    let cfg = cfg
+        .replace("    name: ghost-theme", "    name: default")
+        .replace(
+            "plugins:\n",
+            "plugins:\n  ./plugins/ghost:\n    enabled: true\n",
+        );
+    p.write("quartz.config.yaml", &cfg);
+    let err = p.fails("build");
+    assert!(
+        err.contains("Local plugin not found: plugins/ghost/plugin.yaml"),
+        "unclear plugin error: {err}"
+    );
+    assert!(!err.contains("os error 2"), "raw plugin error: {err}");
+}
+
+#[test]
+fn resizes_custom_icon_and_rejects_unreadable_icons() {
+    const PNG: &[u8] = &[
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x08, 0x08, 0x02, 0x00, 0x00, 0x00, 0x4b,
+        0x6d, 0x29, 0xdc, 0x00, 0x00, 0x00, 0x14, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x3c,
+        0x21, 0x67, 0xc3, 0x80, 0x0d, 0x30, 0x61, 0x15, 0x1d, 0xb4, 0x12, 0x00, 0xe7, 0xe0, 0x01,
+        0x32, 0x67, 0x1f, 0xda, 0x2c, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42,
+        0x60, 0x82,
+    ];
+    let p = Project::new("favicon");
+    p.run("create --no-interactive --title F");
+    fs::create_dir_all(p.0.join("static")).unwrap();
+    fs::write(p.0.join("static/icon.png"), PNG).unwrap();
+    p.run("build --no-og");
+    let fav = fs::read(p.0.join("public/favicon.ico")).unwrap();
+    assert!(fav.starts_with(b"\x89PNG"), "favicon is not a PNG");
+
+    fs::write(p.0.join("static/icon.png"), b"not an image").unwrap();
+    let err = p.fails("build --no-og");
+    assert!(
+        err.contains("icon.png must be a supported image"),
+        "unclear favicon error: {err}"
+    );
+    assert!(
+        !err.contains("invalid type: null"),
+        "raw favicon error: {err}"
+    );
+}
+
+#[test]
+fn plugin_order_controls_local_asset_order() {
+    let p = Project::new("plugin-order");
+    p.run("create --no-interactive --title O");
+    for (name, color) in [("pa", "red"), ("pb", "blue")] {
+        p.write(
+            &format!("plugins/{name}/plugin.yaml"),
+            &format!("name: \"{name}\"\nversion: 1.0.0\nassets:\n  styles: [style.scss]\n"),
+        );
+        p.write(
+            &format!("plugins/{name}/style.scss"),
+            &format!(".order-probe {{ color: {color}; }}\n"),
+        );
+    }
+    let base = p.read("quartz.config.yaml");
+    let config = |a: u32, b: u32| {
+        base.replace(
+            "plugins:\n",
+            &format!(
+                "plugins:\n  ./plugins/pa:\n    enabled: true\n    order: {a}\n  ./plugins/pb:\n    enabled: true\n    order: {b}\n"
+            ),
+        )
+    };
+    p.write("quartz.config.yaml", &config(10, 90));
+    p.run("build --no-og");
+    let css = p.asset("index-");
+    let red = css.find(".order-probe{color:red}").unwrap();
+    let blue = css.find(".order-probe{color:blue}").unwrap();
+    assert!(red < blue, "pa should render before pb");
+
+    p.write("quartz.config.yaml", &config(90, 10));
+    p.run("build --no-og");
+    let css = p.asset("index-");
+    let red = css.find(".order-probe{color:red}").unwrap();
+    let blue = css.find(".order-probe{color:blue}").unwrap();
+    assert!(blue < red, "pb should render before pa after reordering");
+}

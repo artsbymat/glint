@@ -1,6 +1,6 @@
 use super::*;
 use crate::units::assets::local::PALETTES;
-use crate::units::assets::local::{check_name, component_names, safe_dir};
+use crate::units::assets::local::{check_name, component_names, og_files, og_path, safe_dir};
 use std::io::{IsTerminal, Write};
 
 fn named(cmd: &'static str) -> Command {
@@ -9,12 +9,19 @@ fn named(cmd: &'static str) -> Command {
 pub(super) fn commands(cli: Command) -> Command {
     cli.subcommand(
         Command::new("component")
-            .about("Manage editable browser components")
+            .about("Manage editable components")
             .subcommand_required(true)
             .subcommand(Command::new("list"))
             .subcommand(
                 named("eject")
                     .about("Export readable source without overwriting local changes")
+                    .arg(
+                        Arg::new("html")
+                            .long("html")
+                            .action(ArgAction::SetTrue)
+                            .help("Export native OG HTML and CSS")
+                            .conflicts_with_all(["style", "script"]),
+                    )
                     .arg(Arg::new("script").long("script").action(ArgAction::SetTrue))
                     .arg(Arg::new("style").long("style").action(ArgAction::SetTrue)),
             )
@@ -69,7 +76,16 @@ fn choice(msg: &str, options: &[&str]) -> io::Result<usize> {
 }
 
 pub(super) fn template(m: &ArgMatches, root: &Path) -> io::Result<String> {
-    let mut text = embedded::DEFAULT_CONFIG_YAML.to_string();
+    let mut cfg: serde_json::Value =
+        serde_yaml::from_str(embedded::DEFAULT_CONFIG_YAML).map_err(io::Error::other)?;
+    let base = root.join("themes");
+    safe_dir(&base)?;
+    let default = base.join("default");
+    safe_dir(&default)?;
+    write_if_absent(
+        &default.join("theme.yaml"),
+        embedded::DEFAULT_PALETTE.as_bytes(),
+    )?;
     let mut title = m.get_one::<String>("title").cloned();
     if m.get_flag("interactive")
         || (io::stdin().is_terminal()
@@ -91,8 +107,7 @@ pub(super) fn template(m: &ArgMatches, root: &Path) -> io::Result<String> {
                 "Blank",
             ],
         )?;
-        let mut themes = vec!["Quartz Default".to_string()];
-        themes.extend(PALETTES.iter().map(|(id, _)| id.to_string()));
+        let mut themes: Vec<_> = PALETTES.iter().map(|(id, _)| id.to_string()).collect();
         if root.join("themes").is_dir() {
             for entry in fs::read_dir(root.join("themes"))? {
                 let e = entry?;
@@ -105,7 +120,7 @@ pub(super) fn template(m: &ArgMatches, root: &Path) -> io::Result<String> {
                     themes.push(name);
                 }
             }
-            themes[1 + PALETTES.len()..].sort();
+            themes[PALETTES.len()..].sort();
         }
         let theme = choice(
             "Theme",
@@ -115,12 +130,9 @@ pub(super) fn template(m: &ArgMatches, root: &Path) -> io::Result<String> {
             "Publishing",
             &["Only notes with publish: true", "All notes except drafts"],
         )? == 0;
-        let mut cfg: serde_json::Value = serde_yaml::from_str(&text).map_err(io::Error::other)?;
         if theme > 0 {
             let selected = &themes[theme];
             if let Some((_, data)) = PALETTES.iter().find(|(id, _)| *id == selected) {
-                let base = root.join("themes");
-                safe_dir(&base)?;
                 let dir = base.join(selected);
                 safe_dir(&dir)?;
                 write_if_absent(&dir.join("theme.yaml"), data.as_bytes())?;
@@ -154,36 +166,33 @@ pub(super) fn template(m: &ArgMatches, root: &Path) -> io::Result<String> {
             };
             entry["enabled"] = enabled.into();
         }
-        if let Some(t) = title {
-            cfg["configuration"]["pageTitle"] = t.into();
-        }
-        if let Some(url) = m.get_one::<String>("baseUrl") {
-            cfg["configuration"]["baseUrl"] = url.clone().into();
-        }
-        return serde_yaml::to_string(&cfg).map_err(io::Error::other);
     }
-    for (key, old, value) in [
-        ("pageTitle", "Quartz 5", title.as_ref()),
-        (
-            "baseUrl",
-            "quartz.jzhao.xyz",
-            m.get_one::<String>("baseUrl"),
-        ),
-    ] {
-        if let Some(v) = value {
-            text = text.replacen(
-                &format!("  {key}: {old}"),
-                &format!("  {key}: {}", serde_json::to_string(v)?),
-                1,
-            );
-        }
+    if let Some(t) = title {
+        cfg["configuration"]["pageTitle"] = t.into();
     }
-    Ok(text)
+    if let Some(url) = m.get_one::<String>("baseUrl") {
+        cfg["configuration"]["baseUrl"] = url.clone().into();
+    }
+    let switches = cfg["plugins"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| {
+            (
+                entry["source"].as_str().unwrap().to_owned(),
+                entry["enabled"].clone(),
+            )
+        })
+        .collect();
+    cfg["plugins"] = serde_json::Value::Object(switches);
+    cfg.as_object_mut().unwrap().remove("layout");
+    serde_yaml::to_string(&cfg).map_err(io::Error::other)
 }
 
 pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
     let (action, m) = cmd.subcommand().unwrap();
-    let names = component_names();
+    let mut names = component_names();
+    names.insert("og");
     if action == "list" {
         let config = root.join("quartz.config.yaml");
         let cfg = if config.is_file() {
@@ -192,14 +201,24 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
             None
         };
         for name in names {
-            let source = if root.join("components").join(name).is_dir() {
-                "local"
+            let local = if name == "og" {
+                if let Some(c) = &cfg {
+                    !og_files(&og_path(root, &c.raw_config)?)?.is_empty()
+                } else {
+                    false
+                }
             } else {
-                "built-in"
+                root.join("components").join(name).is_dir()
             };
+            let source = if local { "local" } else { "built-in" };
             let status = match &cfg {
                 None => "-",
-                Some(c) if c.plugin_options(name).is_some() => "enabled",
+                Some(c)
+                    if c.plugin_options(if name == "og" { "og-image" } else { name })
+                        .is_some() =>
+                {
+                    "enabled"
+                }
                 _ => "disabled",
             };
             println!("{name:<24} {source:<10} {status}");
@@ -224,9 +243,7 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
             dir.join("script.js"),
             "// pluginOptions contains the merged YAML options.\ndocument.addEventListener('nav', () => {\n  // Initialize on each page. Register cleanup via window.addCleanup.\n})\n",
         )?;
-        println!(
-            "Add under plugins in quartz.config.yaml\n  - source: \"./plugins/{name}\"\n    enabled: true"
-        );
+        println!("Add under plugins in quartz.config.yaml\n  ./plugins/{name}: true");
         return Ok(());
     }
     if !names.contains(name.as_str()) {
@@ -234,11 +251,52 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
             "Unknown component. Run quartz-rs component list",
         ));
     }
-    let parent = root.join("components");
-    safe_dir(&parent)?;
-    let dir = parent.join(name);
+    if action == "eject" && m.get_flag("html") && name != "og" {
+        return Err(io::Error::other("--html requires og"));
+    }
+    let dir = if name == "og" {
+        let cfg = PipelineConfig::load_from(&root.join("quartz.config.yaml"), None, None)?;
+        let path = og_path(root, &cfg.raw_config)?;
+        if action == "eject" {
+            if m.get_flag("style") || m.get_flag("script") {
+                return Err(io::Error::other(
+                    "Use component eject og without --style or --script",
+                ));
+            }
+            safe_dir(&root.join("themes"))?;
+            safe_dir(path.parent().unwrap())?;
+            if m.get_flag("html") {
+                let dir = path.parent().unwrap().join("og");
+                safe_dir(&dir)?;
+                for (name, source) in [
+                    ("template.html", include_str!("../units/og/template.html")),
+                    ("style.css", include_str!("../units/og/style.css")),
+                ] {
+                    let file = dir.join(name);
+                    if !file.try_exists()? {
+                        fs::File::create_new(file)?.write_all(source.as_bytes())?;
+                    }
+                }
+
+                println!("HTML and CSS in {}", dir.display());
+                return Ok(());
+            } else {
+                fs::File::create_new(&path)?.write_all(include_bytes!("../units/og.yaml"))?;
+            }
+            println!("Exported {}", path.display());
+            return Ok(());
+        }
+        if og_files(&path)?.is_empty() {
+            return Err(io::Error::other("No local OG template to reset"));
+        }
+        path
+    } else {
+        let parent = root.join("components");
+        safe_dir(&parent)?;
+        parent.join(name)
+    };
     if action == "reset" {
-        if !fs::symlink_metadata(&dir)?.is_dir() {
+        if name != "og" && !fs::symlink_metadata(&dir)?.is_dir() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         if !m.get_flag("yes")
@@ -257,7 +315,18 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
             .map_err(io::Error::other)?
             .as_nanos();
         let dest = backups.join(format!("{name}-{id}"));
-        fs::rename(dir, &dest)?;
+        if name == "og" {
+            let files = og_files(&dir)?;
+            fs::create_dir(&dest)?;
+            for file in files {
+                let relative = file.strip_prefix(dir.parent().unwrap()).unwrap();
+                let target = dest.join(relative);
+                fs::create_dir_all(target.parent().unwrap())?;
+                fs::rename(file, target)?;
+            }
+        } else {
+            fs::rename(dir, &dest)?;
+        }
         println!("Restored built-in component. Backup at {}", dest.display());
         return Ok(());
     }
