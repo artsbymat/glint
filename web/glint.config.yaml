@@ -42,7 +42,7 @@ plugins:
   short-permalinks: true
   favicon: true
   og-image: true
-  cname: true
+  cname: false
   canvas-page: true
   content-page: true
   folder-page: true
