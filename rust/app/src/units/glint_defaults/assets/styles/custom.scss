@@ -485,6 +485,10 @@ pre > .clipboard-button:hover {
 }
 
 // 9. Popovers & Scrollbar polish
+.popover.active-popover {
+  animation-delay: 350ms;
+}
+
 .popover > .popover-inner {
   border-radius: 10px;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.16);
