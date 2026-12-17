@@ -1,0 +1,18 @@
+{
+  "schema": "rust-anything/front-door@1",
+  "name": "quartz-fixture",
+  "commands": [
+    "build"
+  ],
+  "units": [
+    {
+      "name": "navigation",
+      "crate": "navigation-rs",
+      "path": "../navigation-rs",
+      "commands": [
+        "build"
+      ],
+      "switch": "RUST_ANYTHING_UNIT_NAVIGATION"
+    }
+  ]
+}
