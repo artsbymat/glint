@@ -271,6 +271,16 @@ article h2 {
   border-bottom: 1px solid var(--lightgray);
 }
 
+article .footnotes > h2 {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+article .footnotes > hr,
+#quartz-body > .center > hr:has(+ .page-footer:empty) {
+  display: none;
+}
+
 article h3 {
   font-size: 1.22rem;
   line-height: 1.35;
@@ -463,6 +473,33 @@ pre > .clipboard-button:hover {
 
 .table-container > table tbody tr:hover {
   background-color: color-mix(in srgb, var(--lightgray) 20%, transparent);
+}
+
+.bases-table th[data-sortable="true"] > .bases-table-header-sort {
+  position: static;
+  transform: none;
+  border: 0;
+  width: 1em;
+  height: auto;
+  margin: 0;
+  margin-inline-start: 0.3em;
+  text-align: center;
+  line-height: 1;
+  color: var(--gray);
+
+  &::before {
+    content: "⇅";
+  }
+}
+
+.bases-table th.is-sorted-asc > .bases-table-header-sort::before {
+  content: "↑";
+  color: var(--secondary);
+}
+
+.bases-table th.is-sorted-desc > .bases-table-header-sort::before {
+  content: "↓";
+  color: var(--secondary);
 }
 
 // 9. Popovers & Scrollbar polish

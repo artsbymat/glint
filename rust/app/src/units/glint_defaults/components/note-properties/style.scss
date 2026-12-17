@@ -84,6 +84,14 @@
   height: 1em;
 }
 
+@media (max-width: 800px) {
+  .note-properties .metadata-property-icon {
+    align-self: flex-start;
+    min-height: 1lh;
+    align-items: center;
+  }
+}
+
 .note-properties .note-properties-value {
   word-break: break-word;
   flex: auto;

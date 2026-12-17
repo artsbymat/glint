@@ -3,7 +3,7 @@
   flex: 0 auto;
   min-height: 1.4rem;
   display: flex;
-  overflow-y: hidden;
+  overflow: hidden;
 }
 
 .toc:has(button.toc-header.collapsed) {
@@ -51,6 +51,8 @@ button.toc-header.collapsed .fold {
 }
 
 ul.toc-content.overflow {
+  box-sizing: border-box;
+  overflow-x: hidden;
   overscroll-behavior: contain;
   flex: 0 auto;
   min-height: 0;
@@ -62,12 +64,19 @@ ul.toc-content.overflow {
   border-left: 1px solid var(--lightgray);
 }
 
+@media (min-width: 1200px) {
+  .sidebar.right:has(.backlinks) ul.toc-content.overflow {
+    max-height: min(38vh, 22rem);
+  }
+}
+
 ul.toc-content.overflow > li > a {
   display: block;
   color: var(--darkgray);
   opacity: 0.78;
   font-size: 0.85rem;
   line-height: 1.45;
+  overflow-wrap: anywhere;
   padding: 0.24rem 0 0.24rem 0.85rem;
   margin-left: -1px;
   border-left: 2px solid transparent;

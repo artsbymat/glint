@@ -213,7 +213,7 @@ button.desktop-explorer h2 {
   color: inherit;
   font: inherit;
   line-height: 1.45;
-  display: inline-block;
+  display: block;
   text-decoration: none;
 }
 
@@ -249,13 +249,14 @@ button.desktop-explorer h2 {
   backface-visibility: visible;
   flex-shrink: 0;
   margin-right: 6px;
+  display: flex;
   transition:
     transform 0.25s ease,
     color 0.15s ease;
 }
 
 .folder-icon > svg {
-  vertical-align: middle;
+  transform-origin: center;
   transition: transform 0.25s ease;
 }
 
