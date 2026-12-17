@@ -75,7 +75,177 @@ fn choice(msg: &str, options: &[&str]) -> io::Result<usize> {
     }
 }
 
-pub(super) fn template(m: &ArgMatches, root: &Path) -> io::Result<String> {
+pub(super) enum ContentInit {
+    Empty,
+    Copy(PathBuf),
+    Symlink(PathBuf),
+}
+
+pub(super) fn content_choice(cwd: &Path, destination: &Path) -> io::Result<ContentInit> {
+    let mode = choice(
+        &format!(
+            "Choose how to initialize the content in `{}`",
+            destination.display()
+        ),
+        &[
+            "Empty Quartz",
+            "Copy an existing folder",
+            "Symlink an existing folder",
+        ],
+    )?;
+    if mode == 0 {
+        return Ok(ContentInit::Empty);
+    }
+    let source = prompt("Existing folder:")?;
+    if source.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Enter an existing folder",
+        ));
+    }
+    let source_path = absolutize(cwd, &source);
+    let source = source_path.canonicalize().map_err(|err| {
+        io::Error::new(
+            err.kind(),
+            format!("Cannot open {}: {err}", source_path.display()),
+        )
+    })?;
+    if !source.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("Source is not a directory: {}", source.display()),
+        ));
+    }
+    match fs::symlink_metadata(destination) {
+        Ok(_) => {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!(
+                    "Content destination already exists: {}",
+                    destination.display()
+                ),
+            ));
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err),
+    }
+    let parent = destination.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    for ancestor in parent.ancestors() {
+        match ancestor.canonicalize() {
+            Ok(resolved) => {
+                if resolved.starts_with(&source) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "Content destination cannot be inside the source folder",
+                    ));
+                }
+                break;
+            }
+            Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(if mode == 1 {
+        ContentInit::Copy(source)
+    } else {
+        ContentInit::Symlink(source)
+    })
+}
+
+impl ContentInit {
+    pub(super) fn initialize(self, destination: &Path) -> io::Result<()> {
+        let (source, copy) = match self {
+            Self::Empty => {
+                if fs::symlink_metadata(destination).is_ok_and(|metadata| metadata.is_symlink())
+                    && destination.is_dir()
+                {
+                    return Ok(());
+                }
+                fs::create_dir_all(destination)?;
+                return write_if_absent(
+                    &destination.join("index.md"),
+                    b"---\ntitle: Welcome to Quartz\npublish: true\n---\n\nThis is a blank Quartz installation created with `quartz-rs`.\n",
+                );
+            }
+            Self::Copy(source) => (source, true),
+            Self::Symlink(source) => (source, false),
+        };
+
+        let parent = destination.parent().ok_or(io::ErrorKind::InvalidInput)?;
+        fs::create_dir_all(parent)?;
+        if parent.canonicalize()?.starts_with(&source) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Content destination cannot be inside the source folder",
+            ));
+        }
+        if !copy {
+            return create_symlink(&source, destination, true);
+        }
+        fs::create_dir(destination)?;
+        if let Err(err) = copy_content(&source, destination) {
+            return match fs::remove_dir_all(destination) {
+                Ok(()) => Err(err),
+                Err(cleanup) => Err(io::Error::new(
+                    err.kind(),
+                    format!(
+                        "{err}. Could not remove incomplete copy at {}: {cleanup}",
+                        destination.display()
+                    ),
+                )),
+            };
+        }
+        Ok(())
+    }
+}
+
+fn copy_content(source: &Path, destination: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let from = entry.path();
+        let to = destination.join(entry.file_name());
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            fs::create_dir(&to)?;
+            copy_content(&from, &to)?;
+        } else if kind.is_file() {
+            fs::copy(&from, &to)?;
+        } else if kind.is_symlink() {
+            #[cfg(windows)]
+            let directory = std::os::windows::fs::FileTypeExt::is_symlink_dir(&kind);
+            #[cfg(not(windows))]
+            let directory = false;
+            create_symlink(&fs::read_link(&from)?, &to, directory)?;
+        } else {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                format!("Unsupported file type: {}", from.display()),
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn create_symlink(source: &Path, destination: &Path, _: bool) -> io::Result<()> {
+    std::os::unix::fs::symlink(source, destination)
+}
+
+#[cfg(windows)]
+fn create_symlink(source: &Path, destination: &Path, directory: bool) -> io::Result<()> {
+    if directory {
+        std::os::windows::fs::symlink_dir(source, destination)
+    } else {
+        std::os::windows::fs::symlink_file(source, destination)
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+fn create_symlink(_: &Path, _: &Path, _: bool) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+pub(super) fn template(m: &ArgMatches, root: &Path, interactive: bool) -> io::Result<String> {
     let mut cfg: serde_json::Value =
         serde_yaml::from_str(embedded::DEFAULT_CONFIG_YAML).map_err(io::Error::other)?;
     let base = root.join("themes");
@@ -87,13 +257,7 @@ pub(super) fn template(m: &ArgMatches, root: &Path) -> io::Result<String> {
         embedded::DEFAULT_PALETTE.as_bytes(),
     )?;
     let mut title = m.get_one::<String>("title").cloned();
-    if m.get_flag("interactive")
-        || (io::stdin().is_terminal()
-            && io::stderr().is_terminal()
-            && !m.get_flag("no-interactive")
-            && title.is_none()
-            && !m.get_flag("force"))
-    {
+    if interactive {
         if title.is_none() {
             title = Some(input("Site title", "Quartz 5")?);
         }

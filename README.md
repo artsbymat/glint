@@ -27,6 +27,11 @@ cd my-site
 /path/to/quartz-rs/rust/app/target/debug/quartz-rs build --serve
 ```
 
+Run `quartz-rs create` to start with a new note, copy an
+existing folder, or link a folder in place. The wizard shows the destination
+and asks for the source path when you choose copy or symlink. Use
+`quartz-rs create --no-interactive` for unattended setup.
+
 See [the parity guide](rust/DOCS-PARITY.md) for comparison commands, browser
 checks, and how to update the upstream pin.
 

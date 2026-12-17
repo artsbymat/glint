@@ -130,15 +130,10 @@ pub fn command() -> Command {
         .subcommand(
             Command::new("create")
                 .arg(
-                    Arg::new("interactive")
-                        .long("interactive")
-                        .action(ArgAction::SetTrue)
-                        .conflicts_with("no-interactive"),
-                )
-                .arg(
                     Arg::new("no-interactive")
                         .long("no-interactive")
-                        .action(ArgAction::SetTrue),
+                        .action(ArgAction::SetTrue)
+                        .help("Use defaults without prompting"),
                 )
                 .about("Initialize a new Quartz project in the current directory")
                 .arg(
@@ -439,16 +434,16 @@ pub fn run_create(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
         ));
     }
 
+    let interactive = !m.get_flag("no-interactive");
+    let content = if interactive {
+        custom::content_choice(cwd, &content_dir)?
+    } else {
+        custom::ContentInit::Empty
+    };
     let project_root = config_path.parent().unwrap_or(cwd);
-    let config_text = custom::template(m, project_root)?;
-    fs::create_dir_all(project_root)?;
+    let config_text = custom::template(m, project_root, interactive)?;
+    content.initialize(&content_dir)?;
     fs::write(&config_path, config_text)?;
-
-    fs::create_dir_all(&content_dir)?;
-    write_if_absent(
-        &content_dir.join("index.md"),
-        b"---\ntitle: Welcome to Quartz\npublish: true\n---\n\nThis is a blank Quartz installation created with `quartz-rs`.\n",
-    )?;
 
     write_if_absent(
         &project_root.join("assets/styles/custom.scss"),
@@ -685,7 +680,13 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
 
         let cm = command()
-            .try_get_matches_from(["quartz-rs", "create", "--title", "My Digital Garden"])
+            .try_get_matches_from([
+                "quartz-rs",
+                "create",
+                "--no-interactive",
+                "--title",
+                "My Digital Garden",
+            ])
             .unwrap();
         let ("create", csub) = cm.subcommand().unwrap() else {
             panic!("expected create");

@@ -78,9 +78,73 @@ impl Drop for Project {
 }
 
 #[test]
+fn wizard_copies_existing_content_without_adding_a_starter_note() {
+    let p = Project::new("copy-content");
+    p.write("source notes/nested/Topic.md", "# Imported");
+    p.write("source notes/.obsidian/settings.json", "{}");
+    let output = p.output("create", "2\nsource notes\n\n\n\n\n");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let prompt = String::from_utf8_lossy(&output.stderr);
+    assert!(prompt.contains(&format!(
+        "Choose how to initialize the content in `{}`",
+        p.0.join("content").display()
+    )));
+    assert!(prompt.contains("1. Empty Quartz"));
+    assert!(prompt.contains("2. Copy an existing folder"));
+    assert!(prompt.contains("3. Symlink an existing folder"));
+    assert_eq!(p.read("content/nested/Topic.md"), "# Imported");
+    assert_eq!(p.read("content/.obsidian/settings.json"), "{}");
+    assert!(!p.0.join("content/index.md").exists());
+    p.write("content/nested/Topic.md", "# Local change");
+    assert_eq!(p.read("source notes/nested/Topic.md"), "# Imported");
+
+    let output = p.output("create --force", "2\nsource notes\n");
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Content destination already exists"));
+    assert_eq!(p.read("content/nested/Topic.md"), "# Local change");
+}
+
+#[test]
+fn wizard_rejects_import_into_the_source_folder() {
+    let p = Project::new("recursive-content");
+    p.write("source/Topic.md", "# Original");
+    let output = p.output("create -d source/content", "2\nsource\n");
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("destination cannot be inside the source")
+    );
+    assert!(!p.0.join("source/content").exists());
+    assert!(!p.0.join("quartz.config.yaml").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn wizard_symlinks_existing_content_and_builds_it() {
+    let p = Project::new("symlink-content");
+    p.write(
+        "source/index.md",
+        "---\ntitle: Imported note\npublish: true\n---\n\nA linked note",
+    );
+    p.cli("create", "3\nsource\n\n\n\n\n", true);
+    assert!(
+        fs::symlink_metadata(p.0.join("content"))
+            .unwrap()
+            .is_symlink()
+    );
+    p.run("build --no-og");
+    assert!(p.read("public/index.html").contains("A linked note"));
+    p.run("create --force --no-interactive");
+    assert!(p.read("source/index.md").contains("A linked note"));
+}
+
+#[test]
 fn wizard_eject_replace_extend_reset() {
     let p = Project::new("components");
-    p.cli("create --interactive", "A: title\n2\n2\n1\n", true);
+    p.cli("create", "1\nA: title\n2\n2\n1\n", true);
     let yaml = p.read("quartz.config.yaml");
     let cfg: serde_json::Value = serde_yaml::from_str(&yaml).unwrap();
     assert_eq!(cfg["configuration"]["pageTitle"], "A: title");
@@ -281,7 +345,7 @@ fn partial_mapping_controls_toc_and_publication() {
 #[test]
 fn og_template_follows_active_theme_and_reset_preserves_assets() {
     let p = Project::new("og");
-    p.cli("create --interactive", "Garden\n1\n2\n1\n", true);
+    p.cli("create", "1\nGarden\n1\n2\n1\n", true);
     let card = || fs::read(p.0.join("public/index-og-image.webp")).unwrap();
     p.run("build");
     let original = card();
