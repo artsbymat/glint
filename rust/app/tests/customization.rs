@@ -12,7 +12,7 @@ impl Project {
         Self(root)
     }
     fn output(&self, cmd: &str, stdin: &str) -> std::process::Output {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_quartz-rs"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_glint"))
             .current_dir(&self.0)
             .args(cmd.split_ascii_whitespace())
             .stdin(Stdio::piped())
@@ -93,7 +93,7 @@ fn wizard_copies_existing_content_without_adding_a_starter_note() {
         "Choose how to initialize the content in `{}`",
         p.0.join("content").display()
     )));
-    assert!(prompt.contains("1. Empty Quartz"));
+    assert!(prompt.contains("1. Empty Glint"));
     assert!(prompt.contains("2. Copy an existing folder"));
     assert!(prompt.contains("3. Symlink an existing folder"));
     assert_eq!(p.read("content/nested/Topic.md"), "# Imported");
@@ -118,7 +118,7 @@ fn wizard_rejects_import_into_the_source_folder() {
         String::from_utf8_lossy(&output.stderr).contains("destination cannot be inside the source")
     );
     assert!(!p.0.join("source/content").exists());
-    assert!(!p.0.join("quartz.config.yaml").exists());
+    assert!(!p.0.join("glint.config.yaml").exists());
 }
 
 #[cfg(unix)]
@@ -144,13 +144,13 @@ fn wizard_symlinks_existing_content_and_builds_it() {
 #[test]
 fn wizard_eject_replace_extend_reset() {
     let p = Project::new("components");
-    p.cli("create", "1\nA: title\n2\n2\n1\n", true);
-    let yaml = p.read("quartz.config.yaml");
+    p.cli("create", "1\nA: title\n2\n3\n1\n", true);
+    let yaml = p.read("glint.config.yaml");
     let cfg: serde_json::Value = serde_yaml::from_str(&yaml).unwrap();
     assert_eq!(cfg["configuration"]["pageTitle"], "A: title");
     assert_eq!(cfg["configuration"]["theme"]["name"], "catppuccin");
     assert_eq!(cfg["plugins"]["explicit-publish"], true);
-    assert_eq!(cfg["plugins"]["graph"], false);
+    assert_eq!(cfg["plugins"]["graph"]["enabled"], false);
     assert!(p.run("component list").contains("explorer"));
     p.write("assets/styles/custom.scss", ".unfinished {");
     p.cli("build", "", false);
@@ -186,7 +186,7 @@ fn wizard_eject_replace_extend_reset() {
             && !comp.contains(".explorer{flex-direction:")
     );
     let index = p.asset("index-");
-    assert!(index.contains(".extended") && index.contains("#8839ef"));
+    assert!(comp.contains(".extended") && index.contains("#8839ef"));
     let js = p.asset("postscript-");
     assert!(js.contains("scripts/explorer-") && js.contains("explorer-extra-"));
     assert!(!js.contains("scripts/script-4-") && !js.contains("scripts/script-5-"));
@@ -234,17 +234,18 @@ fn local_plugin_theme_and_public_files() {
     p.write("themes/sample/theme.css", ".theme-example{color:blue}");
     p.write("assets/styles/custom.scss", ".last-example{color:green}");
     let config = p
-        .read("quartz.config.yaml")
+        .read("glint.config.yaml")
         .replacen("name: default", "name: sample", 1)
         .replacen(
             "plugins:\n",
             "plugins:\n  ./plugins/demo:\n    enabled: true\n    value: 123\n",
             1,
         );
-    p.write("quartz.config.yaml", &config);
+    p.write("glint.config.yaml", &config);
     p.run("build");
     let css = p.asset("index-");
     assert!(css.contains("#123456"));
+    let css = p.asset("component-");
     assert!(css.find(".plugin-example").unwrap() < css.find(".theme-example").unwrap());
     assert!(css.find(".theme-example").unwrap() < css.find(".last-example").unwrap());
     assert_eq!(p.read("public/robots.txt"), "User-agent: *");
@@ -268,61 +269,155 @@ fn local_plugin_theme_and_public_files() {
     );
     p.cli("build", "", false);
     p.write(
-        "quartz.config.yaml",
+        "glint.config.yaml",
         &config.replacen("enabled: true", "enabled: false", 1),
     );
     p.run("build");
     assert!(!p.asset("postscript-").contains("plugin-demo-"));
-    assert!(!p.asset("index-").contains(".plugin-example"));
+    assert!(!p.asset("component-").contains(".plugin-example"));
 }
 
 #[test]
-fn short_names_and_default_palette_match_legacy_config() {
-    let p = Project::new("palette");
+fn design_modes_use_their_own_assets_and_config_discovery() {
+    let p = Project::new("design-modes");
     p.run("create --no-interactive");
-    let config = p.read("quartz.config.yaml");
+    let config = p.read("glint.config.yaml");
     let palette = p.read("themes/default/theme.yaml");
-    p.run("build");
-    let html = p.read("public/index.html");
-    let css = p.asset("index-");
-    assert!(css.contains("#284b63"));
+    assert!(palette.contains("#fdf6e3"));
+    assert!(p.read("content/index.md").contains("Welcome to Glint"));
+    for path in ["components", "assets", "themes/default/og"] {
+        assert!(!p.0.join(path).exists());
+    }
+    // A copied config must also build without any local asset directories.
+    let bare = Project::new("bare-design");
+    bare.write("glint.config.yaml", &config);
+    bare.write("content/index.md", "# Notes");
     let mut legacy: serde_json::Value = serde_yaml::from_str(&config).unwrap();
     let defaults: serde_json::Value =
         serde_yaml::from_str(quartz_fixture::units::embedded::DEFAULT_CONFIG_YAML).unwrap();
     legacy["plugins"] = defaults["plugins"].clone();
     legacy["layout"] = defaults["layout"].clone();
-    for entry in legacy["plugins"].as_array_mut().unwrap() {
-        entry["source"] = format!("@quartz-community/{}", entry["source"].as_str().unwrap()).into();
-    }
-    let theme = legacy["configuration"]["theme"].as_object_mut().unwrap();
-    theme.remove("name");
-    theme.insert(
-        "colors".into(),
-        serde_yaml::from_str::<serde_json::Value>(&palette).unwrap()["colors"].clone(),
-    );
-    p.write(
+    legacy["configuration"]["theme"] = defaults["configuration"]["theme"].clone();
+    legacy["configuration"]["theme"]["name"] = "quartz".into();
+    legacy["configuration"]["pageTitle"] = "Legacy title".into();
+    bare.write(
         "quartz.config.yaml",
         &serde_yaml::to_string(&legacy).unwrap(),
     );
-    p.run("build");
-    assert!(html == p.read("public/index.html"));
-    assert!(css == p.asset("index-"));
-    p.write("quartz.config.yaml", &config);
+
+    assert!(bare.run("info --json").contains("glint.config.yaml"));
+    bare.run("build");
+    let html = bare.read("public/index.html");
+    assert!(html.contains(r#"Created with <a href="https://artsbymat.github.io/glint">Glint</a>"#));
+    assert!(html.contains("https://github.com/artsbymat/glint"));
+    assert!(
+        !html.contains("Legacy title")
+            && !html.contains("Quartz v")
+            && !html.contains("Discord Community")
+    );
+    assert!(bare.asset("index-").contains("#fdf6e3"));
+    assert!(bare.asset("postscript-").contains("table-of-contents-"));
+    assert!(bare.asset("postscript-").contains("search-extra-"));
+    assert!(bare.asset("postscript-").contains("scripts/custom-"));
+    assert!(bare.asset("component-").contains("3.25rem"));
+    let glint_card = fs::read(bare.0.join("public/index-og-image.webp")).unwrap();
+
+    bare.run("component eject search");
+    assert_eq!(
+        bare.read("components/search/extra.js"),
+        include_str!("../../../web/components/search/extra.js")
+    );
+    bare.run("component reset search --yes");
+    bare.run("component eject og --html");
+    assert_eq!(
+        bare.read("themes/default/og/style.css"),
+        include_str!("../../../web/themes/default/og/style.css")
+    );
+    bare.run("component reset og --yes");
+
+    fs::remove_file(bare.0.join("glint.config.yaml")).unwrap();
+    assert!(bare.run("info --json").contains("quartz.config.yaml"));
+    bare.run("build");
+    let quartz_css = bare.asset("component-");
+    let quartz_js = bare.asset("postscript-");
+    let quartz_card = fs::read(bare.0.join("public/index-og-image.webp")).unwrap();
+    assert_ne!(glint_card, quartz_card);
+    assert!(!quartz_js.contains("search-extra-") && !quartz_js.contains("scripts/custom-"));
+    assert!(bare.asset("index-").contains("#284b63"));
+    let html = bare.read("public/index.html");
+    assert!(
+        html.contains("Legacy title")
+            && html.contains("Quartz v")
+            && html.contains("Discord Community")
+            && html.contains("©")
+    );
+    bare.run("component eject search");
+    assert!(!bare.0.join("components/search/extra.js").exists());
+    bare.run("component reset search --yes");
+    bare.run("component eject og --html");
+    assert_eq!(
+        bare.read("themes/quartz/og/style.css"),
+        include_str!("../src/units/og/style.css")
+    );
+    bare.run("component reset og --yes");
+
+    legacy["configuration"]["theme"]
+        .as_object_mut()
+        .unwrap()
+        .remove("name");
+    legacy["configuration"]["theme"]["colors"] =
+        serde_yaml::from_str::<serde_json::Value>(quartz_fixture::units::embedded::DEFAULT_PALETTE)
+            .unwrap()["colors"]
+            .clone();
+    fs::remove_file(bare.0.join("quartz.config.yaml")).unwrap();
+    bare.write(
+        "quartz.config.default.yaml",
+        &serde_yaml::to_string(&legacy).unwrap(),
+    );
+    assert!(
+        bare.run("info --json")
+            .contains("quartz.config.default.yaml")
+    );
+    bare.run("build");
+    assert_eq!(bare.asset("component-"), quartz_css);
+    assert_eq!(bare.asset("postscript-"), quartz_js);
+    assert_eq!(
+        fs::read(bare.0.join("public/index-og-image.webp")).unwrap(),
+        quartz_card
+    );
+    assert_eq!(bare.read("public/index.html"), html);
+
     p.write(
         "themes/default/theme.yaml",
-        &palette.replace("#284b63", "#231bac"),
+        &palette.replace("#3a94c5", "#231bac"),
     );
     p.run("build");
     assert!(p.asset("index-").contains("#231bac"));
 }
 
 #[test]
+fn wizard_can_create_a_quartz_theme_project() {
+    let p = Project::new("quartz-theme");
+    let output = p.output("create", "1\n\n1\n2\n1\n");
+    assert!(output.status.success());
+    let prompt = String::from_utf8_lossy(&output.stderr);
+    assert!(prompt.contains("Site title [Glint]"));
+    assert!(
+        prompt.contains("1. default\n  2. quartz\n  3. catppuccin\n  4. nord\n  5. tokyo-night")
+    );
+    let config = p.read("glint.config.yaml");
+    assert!(config.contains("name: quartz") && config.contains("Schibsted Grotesk"));
+    assert!(p.read("themes/quartz/theme.yaml").contains("#284b63"));
+    assert!(!p.0.join("themes/default").exists());
+}
+
+#[test]
 fn partial_mapping_controls_toc_and_publication() {
     let p = Project::new("partial");
     p.run("create --no-interactive");
-    let config = p.read("quartz.config.yaml");
+    let config = p.read("glint.config.yaml");
     let settings = config.split_once("\nplugins:\n").unwrap().0;
-    p.write("quartz.config.yaml",&format!("{settings}\nplugins:\n  explicit-publish: true\n  table-of-contents:\n    minDepth: 2\n    maxDepth: 2\n"));
+    p.write("glint.config.yaml",&format!("{settings}\nplugins:\n  explicit-publish: true\n  table-of-contents:\n    minDepth: 2\n    maxDepth: 2\n"));
     p.write(
         "content/index.md",
         "---\ntitle: Test\npublish: true\n---\n# One\n\n## Two\n\n### Three\n\n## Four\n",
@@ -345,7 +440,7 @@ fn partial_mapping_controls_toc_and_publication() {
 #[test]
 fn og_template_follows_active_theme_and_reset_preserves_assets() {
     let p = Project::new("og");
-    p.cli("create", "1\nGarden\n1\n2\n1\n", true);
+    p.cli("create", "1\nGarden\n1\n3\n1\n", true);
     let card = || fs::read(p.0.join("public/index-og-image.webp")).unwrap();
     p.run("build");
     let original = card();
@@ -366,7 +461,7 @@ fn og_template_follows_active_theme_and_reset_preserves_assets() {
             .get_pixel(0, 0)
             .0
     };
-    assert_eq!(pixel(), [239, 241, 245, 255]);
+    assert_eq!(pixel(), [30, 30, 46, 255]);
     p.write(file, "titleFont: ../theme.yaml");
     p.cli("build", "", false);
     p.run("build --no-og");
@@ -376,7 +471,7 @@ fn og_template_follows_active_theme_and_reset_preserves_assets() {
     assert!(!html.contains("index-og-image.webp"));
     let dir = p.0.join("themes/catppuccin");
     fs::create_dir_all(dir.join("fonts")).unwrap();
-    fs::copy(p.0.join("static/icon.png"), dir.join("brand.png")).unwrap();
+    fs::copy(p.0.join("public/static/icon.png"), dir.join("brand.png")).unwrap();
     let font = dir.join("fonts/title.ttf");
     let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets-pack/fonts");
     fs::copy(fonts.join("Inter-400.ttf"), &font).unwrap();
@@ -450,9 +545,9 @@ fn native_html_og_uses_css_and_invalidates_cache() {
 fn plugin_switches_and_links() {
     let p = Project::new("switches");
     p.run("create --no-interactive");
-    let base = p.read("quartz.config.yaml");
+    let base = p.read("glint.config.yaml");
     let build = |cfg: &str| {
-        p.write("quartz.config.yaml", cfg);
+        p.write("glint.config.yaml", cfg);
         p.run("build --no-og");
     };
     let exists = |file: &str| p.0.join("public").join(file).exists();
@@ -590,9 +685,9 @@ const key = 1
 #[test]
 fn locale_sidebar_and_footer() {
     let p = Project::new("localized");
-    p.run("create --no-interactive");
+    p.cli("create", "1\n\n1\n2\n2\n", true);
     let base = p
-        .read("quartz.config.yaml")
+        .read("glint.config.yaml")
         .replace(
             "table-of-contents: true",
             "table-of-contents: {layout: {position: left, priority: 5, display: desktop-only}}",
@@ -627,7 +722,7 @@ fn locale_sidebar_and_footer() {
             "ページが存在しないか、非公開設定になっています。",
         ),
     ] {
-        p.write("quartz.config.yaml", &base.replace("en-US", locale));
+        p.write("glint.config.yaml", &base.replace("en-US", locale));
         p.run("build --no-og");
         let html = p.read("public/detail.html");
         for marker in [
@@ -655,11 +750,11 @@ fn locale_sidebar_and_footer() {
 #[test]
 fn font_sources_and_plugin_roles() {
     let p = Project::new("fonts");
-    p.run("create --no-interactive");
+    p.cli("create", "1\n\n1\n2\n2\n", true);
     p.write("content/lab/detail.md", "# Fonts");
-    let base = p.read("quartz.config.yaml");
+    let base = p.read("glint.config.yaml");
     let build = |cfg: String| {
-        p.write("quartz.config.yaml", &cfg);
+        p.write("glint.config.yaml", &cfg);
         p.run("build --no-og");
         p.read("public/lab/detail.html")
     };
@@ -718,11 +813,11 @@ fn font_sources_and_plugin_roles() {
 fn markdown_listings_and_shortlinks() {
     let p = Project::new("listings");
     p.run("create --no-interactive");
-    let config = p.read("quartz.config.yaml").replace(
+    let config = p.read("glint.config.yaml").replace(
         "short-permalinks: true",
         "short-permalinks:\n    optIn: true\n    prefix: go",
     );
-    p.write("quartz.config.yaml", &config);
+    p.write("glint.config.yaml", &config);
     p.write("content/lab/index.md", "Folder introduction");
     p.write("content/tags/botany.md", "Tag introduction");
     p.write(
@@ -749,14 +844,14 @@ fn markdown_listings_and_shortlinks() {
             .contains("short-permalink-copy")
     );
     p.write(
-        "quartz.config.yaml",
+        "glint.config.yaml",
         &config.replace("folder-page: true", "folder-page: false"),
     );
     p.run("build --no-og");
     let folder = p.read("public/lab/index.html");
     assert!(folder.contains("Folder introduction") && !folder.contains("section-li"));
     p.write(
-        "quartz.config.yaml",
+        "glint.config.yaml",
         &config.replace("prefix: go", "prefix: ../go"),
     );
     p.cli("build --no-og", "", false);
@@ -767,7 +862,7 @@ fn accessible_math_from_yaml() {
     let p = Project::new("mathml");
     p.run("create --no-interactive");
     p.write("content/index.md", r"Inline $\ratio{a}{b}$");
-    let cfg = p.read("quartz.config.yaml").replace(
+    let cfg = p.read("glint.config.yaml").replace(
         "latex: true",
         r"latex:
     customMacros:
@@ -775,7 +870,7 @@ fn accessible_math_from_yaml() {
     katexOptions:
       output: htmlAndMathml",
     );
-    p.write("quartz.config.yaml", &cfg);
+    p.write("glint.config.yaml", &cfg);
     p.run("build --no-og");
     let page = p.read("public/index.html");
     assert!(page.contains("<mfrac>") && page.contains(r#"class="katex-html" aria-hidden="true""#));
@@ -787,9 +882,9 @@ fn reports_unknown_theme_and_missing_local_plugin() {
     let p = Project::new("config-errors");
     p.run("create --no-interactive --title T");
     let cfg = p
-        .read("quartz.config.yaml")
+        .read("glint.config.yaml")
         .replace("    name: default", "    name: ghost-theme");
-    p.write("quartz.config.yaml", &cfg);
+    p.write("glint.config.yaml", &cfg);
     let err = p.fails("build");
     assert!(
         err.contains("Unknown theme 'ghost-theme'"),
@@ -803,7 +898,7 @@ fn reports_unknown_theme_and_missing_local_plugin() {
             "plugins:\n",
             "plugins:\n  ./plugins/ghost:\n    enabled: true\n",
         );
-    p.write("quartz.config.yaml", &cfg);
+    p.write("glint.config.yaml", &cfg);
     let err = p.fails("build");
     assert!(
         err.contains("Local plugin not found: plugins/ghost/plugin.yaml"),
@@ -843,6 +938,51 @@ fn resizes_custom_icon_and_rejects_unreadable_icons() {
 }
 
 #[test]
+fn default_static_uses_brand_and_static_flag_restores_upstream_quartz() {
+    let p = Project::new("brand-static");
+    p.run("create --no-interactive --title B");
+    p.run("build --no-og");
+
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let brand = repo.join("rust/app/src/units/brand");
+    let upstream = repo.join("packages/quartz/quartz/static");
+    assert_eq!(
+        fs::read(p.0.join("public/static/icon.png")).unwrap(),
+        fs::read(brand.join("icon.png")).unwrap()
+    );
+    assert_eq!(
+        fs::read(p.0.join("public/static/og-image.png")).unwrap(),
+        fs::read(brand.join("og-image.png")).unwrap()
+    );
+    assert_eq!(
+        fs::read(p.0.join("public/static/glint.svg")).unwrap(),
+        fs::read(brand.join("glint.svg")).unwrap()
+    );
+    assert!(p.0.join("public/favicon.ico").is_file());
+
+    let upstream_static = upstream.canonicalize().unwrap();
+    p.cli(
+        &format!("build --no-og --static {}", upstream_static.display()),
+        "",
+        true,
+    );
+    assert_eq!(
+        fs::read(p.0.join("public/static/icon.png")).unwrap(),
+        fs::read(upstream.join("icon.png")).unwrap()
+    );
+    assert_eq!(
+        fs::read(p.0.join("public/static/og-image.png")).unwrap(),
+        fs::read(upstream.join("og-image.png")).unwrap()
+    );
+    assert!(!p.0.join("public/static/glint.svg").exists());
+    let err = p.fails("build --no-og --static missing-static-dir");
+    assert!(
+        err.contains("Static assets directory not found"),
+        "unclear static directory error: {err}"
+    );
+}
+
+#[test]
 fn plugin_order_controls_local_asset_order() {
     let p = Project::new("plugin-order");
     p.run("create --no-interactive --title O");
@@ -856,7 +996,7 @@ fn plugin_order_controls_local_asset_order() {
             &format!(".order-probe {{ color: {color}; }}\n"),
         );
     }
-    let base = p.read("quartz.config.yaml");
+    let base = p.read("glint.config.yaml");
     let config = |a: u32, b: u32| {
         base.replace(
             "plugins:\n",
@@ -865,16 +1005,16 @@ fn plugin_order_controls_local_asset_order() {
             ),
         )
     };
-    p.write("quartz.config.yaml", &config(10, 90));
+    p.write("glint.config.yaml", &config(10, 90));
     p.run("build --no-og");
-    let css = p.asset("index-");
+    let css = p.asset("component-");
     let red = css.find(".order-probe{color:red}").unwrap();
     let blue = css.find(".order-probe{color:blue}").unwrap();
     assert!(red < blue, "pa should render before pb");
 
-    p.write("quartz.config.yaml", &config(90, 10));
+    p.write("glint.config.yaml", &config(90, 10));
     p.run("build --no-og");
-    let css = p.asset("index-");
+    let css = p.asset("component-");
     let red = css.find(".order-probe{color:red}").unwrap();
     let blue = css.find(".order-probe{color:blue}").unwrap();
     assert!(blue < red, "pb should render before pa after reordering");

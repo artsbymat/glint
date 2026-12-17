@@ -1,5 +1,5 @@
 {
-  "name": "quartz-rs-parity",
+  "name": "glint-parity",
   "private": true,
   "type": "module",
   "devDependencies": {

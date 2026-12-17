@@ -12,14 +12,14 @@ use std::process::ExitCode;
 
 mod custom;
 pub fn command() -> Command {
-    let cli = Command::new("quartz-rs")
-        .version(embedded::QUARTZ_VERSION)
-        .about("Pure Rust Quartz v5 static site generator")
+    let cli = Command::new("glint")
+        .version(env!("CARGO_PKG_VERSION"))
+        .about("Glint static site generator in Rust")
         .subcommand_required(true)
         .arg_required_else_help(true)
         .subcommand(
             Command::new("build")
-                .about("Build Quartz into a bundle of static HTML files")
+                .about("Build a Glint site into static HTML files")
                 .arg(
                     Arg::new("jobs")
                         .short('j')
@@ -46,7 +46,7 @@ pub fn command() -> Command {
                         .short('c')
                         .long("config")
                         .value_name("FILE")
-                        .help("Path to quartz.config.yaml (default: quartz.config.yaml)"),
+                        .help("Config path (default: glint.config.yaml, with Quartz filename fallback)"),
                 )
                 .arg(
                     Arg::new("output")
@@ -62,6 +62,12 @@ pub fn command() -> Command {
                         .long("overrides")
                         .value_name("DIR")
                         .help("Optional overrides directory (styles/ and static/)"),
+                )
+                .arg(
+                    Arg::new("static")
+                        .long("static")
+                        .value_name("DIR")
+                        .help("Optional static assets directory (overrides embedded assets)"),
                 )
                 .arg(
                     Arg::new("assets-pack")
@@ -135,7 +141,7 @@ pub fn command() -> Command {
                         .action(ArgAction::SetTrue)
                         .help("Use defaults without prompting"),
                 )
-                .about("Initialize a new Quartz project in the current directory")
+                .about("Initialize a new Glint project in the current directory")
                 .arg(
                     Arg::new("directory")
                         .short('d')
@@ -147,7 +153,7 @@ pub fn command() -> Command {
                     Arg::new("config")
                         .short('c')
                         .long("config")
-                        .default_value("quartz.config.yaml")
+                        .default_value(CONFIG_NAMES[0])
                         .help("Config file path to create"),
                 )
                 .arg(
@@ -177,13 +183,13 @@ pub fn command() -> Command {
         )
         .subcommand(
             Command::new("info")
-                .about("Print Quartz version, environment, and active plugins")
+                .about("Print Glint version, environment, and active plugins")
                 .arg(
                     Arg::new("config")
                         .short('c')
                         .long("config")
                         .value_name("FILE")
-                        .help("Path to quartz.config.yaml"),
+                        .help("Config path (default: glint.config.yaml, with Quartz filename fallback)"),
                 )
                 .arg(
                     Arg::new("json")
@@ -204,26 +210,25 @@ fn absolutize(cwd: &Path, raw: &str) -> PathBuf {
     }
 }
 
+const CONFIG_NAMES: [&str; 3] = [
+    "glint.config.yaml",
+    "quartz.config.yaml",
+    "quartz.config.default.yaml",
+];
+
+fn find_config(root: &Path) -> Option<PathBuf> {
+    CONFIG_NAMES
+        .iter()
+        .map(|name| root.join(name))
+        .find(|p| p.is_file())
+}
+
 fn resolve_build_spec(cwd: &Path, m: &ArgMatches) -> io::Result<ProjectSpec> {
     let explicit_dir = m.get_one::<String>("directory");
     let explicit_cfg = m.get_one::<String>("config");
-    let default_root = cwd.to_path_buf();
-
     let config_path = match explicit_cfg {
         Some(c) => absolutize(cwd, c),
-        None => {
-            let primary = default_root.join("quartz.config.yaml");
-            if primary.is_file() {
-                primary
-            } else {
-                let fallback = default_root.join("quartz.config.default.yaml");
-                if fallback.is_file() {
-                    fallback
-                } else {
-                    primary
-                }
-            }
-        }
+        None => find_config(cwd).unwrap_or_else(|| cwd.join(CONFIG_NAMES[0])),
     };
     if !config_path.is_file() {
         return Err(io::Error::new(
@@ -235,7 +240,7 @@ fn resolve_build_spec(cwd: &Path, m: &ArgMatches) -> io::Result<ProjectSpec> {
     let project_root = config_path.parent().unwrap_or(cwd);
     let content_dir = match explicit_dir {
         Some(d) => absolutize(cwd, d),
-        None => default_root.join("content"),
+        None => cwd.join("content"),
     };
     if !content_dir.is_dir() {
         return Err(io::Error::new(
@@ -279,6 +284,24 @@ fn resolve_build_spec(cwd: &Path, m: &ArgMatches) -> io::Result<ProjectSpec> {
         }
     };
 
+    let static_dir = match m.get_one::<String>("static") {
+        Some(p) => {
+            let resolved = absolutize(cwd, p);
+            if !resolved.is_dir() {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("Static assets directory not found: {}", resolved.display()),
+                ));
+            }
+            Some(resolved)
+        }
+        None => None,
+    };
+    let icon_path = static_dir
+        .as_ref()
+        .map(|dir| dir.join("icon.png"))
+        .filter(|path| path.is_file());
+
     Ok(ProjectSpec {
         jobs: m.get_one::<std::num::NonZeroUsize>("jobs").map(|n| n.get()),
         no_og: m.get_flag("no-og"),
@@ -288,8 +311,8 @@ fn resolve_build_spec(cwd: &Path, m: &ArgMatches) -> io::Result<ProjectSpec> {
         content_dir,
         overrides_dir,
         pack_dir,
-        static_dir: None,
-        icon_path: None,
+        static_dir,
+        icon_path,
         pele_dir: None,
         repo_root: None,
     })
@@ -446,18 +469,6 @@ pub fn run_create(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
     fs::write(&config_path, config_text)?;
 
     write_if_absent(
-        &project_root.join("assets/styles/custom.scss"),
-        b"// Global styles. Add extra CSS or SCSS files alongside this file.\n",
-    )?;
-    write_if_absent(
-        &project_root.join("assets/scripts/custom.js"),
-        b"// Global ES module. Use document.addEventListener('nav', ...) for page changes.\n",
-    )?;
-    if let Some(icon_bytes) = embedded::lookup(embedded::QUARTZ_STATIC_ASSETS, "icon.png") {
-        write_if_absent(&project_root.join("static/icon.png"), icon_bytes)?;
-    }
-
-    write_if_absent(
         &project_root.join(".gitignore"),
         b"public/\n.quartz-preview-*/\n.quartz/\n",
     )?;
@@ -479,11 +490,10 @@ pub fn run_create(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
         exported_pack = Some(pack_root);
     }
 
-    println!("Initialized Quartz project in {}", project_root.display());
+    println!("Initialized Glint project in {}", project_root.display());
     println!("  Config:    {}", config_path.display());
     println!("  Content:   {}", content_dir.display());
-    println!("  Assets: {}", project_root.join("assets").display());
-    println!("Preview with quartz-rs build --serve");
+    println!("Preview with glint build --serve");
     if let Some(pack) = exported_pack {
         println!("  Assets:    {}", pack.display());
     }
@@ -493,11 +503,7 @@ pub fn run_create(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
 pub fn run_info(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
     let cfg_path = match m.get_one::<String>("config") {
         Some(c) => Some(absolutize(cwd, c)),
-        None => {
-            let root = cwd.to_path_buf();
-            let p = root.join("quartz.config.yaml");
-            p.is_file().then_some(p)
-        }
+        None => find_config(cwd),
     };
     let (active_plugins, warnings): (Vec<String>, Vec<String>) = match &cfg_path {
         Some(p) => {
@@ -519,8 +525,8 @@ pub fn run_info(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
 
     if m.get_flag("json") {
         let out = serde_json::json!({
-            "name": "quartz-rs",
-            "version": embedded::QUARTZ_VERSION,
+            "name": "glint",
+            "version": env!("CARGO_PKG_VERSION"),
             "os": std::env::consts::OS,
             "arch": std::env::consts::ARCH,
             "runtime": "pure-rust",
@@ -532,8 +538,8 @@ pub fn run_info(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
         println!("{}", serde_json::to_string_pretty(&out)?);
     } else {
         println!(
-            "quartz-rs v{} ({}/{}, pure-rust, zero Node.js)",
-            embedded::QUARTZ_VERSION,
+            "glint v{} ({}/{}, pure-rust, zero Node.js)",
+            env!("CARGO_PKG_VERSION"),
             std::env::consts::OS,
             std::env::consts::ARCH
         );
@@ -590,7 +596,7 @@ where
     match res {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("quartz-rs error: {err}");
+            eprintln!("glint error: {err}");
             ExitCode::FAILURE
         }
     }
@@ -604,7 +610,7 @@ mod tests {
     fn parses_positive_jobs_only() {
         for flag in ["-j", "--jobs"] {
             let args = command()
-                .try_get_matches_from(["quartz-rs", "build", flag, "4"])
+                .try_get_matches_from(["glint", "build", flag, "4"])
                 .unwrap();
             let build = args.subcommand_matches("build").unwrap();
             assert_eq!(
@@ -617,7 +623,7 @@ mod tests {
             for value in ["0", "-1", "abc"] {
                 assert!(
                     command()
-                        .try_get_matches_from(["quartz-rs", "build", flag, value])
+                        .try_get_matches_from(["glint", "build", flag, value])
                         .is_err()
                 );
             }
@@ -628,7 +634,7 @@ mod tests {
     fn parses_essential_subcommands_and_flags() {
         let b = command()
             .try_get_matches_from([
-                "quartz-rs",
+                "glint",
                 "build",
                 "-d",
                 "notes",
@@ -656,7 +662,7 @@ mod tests {
 
         let c = command()
             .try_get_matches_from([
-                "quartz-rs",
+                "glint",
                 "create",
                 "--title",
                 "My Garden",
@@ -674,14 +680,13 @@ mod tests {
 
     #[test]
     fn creates_and_builds_standalone_project_with_custom_scss_pure_rust() {
-        let root =
-            std::env::temp_dir().join(format!("quartz-rs-standalone-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("glint-standalone-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
 
         let cm = command()
             .try_get_matches_from([
-                "quartz-rs",
+                "glint",
                 "create",
                 "--no-interactive",
                 "--title",
@@ -692,16 +697,19 @@ mod tests {
             panic!("expected create");
         };
         run_create(&root, csub).unwrap();
-        assert!(root.join("quartz.config.yaml").is_file());
+        let brand = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/units/brand");
+        let brand_icon = fs::read(brand.join("icon.png")).unwrap();
+        assert!(root.join("glint.config.yaml").is_file());
         assert!(root.join("content/index.md").is_file());
-        assert!(root.join("assets/styles/custom.scss").is_file());
-        assert!(root.join("static/icon.png").is_file());
+        assert!(!root.join("assets").exists());
+        fs::create_dir_all(root.join("assets/styles")).unwrap();
+        assert!(!root.join("static").exists());
         assert!(!root.join("assets-pack").exists());
         let gi = fs::read_to_string(root.join(".gitignore")).unwrap();
         assert!(gi.contains("public/") && gi.contains(".quartz-preview-*/"));
 
         let config: serde_json::Value =
-            serde_yaml::from_str(&fs::read_to_string(root.join("quartz.config.yaml")).unwrap())
+            serde_yaml::from_str(&fs::read_to_string(root.join("glint.config.yaml")).unwrap())
                 .unwrap();
         assert!(!embedded::DEFAULT_CONFIG_YAML.contains("@quartz-"));
         assert!(config["configuration"]["theme"]["colors"].is_null());
@@ -709,7 +717,7 @@ mod tests {
             assert!(config["plugins"].get(removed).is_none());
         }
         assert!(root.join("themes/default/theme.yaml").is_file());
-        assert!(config.get("layout").is_none());
+        assert_eq!(config["layout"]["groups"]["toolbar"]["priority"], 25);
         assert_eq!(config["plugins"]["tag-list"], false);
         assert_eq!(config["plugins"]["recent-notes"], false);
         fs::write(
@@ -725,7 +733,7 @@ mod tests {
         .unwrap();
 
         let bm = command()
-            .try_get_matches_from(["quartz-rs", "build", "-o", "out"])
+            .try_get_matches_from(["glint", "build", "-o", "out"])
             .unwrap();
         let ("build", bsub) = bm.subcommand().unwrap() else {
             panic!("expected build");
@@ -733,7 +741,7 @@ mod tests {
         run_build(&root, bsub).unwrap();
 
         let im = command()
-            .try_get_matches_from(["quartz-rs", "info", "--json"])
+            .try_get_matches_from(["glint", "info", "--json"])
             .unwrap();
         let ("info", isub) = im.subcommand().unwrap() else {
             panic!("expected info");
@@ -744,9 +752,21 @@ mod tests {
         assert!(root.join("out/404.html").is_file());
         assert!(root.join("out/favicon.ico").is_file());
         assert!(root.join("out/static/contentIndex.json").is_file());
+        assert_eq!(
+            fs::read(root.join("out/static/icon.png")).unwrap(),
+            brand_icon
+        );
+        assert_eq!(
+            fs::read(root.join("out/static/og-image.png")).unwrap(),
+            fs::read(brand.join("og-image.png")).unwrap()
+        );
+        assert_eq!(
+            fs::read(root.join("out/static/glint.svg")).unwrap(),
+            fs::read(brand.join("glint.svg")).unwrap()
+        );
 
         let index_html = fs::read_to_string(root.join("out/index.html")).unwrap();
-        assert!(index_html.contains("Welcome to Quartz"));
+        assert!(index_html.contains("Welcome to Glint"));
         assert!(index_html.contains("My Digital Garden"));
         let article = fs::read_to_string(root.join("out/example.html")).unwrap();
         assert!(!article.contains(r#"data-quartz-plugin="tag-list""#));
@@ -762,14 +782,14 @@ mod tests {
                     .unwrap()
                     .to_str()
                     .unwrap()
-                    .starts_with("index-")
+                    .starts_with("component-")
             {
                 css_contents = fs::read_to_string(p).unwrap();
             }
         }
         assert!(
             css_contents.contains("article .custom-badge{color:#123456;font-weight:700}"),
-            "compiled custom SCSS missing from index.css: {}",
+            "compiled custom SCSS missing from component stylesheet: {}",
             &css_contents[css_contents.len().saturating_sub(200)..]
         );
 
@@ -782,7 +802,7 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let root = std::env::temp_dir().join(format!("quartz-rs-pack-override-{stamp}"));
+        let root = std::env::temp_dir().join(format!("glint-pack-override-{stamp}"));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("content")).unwrap();
         fs::create_dir_all(root.join("custom-pack/optional")).unwrap();
@@ -830,7 +850,7 @@ mod tests {
 
         let bm = command()
             .try_get_matches_from([
-                "quartz-rs",
+                "glint",
                 "build",
                 "--assets-pack",
                 "custom-pack",
@@ -889,25 +909,21 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let root = std::env::temp_dir().join(format!("quartz-rs-create-pack-{stamp}"));
+        let root = std::env::temp_dir().join(format!("glint-create-pack-{stamp}"));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
 
         let cm = command()
-            .try_get_matches_from([
-                "quartz-rs",
-                "create",
-                "--no-interactive",
-                "--with-assets-pack",
-            ])
+            .try_get_matches_from(["glint", "create", "--no-interactive", "--with-assets-pack"])
             .unwrap();
         let ("create", csub) = cm.subcommand().unwrap() else {
             panic!("expected create");
         };
         run_create(&root, csub).unwrap();
         assert!(root.join("assets-pack/manifest.json").is_file());
-        assert!(root.join("assets/styles/custom.scss").is_file());
-        assert!(root.join("static/icon.png").is_file());
+        assert!(!root.join("assets").exists());
+        fs::create_dir_all(root.join("assets/styles")).unwrap();
+        assert!(!root.join("static").exists());
 
         // Existing custom override must survive `create --force` config reset.
         fs::write(
@@ -916,7 +932,7 @@ mod tests {
         )
         .unwrap();
         let cm2 = command()
-            .try_get_matches_from(["quartz-rs", "create", "--no-interactive", "--force"])
+            .try_get_matches_from(["glint", "create", "--no-interactive", "--force"])
             .unwrap();
         let ("create", csub2) = cm2.subcommand().unwrap() else {
             panic!("expected create");
@@ -928,7 +944,7 @@ mod tests {
         );
 
         let bm = command()
-            .try_get_matches_from(["quartz-rs", "build", "-o", "out"])
+            .try_get_matches_from(["glint", "build", "-o", "out"])
             .unwrap();
         let ("build", bsub) = bm.subcommand().unwrap() else {
             panic!("expected build");
@@ -951,12 +967,12 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let root = std::env::temp_dir().join(format!("quartz-rs-check-links-{stamp}"));
+        let root = std::env::temp_dir().join(format!("glint-check-links-{stamp}"));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("content")).unwrap();
 
         let cm = command()
-            .try_get_matches_from(["quartz-rs", "create", "--no-interactive"])
+            .try_get_matches_from(["glint", "create", "--no-interactive"])
             .unwrap();
         let ("create", csub) = cm.subcommand().unwrap() else {
             panic!("expected create");
@@ -980,7 +996,7 @@ mod tests {
         .unwrap();
 
         let bm_check = command()
-            .try_get_matches_from(["quartz-rs", "build", "--check-links", "-o", "out"])
+            .try_get_matches_from(["glint", "build", "--check-links", "-o", "out"])
             .unwrap();
         let ("build", bsub_check) = bm_check.subcommand().unwrap() else {
             panic!("expected build");
@@ -1014,7 +1030,7 @@ mod tests {
         );
 
         let bm_strict = command()
-            .try_get_matches_from(["quartz-rs", "build", "--strict-links", "-o", "out-strict"])
+            .try_get_matches_from(["glint", "build", "--strict-links", "-o", "out-strict"])
             .unwrap();
         let ("build", bsub_strict) = bm_strict.subcommand().unwrap() else {
             panic!("expected build");

@@ -1,10 +1,11 @@
-use super::super::embedded::{COMPONENT_SOURCES, lookup};
+use super::super::embedded::{COMPONENT_SOURCES, glint_default, lookup};
 use super::*;
 use serde_json::Value;
 use std::io::Write;
 
 pub(crate) const PALETTES: &[(&str, &str)] = &[
-    ("default", super::super::embedded::DEFAULT_PALETTE),
+    ("default", include_str!("palettes/default.yaml")),
+    ("quartz", super::super::embedded::DEFAULT_PALETTE),
     ("catppuccin", include_str!("palettes/catppuccin.yaml")),
     ("nord", include_str!("palettes/nord.yaml")),
     ("tokyo-night", include_str!("palettes/tokyo-night.yaml")),
@@ -84,6 +85,14 @@ pub(crate) fn merge(base: &mut Value, patch: Value) {
     }
 }
 pub(crate) fn theme(root: &Path, cfg: &mut Value) -> io::Result<Option<PathBuf>> {
+    if super::super::pipeline::glint_design(cfg) {
+        let mut typography = super::super::pipeline::glint_defaults()["typography"].clone();
+        let theme = &mut cfg["configuration"]["theme"];
+        if !theme["typography"].is_null() {
+            merge(&mut typography, theme["typography"].take());
+        }
+        theme["typography"] = typography;
+    }
     let Some(name) = cfg["configuration"]["theme"]["name"].as_str() else {
         return Ok(None);
     };
@@ -94,29 +103,27 @@ pub(crate) fn theme(root: &Path, cfg: &mut Value) -> io::Result<Option<PathBuf>>
     let dir = root.join("themes").join(name);
     let path = dir.join("theme.yaml");
     validate(root, &path)?;
-    // Older projects used "default" with an inline palette and no theme file.
-    if name == "default"
-        && !path.try_exists()?
-        && cfg["configuration"]["theme"]["colors"].is_object()
-    {
-        return Ok(None);
-    }
-    let mut patch = if !path.try_exists()? {
-        if let Some((_, palette)) = PALETTES.iter().find(|(id, _)| *id == name) {
-            serde_yaml::from_str(palette).map_err(io::Error::other)?
-        } else {
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                format!(
-                    "Unknown theme '{name}' (not found in themes/{name}/theme.yaml or built-in palettes)"
-                ),
-            ));
-        }
-    } else {
-        yaml(&path)?
+    let mut patch = match PALETTES.iter().find(|(id, _)| *id == name) {
+        Some((_, palette)) => serde_yaml::from_str(palette).map_err(io::Error::other)?,
+        None => Value::Null,
     };
-    if !patch.is_object() {
-        return Err(io::Error::other("theme.yaml must contain a mapping"));
+    let inline = &cfg["configuration"]["theme"]["colors"];
+    if !patch.is_null() && inline.is_object() {
+        merge(&mut patch["colors"], inline.clone());
+    }
+    if path.try_exists()? {
+        let local = yaml(&path)?;
+        if !local.is_object() {
+            return Err(io::Error::other("theme.yaml must contain a mapping"));
+        }
+        merge(&mut patch, local);
+    } else if patch.is_null() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!(
+                "Unknown theme '{name}' (not found in themes/{name}/theme.yaml or built-in palettes)"
+            ),
+        ));
     }
     let theme = &mut cfg["configuration"]["theme"];
     // Partial palettes inherit Quartz tokens such as highlight and textHighlight.
@@ -135,7 +142,9 @@ pub(crate) fn theme(root: &Path, cfg: &mut Value) -> io::Result<Option<PathBuf>>
     }
     if !theme["overrides"].is_null() {
         let overrides = theme["overrides"].take();
+        let name = theme["name"].clone();
         merge(theme, overrides);
+        theme["name"] = name;
     }
     Ok(Some(dir))
 }
@@ -259,8 +268,31 @@ pub(super) fn apply(
     res: &HashedResources,
     files: &mut Files,
 ) -> io::Result<()> {
+    let glint = super::super::pipeline::glint_design(cfg);
     let mut css = String::new();
     let mut scripts = String::new();
+    let glint_style = glint
+        .then(|| glint_default("assets/styles/custom.scss"))
+        .flatten();
+    if let Some(source) = glint_style {
+        let css = dynamic::compile_scss_entry(source, root, root)?;
+        files
+            .get_mut(&res.index_css)
+            .ok_or(io::ErrorKind::InvalidData)?
+            .extend_from_slice(css.as_bytes());
+    }
+    let custom = root.join("assets/scripts/custom.js");
+    if glint {
+        validate(root, &custom)?;
+        let code = if custom.is_file() {
+            fs::read_to_string(&custom)?
+        } else {
+            glint_default("assets/scripts/custom.js")
+                .unwrap()
+                .to_owned()
+        };
+        scripts.push_str(&module(files, "custom", code));
+    }
     let (mut post, extras) = components(root, cfg, manifest, res, files, &mut scripts)?;
     plugins(root, cfg, files, &mut css, &mut scripts)?;
     if let Some(dir) = theme {
@@ -301,16 +333,31 @@ pub(super) fn apply(
         {
             continue;
         }
-        css.push_str(&style(root, &styles.join(path))?);
+        let path = styles.join(path);
+        validate(root, &path)?;
+        if let Some(source) = glint_style
+            && path == styles.join("custom.scss")
+            && fs::read(&path)? == source.as_bytes()
+        {
+            continue;
+        }
+        css.push_str(&style(root, &path)?);
     }
     let js = root.join("assets/scripts");
     for path in list(root, &js)? {
-        if path.extension().is_some_and(|s| s == "js") {
+        if path.extension().is_some_and(|s| s == "js") && !(glint && path == Path::new("custom.js"))
+        {
             scripts.push_str(&module(files, "custom", fs::read_to_string(js.join(path))?));
         }
     }
+    // Project styles cascade after the embedded Glint component styles.
+    let stylesheet = if glint {
+        &res.component_css
+    } else {
+        &res.index_css
+    };
     files
-        .get_mut(&res.index_css)
+        .get_mut(stylesheet)
         .ok_or(io::ErrorKind::InvalidData)?
         .extend_from_slice(css.as_bytes());
 
@@ -348,56 +395,61 @@ fn components(
     let mut changes = vec![];
     let mut extras = vec![];
     let mut early = false;
+    let glint = super::super::pipeline::glint_design(cfg);
     for name in component_names() {
         if !dynamic::plugin_enabled(cfg, name) {
             continue;
         }
         let dir = root.join("components").join(name);
         validate(root, &dir)?;
-        if !dir.is_dir() {
-            continue;
-        }
-        let path = dir.join("style.scss");
-        if path.is_file() {
+        let read = |file: &str| -> io::Result<Option<String>> {
+            let path = dir.join(file);
             validate(root, &path)?;
-            let rel = format!("{name}/style.scss");
-            let replacement =
-                if lookup(COMPONENT_SOURCES, &rel) == Some(fs::read(&path)?.as_slice()) {
-                    None
-                } else {
-                    Some(style(root, &path)?)
-                };
-            if let Some(replacement) = replacement {
-                let [start, end] = if let Some(range) = map.ranges.get(name) {
-                    if manifest.files.get(&res.component_css) != Some(&map.hash) {
-                        return Err(io::Error::other(
-                            "Cannot replace a component in an incompatible CSS pack",
-                        ));
-                    }
-                    *range
-                } else {
-                    let original = if name == "tag-list" {
-                        include_bytes!("tag-list.css").as_slice()
-                    } else {
-                        let rel = manifest
-                            .optional_styles
-                            .get(&format!("plugin:{name}"))
-                            .ok_or(io::ErrorKind::InvalidData)?;
-                        lookup(super::super::embedded::PACKED_ASSETS, rel)
-                            .ok_or(io::ErrorKind::InvalidData)?
-                    };
-                    let start = component
-                        .windows(original.len())
-                        .position(|w| w == original)
-                        .ok_or(io::ErrorKind::InvalidData)?;
-                    [start, start + original.len()]
-                };
-                changes.push((start, end, replacement));
+            if path.is_file() {
+                return fs::read_to_string(path).map(Some);
             }
+            Ok(glint
+                .then(|| glint_default(&format!("components/{name}/{file}")))
+                .flatten()
+                .map(str::to_owned))
+        };
+        let path = dir.join("style.scss");
+        let rel = format!("{name}/style.scss");
+        if let Some(source) = read("style.scss")?
+            && lookup(COMPONENT_SOURCES, &rel) != Some(source.as_bytes())
+        {
+            let replacement = if path.is_file() {
+                style(root, &path)?
+            } else {
+                dynamic::compile_scss_entry(&source, root, root)?
+            };
+            let [start, end] = if let Some(range) = map.ranges.get(name) {
+                if manifest.files.get(&res.component_css) != Some(&map.hash) {
+                    return Err(io::Error::other(
+                        "Cannot replace a component in an incompatible CSS pack",
+                    ));
+                }
+                *range
+            } else {
+                let original = if name == "tag-list" {
+                    include_bytes!("tag-list.css").as_slice()
+                } else {
+                    let rel = manifest
+                        .optional_styles
+                        .get(&format!("plugin:{name}"))
+                        .ok_or(io::ErrorKind::InvalidData)?;
+                    lookup(super::super::embedded::PACKED_ASSETS, rel)
+                        .ok_or(io::ErrorKind::InvalidData)?
+                };
+                let start = component
+                    .windows(original.len())
+                    .position(|w| w == original)
+                    .ok_or(io::ErrorKind::InvalidData)?;
+                [start, start + original.len()]
+            };
+            changes.push((start, end, replacement));
         }
-        let script = dir.join("script.js");
-        if script.is_file() {
-            validate(root, &script)?;
+        if let Some(mut code) = read("script.js")? {
             if matches!(name, "darkmode" | "reader-mode") {
                 early = true;
             } else {
@@ -409,7 +461,6 @@ fn components(
                         .collect();
                     files.remove(file);
                 }
-                let mut code = fs::read_to_string(script)?;
                 if name == "search" && code.contains("flexsearch") {
                     let vendor = include_bytes!("../../../../component-sources/flexsearch.js");
                     let filename = format!("flexsearch-{}.js", &sha256_hex(vendor)[..12]);
@@ -427,14 +478,8 @@ fn components(
         if dir.join("extra.scss").is_file() {
             extras.push(dir.join("extra.scss"));
         }
-        let extra = dir.join("extra.js");
-        if extra.is_file() {
-            validate(root, &extra)?;
-            scripts.push_str(&module(
-                files,
-                &format!("{name}-extra"),
-                fs::read_to_string(extra)?,
-            ));
+        if let Some(code) = read("extra.js")? {
+            scripts.push_str(&module(files, &format!("{name}-extra"), code));
         }
     }
     if early {

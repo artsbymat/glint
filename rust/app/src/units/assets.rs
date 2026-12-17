@@ -100,6 +100,22 @@ pub fn emit_static_portable(
     ignore_patterns: &[String],
     output_dir: &Path,
 ) -> io::Result<Vec<PathBuf>> {
+    emit_static_with_defaults(
+        quartz_static_dir,
+        overrides_static_dir,
+        ignore_patterns,
+        output_dir,
+        super::embedded::QUARTZ_STATIC_ASSETS,
+    )
+}
+
+pub(super) fn emit_static_with_defaults(
+    quartz_static_dir: Option<&Path>,
+    overrides_static_dir: Option<&Path>,
+    ignore_patterns: &[String],
+    output_dir: &Path,
+    defaults: &[(&str, &[u8])],
+) -> io::Result<Vec<PathBuf>> {
     let dest_root = output_dir.join("static");
     fs::create_dir_all(&dest_root)?;
     let mut emitted = Vec::new();
@@ -116,7 +132,7 @@ pub fn emit_static_portable(
             emitted.push(dst);
         }
     } else {
-        for (rel_str, bytes) in super::embedded::QUARTZ_STATIC_ASSETS {
+        for (rel_str, bytes) in defaults {
             let rel = Path::new(rel_str);
             if is_ignored_rel(rel, ignore_patterns) {
                 continue;
@@ -654,8 +670,9 @@ pub fn emit_component_resources_portable(
     let root = config_path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     let local = local::DIRS.iter().any(|name| root.join(name).is_dir());
     let mut extra = 0;
-    if changed || edited || local {
-        let mut config = super::pipeline::parse_config(&raw)?;
+    let mut config = super::pipeline::parse_config(&raw)?;
+    let glint = super::pipeline::glint_design(&config);
+    if changed || edited || local || glint {
         let theme = local::theme(root, &mut config)?;
         let css = files
             .get_mut(&res.index_css)
@@ -708,6 +725,7 @@ pub fn emit_component_resources_portable(
             }
         }
         if local
+            || glint
             || config["plugins"].as_array().is_some_and(|plugins| {
                 plugins.iter().any(|p| {
                     p["enabled"] == true
@@ -821,6 +839,15 @@ mod tests {
             fs::read(fixture.join("overrides/static/example.txt")).unwrap(),
             fs::read(out.join("static/example.txt")).unwrap()
         );
+        assert_eq!(
+            fs::read(out.join("static/icon.png")).unwrap(),
+            fs::read(repo.join("packages/quartz/quartz/static/icon.png")).unwrap()
+        );
+        assert_eq!(
+            fs::read(out.join("static/og-image.png")).unwrap(),
+            fs::read(repo.join("packages/quartz/quartz/static/og-image.png")).unwrap()
+        );
+        assert!(!out.join("static/glint.svg").exists());
 
         let pele_dir = repo.join("packages/quartz/node_modules/pele/dist/esm");
         let plugin_files =
@@ -862,6 +889,48 @@ mod tests {
             fs::read(out.join("attachments/my-photo.png")).unwrap(),
             b"PNGDATA"
         );
+
+        let _ = fs::remove_dir_all(&out);
+    }
+
+    #[test]
+    fn default_static_assets_use_glint_brand() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let brand = manifest.join("src/units/brand");
+        let upstream = manifest.join("../../packages/quartz/quartz/static");
+        let out = std::env::temp_dir().join(format!("quartz-brand-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&out);
+        fs::create_dir_all(&out).unwrap();
+
+        let emitted = emit_static_portable(None, None, &[], &out).unwrap();
+        assert!(emitted.iter().any(|p| p.ends_with("static/icon.png")));
+        assert_eq!(
+            fs::read(out.join("static/icon.png")).unwrap(),
+            fs::read(brand.join("icon.png")).unwrap()
+        );
+        assert_eq!(
+            fs::read(out.join("static/og-image.png")).unwrap(),
+            fs::read(brand.join("og-image.png")).unwrap()
+        );
+        assert_eq!(
+            fs::read(out.join("static/glint.svg")).unwrap(),
+            fs::read(brand.join("glint.svg")).unwrap()
+        );
+        assert!(out.join("static/giscus/dark.css").is_file());
+        assert_ne!(
+            fs::read(brand.join("icon.png")).unwrap(),
+            fs::read(upstream.join("icon.png")).unwrap()
+        );
+        assert_ne!(
+            fs::read(brand.join("og-image.png")).unwrap(),
+            fs::read(upstream.join("og-image.png")).unwrap()
+        );
+
+        let fav = emit_favicon_portable(None, None, &out).unwrap();
+        let fav_bytes = fs::read(fav).unwrap();
+        assert!(fav_bytes.starts_with(b"\x89PNG"));
+        let decoded = image::load_from_memory(&fav_bytes).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (48, 48));
 
         let _ = fs::remove_dir_all(&out);
     }

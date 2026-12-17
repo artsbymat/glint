@@ -154,7 +154,7 @@ if (recentCss) {
 }
 
 const manifest = {
-  schema: "quartz-rs/assets-pack@2",
+  schema: "glint/assets-pack@2",
   configSha256: sha256(readFileSync(config)),
   overrides: {},
   named,

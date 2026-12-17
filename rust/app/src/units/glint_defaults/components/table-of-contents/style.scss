@@ -1,0 +1,119 @@
+.toc {
+  flex-direction: column;
+  flex: 0 auto;
+  min-height: 1.4rem;
+  display: flex;
+  overflow-y: hidden;
+}
+
+.toc:has(button.toc-header.collapsed) {
+  flex: none;
+}
+
+ul.toc-content.overflow.collapsed {
+  visibility: hidden;
+  height: 0;
+  margin: 0;
+  overflow: hidden;
+  border-left-color: transparent;
+}
+
+button.toc-header {
+  text-align: left;
+  cursor: pointer;
+  color: var(--dark);
+  background-color: #0000;
+  border: none;
+  align-items: center;
+  padding: 0.15rem 0;
+  display: flex;
+  width: 100%;
+}
+
+button.toc-header h3 {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--gray);
+  display: inline-block;
+}
+
+button.toc-header .fold {
+  opacity: 0.7;
+  margin-left: auto;
+  transition: transform 0.25s ease;
+}
+
+button.toc-header.collapsed .fold {
+  transform: rotate(-90deg);
+}
+
+ul.toc-content.overflow {
+  overscroll-behavior: contain;
+  flex: 0 auto;
+  min-height: 0;
+  max-height: none;
+  margin: 0.65rem 0 0;
+  padding: 0;
+  list-style: none;
+  position: relative;
+  border-left: 1px solid var(--lightgray);
+}
+
+ul.toc-content.overflow > li > a {
+  display: block;
+  color: var(--darkgray);
+  opacity: 0.78;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  padding: 0.24rem 0 0.24rem 0.85rem;
+  margin-left: -1px;
+  border-left: 2px solid transparent;
+  text-decoration: none;
+  transition:
+    opacity 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+ul.toc-content.overflow > li > a:hover {
+  opacity: 1;
+  color: var(--dark);
+}
+
+ul.toc-content.overflow > li > a.in-view {
+  opacity: 1;
+  color: var(--secondary);
+  border-left-color: var(--secondary);
+  font-weight: 600;
+}
+
+ul.toc-content.overflow .depth-0 {
+  padding-left: 0;
+}
+
+ul.toc-content.overflow .depth-1 {
+  padding-left: 0.75rem;
+}
+
+ul.toc-content.overflow .depth-2 {
+  padding-left: 1.5rem;
+}
+
+ul.toc-content.overflow .depth-3 {
+  padding-left: 2.25rem;
+}
+
+ul.toc-content.overflow .depth-4 {
+  padding-left: 3rem;
+}
+
+ul.toc-content.overflow .depth-5 {
+  padding-left: 3.75rem;
+}
+
+ul.toc-content.overflow .depth-6 {
+  padding-left: 4.5rem;
+}

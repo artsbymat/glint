@@ -1,0 +1,181 @@
+name: Glint release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['release-test/**']
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.22'
+          package-manager-cache: false
+      - name: Read the Glint version
+        id: version
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\([0-9]*\.[0-9]*\.[0-9]*\)"$/\1/p' rust/app/Cargo.toml)
+          test -n "$version"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$GITHUB_REF_NAME" = "v$version"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Generate assets from pinned Quartz revision
+        run: bash rust/setup-quartz.sh
+      - name: Package inputs for the Rust builds
+        run: |
+          tar -czf glint-build-inputs.tar.gz \
+            rust/assets-pack rust/component-sources rust/.parity/default-assets \
+            rust/layout-rs/assets.json rust/navigation-rs/assets.json rust/syntax-rs/assets.json \
+            packages/quartz/package.json packages/quartz/quartz/static \
+            packages/quartz/quartz/styles packages/quartz/quartz/components/styles/popover.scss \
+            packages/quartz/quartz/cli/templates/default.yaml packages/quartz/node_modules/pele/dist/esm
+      - uses: actions/upload-artifact@v7
+        with:
+          name: glint-build-inputs
+          path: glint-build-inputs.tar.gz
+          if-no-files-found: error
+
+  binary:
+    name: Build and test ${{ matrix.target }}
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, target: x86_64-unknown-linux-musl, os: linux }
+          - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, os: linux }
+          - { runner: macos-15-intel, target: x86_64-apple-darwin, os: macos }
+          - { runner: macos-15, target: aarch64-apple-darwin, os: macos }
+          - { runner: windows-2025, target: x86_64-pc-windows-msvc, os: windows }
+          - { runner: windows-11-arm, target: aarch64-pc-windows-msvc, os: windows }
+    env:
+      TARGET: ${{ matrix.target }}
+      GLINT_VERSION: ${{ needs.prepare.outputs.version }}
+      ARCHIVE_STEM: glint-v${{ needs.prepare.outputs.version }}-${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: glint-build-inputs
+      - name: Unpack build inputs
+        shell: bash
+        run: |
+          tar -xzf glint-build-inputs.tar.gz
+          mkdir stage dist extracted
+          cp LICENSE stage/
+      - name: Compile with musl on the target architecture
+        if: matrix.os == 'linux'
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work rust:alpine sh -ec '
+            apk add --no-cache build-base
+            export CARGO_TARGET_DIR=/tmp/glint-target
+            cargo build --release --locked --manifest-path rust/app/Cargo.toml --bin glint --target "$1"
+            install -m 755 "$CARGO_TARGET_DIR/$1/release/glint" stage/glint
+          ' sh "$TARGET"
+      - name: Compile for macOS
+        if: matrix.os == 'macos'
+        run: |
+          rustup toolchain install "stable-$TARGET" --profile minimal
+          cargo "+stable-$TARGET" build --release --locked --manifest-path rust/app/Cargo.toml --bin glint --target "$TARGET"
+          cp "rust/app/target/$TARGET/release/glint" stage/glint
+      - name: Compile and test the Windows archive
+        if: matrix.os == 'windows'
+        shell: pwsh
+        run: |
+          rustup toolchain install "stable-$env:TARGET" --profile minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo "+stable-$env:TARGET" build --release --locked --manifest-path rust/app/Cargo.toml --bin glint --target $env:TARGET
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item "rust/app/target/$env:TARGET/release/glint.exe" stage
+          Compress-Archive -Path stage/* -DestinationPath "dist/$env:ARCHIVE_STEM.zip"
+          Expand-Archive "dist/$env:ARCHIVE_STEM.zip" extracted
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, OSArchitecture
+          bash rust/smoke-release.sh extracted/glint.exe $env:GLINT_VERSION
+          exit $LASTEXITCODE
+      - name: Package and test on the host
+        if: matrix.os != 'windows'
+        run: |
+          tar -czf "dist/$ARCHIVE_STEM.tar.gz" -C stage glint LICENSE
+          tar -xzf "dist/$ARCHIVE_STEM.tar.gz" -C extracted
+          uname -sm
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            cat /etc/os-release
+          else
+            sw_vers
+          fi
+          sh rust/smoke-release.sh extracted/glint "$GLINT_VERSION"
+      - name: Test the Linux archive on Alpine
+        if: matrix.os == 'linux'
+        run: |
+          docker run --rm --network none -v "$PWD:/work:ro" alpine:3.23 sh -ec '
+            cat /etc/os-release
+            uname -m
+            mkdir /tmp/extracted
+            tar -xzf "/work/dist/$1.tar.gz" -C /tmp/extracted
+            sh /work/rust/smoke-release.sh /tmp/extracted/glint "$2"
+          ' sh "$ARCHIVE_STEM" "$GLINT_VERSION"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  checksums:
+    needs: binary
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+      - name: Verify the bundle and generate checksums
+        working-directory: dist
+        shell: bash
+        run: |
+          archives=(*.tar.gz *.zip)
+          test "${#archives[@]}" -eq 6
+          sha256sum "${archives[@]}" > SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: glint-release
+          path: dist/*
+          if-no-files-found: error
+
+  draft:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: checksums
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: glint-release
+          path: dist
+      - name: Create a draft GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: dist
+        run: |
+          sha256sum --check SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --draft --title "Glint $GITHUB_REF_NAME" --generate-notes \
+            ./*.tar.gz ./*.zip ./SHA256SUMS

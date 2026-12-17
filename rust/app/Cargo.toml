@@ -1,18 +1,18 @@
 [package]
 name = "quartz-fixture"
-version = "5.5.0"
+version = "0.1.0"
 edition = "2024"
 publish = false
-default-run = "quartz-rs"
-description = "Pure Rust Quartz v5 static site generator (`quartz-rs`) and fixture front door (`quartz-fixture`)"
+default-run = "glint"
+description = "Pure Rust Quartz v5 static site generator (`glint`) and fixture front door (`quartz-fixture`)"
 
 [lib]
 name = "quartz_fixture"
 path = "src/lib.rs"
 
 [[bin]]
-name = "quartz-rs"
-path = "src/bin/quartz_rs.rs"
+name = "glint"
+path = "src/bin/glint.rs"
 
 [[bin]]
 name = "quartz-fixture"

@@ -1,6 +1,7 @@
 use super::*;
 use crate::units::assets::local::PALETTES;
 use crate::units::assets::local::{check_name, component_names, og_files, og_path, safe_dir};
+use crate::units::pipeline::{glint_defaults, glint_design};
 use std::io::{IsTerminal, Write};
 
 fn named(cmd: &'static str) -> Command {
@@ -9,7 +10,7 @@ fn named(cmd: &'static str) -> Command {
 pub(super) fn commands(cli: Command) -> Command {
     cli.subcommand(
         Command::new("component")
-            .about("Manage editable components")
+            .about("Manage editable Glint components")
             .subcommand_required(true)
             .subcommand(Command::new("list"))
             .subcommand(
@@ -38,7 +39,7 @@ pub(super) fn commands(cli: Command) -> Command {
     )
     .subcommand(
         Command::new("plugin")
-            .about("Manage local browser plugins")
+            .about("Manage local Glint browser plugins")
             .subcommand_required(true)
             .subcommand(named("create").about("Scaffold a local browser plugin")),
     )
@@ -88,7 +89,7 @@ pub(super) fn content_choice(cwd: &Path, destination: &Path) -> io::Result<Conte
             destination.display()
         ),
         &[
-            "Empty Quartz",
+            "Empty Glint",
             "Copy an existing folder",
             "Symlink an existing folder",
         ],
@@ -164,7 +165,7 @@ impl ContentInit {
                 fs::create_dir_all(destination)?;
                 return write_if_absent(
                     &destination.join("index.md"),
-                    b"---\ntitle: Welcome to Quartz\npublish: true\n---\n\nThis is a blank Quartz installation created with `quartz-rs`.\n",
+                    b"---\ntitle: Welcome to Glint\npublish: true\n---\n\nThis is a blank Glint installation created with `glint`.\n",
                 );
             }
             Self::Copy(source) => (source, true),
@@ -249,17 +250,11 @@ pub(super) fn template(m: &ArgMatches, root: &Path, interactive: bool) -> io::Re
     let mut cfg: serde_json::Value =
         serde_yaml::from_str(embedded::DEFAULT_CONFIG_YAML).map_err(io::Error::other)?;
     let base = root.join("themes");
-    safe_dir(&base)?;
-    let default = base.join("default");
-    safe_dir(&default)?;
-    write_if_absent(
-        &default.join("theme.yaml"),
-        embedded::DEFAULT_PALETTE.as_bytes(),
-    )?;
+    let mut selected = "default".to_owned();
     let mut title = m.get_one::<String>("title").cloned();
     if interactive {
         if title.is_none() {
-            title = Some(input("Site title", "Quartz 5")?);
+            title = Some(input("Site title", "Glint")?);
         }
         let preset = choice(
             "Preset",
@@ -294,16 +289,7 @@ pub(super) fn template(m: &ArgMatches, root: &Path, interactive: bool) -> io::Re
             "Publishing",
             &["Only notes with publish: true", "All notes except drafts"],
         )? == 0;
-        if theme > 0 {
-            let selected = &themes[theme];
-            if let Some((_, data)) = PALETTES.iter().find(|(id, _)| *id == selected) {
-                let dir = base.join(selected);
-                safe_dir(&dir)?;
-                write_if_absent(&dir.join("theme.yaml"), data.as_bytes())?;
-                write_if_absent(&dir.join("style.scss"), b"// Theme styles\n")?;
-            }
-            cfg["configuration"]["theme"]["name"] = selected.clone().into();
-        }
+        selected = themes[theme].clone();
         for entry in cfg["plugins"].as_array_mut().unwrap() {
             let name = entry["source"]
                 .as_str()
@@ -331,6 +317,19 @@ pub(super) fn template(m: &ArgMatches, root: &Path, interactive: bool) -> io::Re
             entry["enabled"] = enabled.into();
         }
     }
+    if let Some((_, data)) = PALETTES.iter().find(|(id, _)| *id == selected) {
+        safe_dir(&base)?;
+        let dir = base.join(&selected);
+        safe_dir(&dir)?;
+        write_if_absent(&dir.join("theme.yaml"), data.as_bytes())?;
+    }
+    cfg["configuration"]["theme"]["name"] = selected.into();
+    cfg.as_object_mut().unwrap().remove("layout");
+    if glint_design(&cfg) {
+        cfg["configuration"]["theme"]["typography"] = glint_defaults()["typography"].clone();
+        cfg["layout"] = glint_defaults()["layout"].clone();
+    }
+    cfg["configuration"]["pageTitle"] = "Glint".into();
     if let Some(t) = title {
         cfg["configuration"]["pageTitle"] = t.into();
     }
@@ -342,14 +341,18 @@ pub(super) fn template(m: &ArgMatches, root: &Path, interactive: bool) -> io::Re
         .unwrap()
         .iter()
         .map(|entry| {
-            (
-                entry["source"].as_str().unwrap().to_owned(),
-                entry["enabled"].clone(),
-            )
+            (entry["source"].as_str().unwrap().to_owned(), {
+                let enabled = entry["enabled"].clone();
+                let layout = &glint_defaults()["plugins"][entry["source"].as_str().unwrap()];
+                if glint_design(&cfg) && !layout.is_null() {
+                    serde_json::json!({"enabled": enabled, "layout": layout})
+                } else {
+                    enabled
+                }
+            })
         })
         .collect();
     cfg["plugins"] = serde_json::Value::Object(switches);
-    cfg.as_object_mut().unwrap().remove("layout");
     serde_yaml::to_string(&cfg).map_err(io::Error::other)
 }
 
@@ -358,8 +361,7 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
     let mut names = component_names();
     names.insert("og");
     if action == "list" {
-        let config = root.join("quartz.config.yaml");
-        let cfg = if config.is_file() {
+        let cfg = if let Some(config) = find_config(root) {
             Some(PipelineConfig::load_from(&config, None, None)?)
         } else {
             None
@@ -407,20 +409,34 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
             dir.join("script.js"),
             "// pluginOptions contains the merged YAML options.\ndocument.addEventListener('nav', () => {\n  // Initialize on each page. Register cleanup via window.addCleanup.\n})\n",
         )?;
-        println!("Add under plugins in quartz.config.yaml\n  ./plugins/{name}: true");
+        println!("Add under plugins in glint.config.yaml\n  ./plugins/{name}: true");
         return Ok(());
     }
     if !names.contains(name.as_str()) {
         return Err(io::Error::other(
-            "Unknown component. Run quartz-rs component list",
+            "Unknown component. Run glint component list",
         ));
     }
     if action == "eject" && m.get_flag("html") && name != "og" {
         return Err(io::Error::other("--html requires og"));
     }
+    let config = if name == "og" || action == "eject" {
+        match find_config(root) {
+            Some(path) => crate::units::pipeline::parse_config(&fs::read(path)?)?,
+            None if name == "og" => {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "Config file not found: glint.config.yaml",
+                ));
+            }
+            None => serde_json::Value::Null,
+        }
+    } else {
+        serde_json::Value::Null
+    };
+    let glint = glint_design(&config);
     let dir = if name == "og" {
-        let cfg = PipelineConfig::load_from(&root.join("quartz.config.yaml"), None, None)?;
-        let path = og_path(root, &cfg.raw_config)?;
+        let path = og_path(root, &config)?;
         if action == "eject" {
             if m.get_flag("style") || m.get_flag("script") {
                 return Err(io::Error::other(
@@ -432,12 +448,10 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
             if m.get_flag("html") {
                 let dir = path.parent().unwrap().join("og");
                 safe_dir(&dir)?;
-                for (name, source) in [
-                    ("template.html", include_str!("../units/og/template.html")),
-                    ("style.css", include_str!("../units/og/style.css")),
-                ] {
+                for name in ["template.html", "style.css"] {
                     let file = dir.join(name);
                     if !file.try_exists()? {
+                        let source = embedded::og_source(glint, &format!("og/{name}"));
                         fs::File::create_new(file)?.write_all(source.as_bytes())?;
                     }
                 }
@@ -445,7 +459,8 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
                 println!("HTML and CSS in {}", dir.display());
                 return Ok(());
             } else {
-                fs::File::create_new(&path)?.write_all(include_bytes!("../units/og.yaml"))?;
+                fs::File::create_new(&path)?
+                    .write_all(embedded::og_source(glint, "og.yaml").as_bytes())?;
             }
             println!("Exported {}", path.display());
             return Ok(());
@@ -495,13 +510,15 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
         return Ok(());
     }
     let mut exports = vec![];
-    for (flag, file) in [("style", "style.scss"), ("script", "script.js")] {
+    for (flag, file) in [
+        ("style", "style.scss"),
+        ("script", "script.js"),
+        ("script", "extra.js"),
+    ] {
         if (m.get_flag("style") || m.get_flag("script")) && !m.get_flag(flag) {
             continue;
         }
-        if let Some(bytes) =
-            embedded::lookup(embedded::COMPONENT_SOURCES, &format!("{name}/{file}"))
-        {
+        if let Some(bytes) = embedded::component_source(glint, &format!("{name}/{file}")) {
             let target = dir.join(file);
             if target.try_exists()? {
                 return Err(io::Error::other(
@@ -509,7 +526,11 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
                 ));
             }
             exports.push((target, bytes));
-        } else if m.get_flag(flag) {
+        } else if file != "extra.js"
+            && m.get_flag(flag)
+            && !(flag == "script"
+                && embedded::component_source(glint, &format!("{name}/extra.js")).is_some())
+        {
             return Err(io::Error::other(format!(
                 "No built-in {flag} for this component"
             )));

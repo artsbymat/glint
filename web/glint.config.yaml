@@ -1,0 +1,98 @@
+configuration:
+  pageTitle: Glint
+  pageTitleSuffix: ""
+  enableSPA: true
+  enablePopovers: true
+  analytics:
+    provider: plausible
+  locale: en-US
+  baseUrl: artsbymat.github.io/glint
+  ignorePatterns:
+    - private
+    - templates
+    - .obsidian
+  theme:
+    fontOrigin: googleFonts
+    cdnCaching: true
+    typography:
+      header: Plus Jakarta Sans
+      body: Inter
+      code: JetBrains Mono
+    name: default
+  links:
+    markdownLinkResolution: shortest
+  contentIndex:
+    enableSiteMap: true
+    enableRSS: true
+plugins:
+  created-modified-date: true
+  syntax-highlighting: true
+  obsidian-flavored-markdown: true
+  github-flavored-markdown: true
+  table-of-contents:
+    layout:
+      position: right
+      priority: 10
+  description: true
+  latex: true
+  explicit-publish: false
+  unlisted-pages: true
+  encrypted-pages: true
+  alias-redirects: true
+  short-permalinks: true
+  favicon: true
+  og-image: true
+  cname: true
+  canvas-page: true
+  content-page: true
+  folder-page: true
+  tag-page: true
+  explorer:
+    layout:
+      position: left
+      priority: 50
+  graph:
+    layout:
+      position: right
+      priority: 25
+  search:
+    layout:
+      position: left
+      priority: 20
+      group: toolbar
+      groupOptions:
+        grow: true
+  backlinks:
+    layout:
+      position: right
+      priority: 40
+  article-title: true
+  content-meta: true
+  tag-list: false
+  page-title:
+    layout:
+      position: left
+      priority: 10
+  darkmode:
+    layout:
+      position: left
+      priority: 30
+      group: toolbar
+  reader-mode:
+    layout:
+      position: left
+      priority: 35
+      group: toolbar
+  breadcrumbs: true
+  comments: false
+  footer: true
+  recent-notes: false
+  spacer: true
+  bases-page: true
+  note-properties: true
+layout:
+  groups:
+    toolbar:
+      priority: 25
+      direction: row
+      gap: 0.5rem

@@ -1,0 +1,13 @@
+colorScheme: darkMode
+colors: {}
+titleFont: null
+bodyFont: null
+icon: null
+showIcon: true
+showDate: true
+showTags: true
+showDescription: true
+padding: 56
+gap: 20
+titleSize: 64
+descriptionSize: 30
