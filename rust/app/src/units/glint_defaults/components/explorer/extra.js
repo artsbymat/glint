@@ -1,4 +1,19 @@
-const folderPageObserver = new MutationObserver(markCurrentFolder);
+const explorerObserver = new MutationObserver(updateExplorerItems);
+
+function updateExplorerItems() {
+  markCurrentFolder();
+
+  const pages = document.querySelectorAll(
+    '.explorer-ul .nav-file-title:is([data-path$=".canvas" i], [data-path$=".base" i])',
+  );
+  for (const page of pages) {
+    if (page.querySelector(".explorer-page-type")) continue;
+    const badge = document.createElement("span");
+    badge.className = "explorer-page-type";
+    badge.textContent = page.dataset.path.toLowerCase().endsWith(".canvas") ? "Canvas" : "Bases";
+    page.append(badge);
+  }
+}
 
 function markCurrentFolder() {
   const isFolderPage = document.querySelector('.center > [data-quartz-plugin="folder-page"]');
@@ -15,11 +30,11 @@ function markCurrentFolder() {
 }
 
 function followExplorerRender() {
-  folderPageObserver.disconnect();
+  explorerObserver.disconnect();
   for (const list of document.querySelectorAll(".explorer-ul")) {
-    folderPageObserver.observe(list, { childList: true, subtree: true });
+    explorerObserver.observe(list, { childList: true });
   }
-  markCurrentFolder();
+  updateExplorerItems();
 }
 
 document.addEventListener("nav", followExplorerRender);

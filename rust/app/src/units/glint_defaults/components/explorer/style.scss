@@ -145,6 +145,17 @@ button.desktop-explorer h2 {
   background-color: transparent;
 }
 
+.explorer-content .explorer-page-type {
+  display: inline-block;
+  margin-inline-start: 0.45em;
+  padding-inline: 0.35em;
+  border: 1px solid var(--lightgray);
+  border-radius: 4px;
+  color: var(--gray);
+  font-size: 0.75em;
+  line-height: 1.25;
+}
+
 .explorer-content .folder-outer {
   visibility: collapse;
   grid-template-rows: 0fr;
