@@ -6,6 +6,12 @@ is parity with the [original Quartz documentation site](https://quartz.jzhao.xyz
 under Quartz's default configuration. The upstream `docs` preset is a secondary
 baseline. Full parity is in progress.
 
+## Install Glint
+
+Download the archive for your OS and processor from [GitHub Releases](https://github.com/artsbymat/quartz-rs/releases).
+Extract it and run `./glint --version` on macOS or Linux, or `.\glint.exe --version` in PowerShell.
+See the [installation guide](web/content/start/installation.md) for archive names.
+
 ## Build from source
 
 Install Rust, Git, Bash, Node.js 22.22 or later, and npm 10.9.2 or later. On a

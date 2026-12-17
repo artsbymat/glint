@@ -13,7 +13,7 @@ use std::process::ExitCode;
 mod custom;
 pub fn command() -> Command {
     let cli = Command::new("glint")
-        .version(embedded::QUARTZ_VERSION)
+        .version(env!("CARGO_PKG_VERSION"))
         .about("Glint static site generator in Rust")
         .subcommand_required(true)
         .arg_required_else_help(true)
@@ -526,7 +526,7 @@ pub fn run_info(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
     if m.get_flag("json") {
         let out = serde_json::json!({
             "name": "glint",
-            "version": embedded::QUARTZ_VERSION,
+            "version": env!("CARGO_PKG_VERSION"),
             "os": std::env::consts::OS,
             "arch": std::env::consts::ARCH,
             "runtime": "pure-rust",
@@ -539,7 +539,7 @@ pub fn run_info(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
     } else {
         println!(
             "glint v{} ({}/{}, pure-rust, zero Node.js)",
-            embedded::QUARTZ_VERSION,
+            env!("CARGO_PKG_VERSION"),
             std::env::consts::OS,
             std::env::consts::ARCH
         );

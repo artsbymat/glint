@@ -1,26 +1,34 @@
 ---
 title: Installation
-description: Build the glint CLI from source and verify your environment.
+description: Download Glint for Windows, macOS, or Linux, or build it from source.
 publish: true
 tags:
   - getting-started
 ---
 
-Once compiled, **Glint** runs as a single standalone binary with **no Node.js dependency at runtime**. You only need build tools if you are compiling `glint` from source.
+## Option 1: Download Glint
 
-## Option 1: Use an existing `glint` binary
+Open [GitHub Releases](https://github.com/artsbymat/quartz-rs/releases) and choose the archive for your machine under the release's **Assets**. Replace `<version>` with the release version, such as `0.1.0`.
 
-If you already have a compiled `glint` executable on your machine, place it somewhere in your `PATH` (or call it directly by path) and check that it runs:
+| System | Processor | Archive |
+| :--- | :--- | :--- |
+| Windows | x64 (Intel or AMD) | `glint-v<version>-x86_64-pc-windows-msvc.zip` |
+| Windows | ARM64 | `glint-v<version>-aarch64-pc-windows-msvc.zip` |
+| macOS | Intel | `glint-v<version>-x86_64-apple-darwin.tar.gz` |
+| macOS | Apple Silicon | `glint-v<version>-aarch64-apple-darwin.tar.gz` |
+| Linux | x64 (Intel or AMD) | `glint-v<version>-x86_64-unknown-linux-musl.tar.gz` |
+| Linux | ARM64 | `glint-v<version>-aarch64-unknown-linux-musl.tar.gz` |
 
-```sh
-glint --version
-```
+Check **Settings → System → About** on Windows, **About This Mac** on macOS, or run `uname -m` on Linux to identify your processor. Linux reports `x86_64` for x64 or `aarch64` for ARM64.
 
-You can also inspect your environment and active configuration anytime with:
+Extract the archive, open a terminal in that folder, and check the executable:
 
-```sh
-glint info
-```
+- **Windows (PowerShell)** — `.\glint.exe --version`
+- **macOS and Linux** — `./glint --version`
+
+Glint runs without Rust or Node.js installed. To use `glint` from any folder, place the executable in a directory on your `PATH`. The release includes a `SHA256SUMS` file for verifying the downloaded archive.
+
+The release workflow tests Windows Server 2025 x64, Windows 11 ARM64, macOS 15 on Intel and Apple Silicon, and Ubuntu 24.04 and Alpine 3.23 on both Linux architectures. See the release workflow logs for the exact runner versions used to test a given release.
 
 ## Option 2: Build from source
 
@@ -53,7 +61,7 @@ The compiled executable will be at:
 - Release build: `rust/app/target/release/glint`
 
 > [!note] Why does setup need Node.js if Glint doesn't?
-> `setup-quartz.sh` prepares and bundles the browser scripts, styles, and locale assets that get compiled directly inside the `glint` binary. After that build finishes, you can copy and run `glint` on any machine without Node.js installed.
+> `setup-quartz.sh` prepares and bundles the browser scripts, styles, and locale assets that get compiled directly inside the `glint` binary. After that build finishes, you can copy and run `glint` on a machine with a compatible OS and architecture.
 
 ### Verify the build
 
