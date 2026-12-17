@@ -274,6 +274,33 @@ function initScript({ fixedNow }) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+
+  let d3;
+  Object.defineProperty(window, 'd3', {
+    configurable: true,
+    set(value) { d3 = value; },
+    get() {
+      if (d3?.forceSimulation) {
+        const { forceSimulation } = d3;
+        d3.forceSimulation = (nodes) => {
+          // Use D3's deterministic starting positions and skip wall-clock ticks.
+          for (const node of nodes) {
+            node.x = NaN;
+            node.y = NaN;
+          }
+          const simulation = forceSimulation(nodes).stop();
+          simulation.restart = () => {
+            simulation.tick(300);
+            window.__visualGraphTicks = 300;
+            return simulation;
+          };
+          return simulation;
+        };
+        Object.defineProperty(window, 'd3', { configurable: true, writable: true, value: d3 });
+      }
+      return d3;
+    },
+  });
 }
 
 function rgbFromCss(value) {
@@ -745,7 +772,7 @@ async function main() {
       browserVersion,
       playwright: '1.66.0',
       fixedNow: FIXED_NOW,
-      graphCapture: 'Seeded randomness with browser-timed D3 simulation',
+      graphCapture: 'D3 default initial positions and 300 synchronous force ticks',
       visualAssetsDir: path.relative(repoRoot, VISUAL_ASSETS_DIR),
       externalRouting: {
         fonts: 'fonts.googleapis.com/css2 -> local font stylesheet and TTF files',
