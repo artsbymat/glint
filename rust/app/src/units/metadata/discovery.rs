@@ -1,21 +1,38 @@
+use globset::{GlobBuilder, GlobSetBuilder};
 use ignore::WalkBuilder;
 use paths_rs::port::content_candidate;
 use serde_json::Value;
 use std::{io, path::Path};
 
 pub fn discover(root: &Path, config: &Value) -> io::Result<Value> {
+    discover_with_dirs(root, config, |_| {})
+}
+pub(crate) fn discover_with_dirs(
+    root: &Path,
+    config: &Value,
+    mut visit: impl FnMut(&Path),
+) -> io::Result<Value> {
     let ignored: Vec<String> =
         serde_json::from_value(config["configuration"]["ignorePatterns"].clone())?;
-    // The fixture has literal names, relative to the root. Fail closed on new glob syntax.
-    if ignored
-        .iter()
-        .any(|p| p.contains(['*', '?', '[', '{', '!']))
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "unsupported ignore glob",
-        ));
+    let mut patterns = GlobSetBuilder::new();
+    let mut exclude = Vec::new();
+    for raw in &ignored {
+        let (pattern, deny) = raw
+            .strip_prefix('!')
+            .map_or((raw.as_str(), true), |p| (p, false));
+        let pattern = pattern.trim_start_matches("./").trim_end_matches('/');
+        if pattern.is_empty() {
+            continue;
+        }
+        let glob = GlobBuilder::new(pattern)
+            .literal_separator(true)
+            .backslash_escape(true)
+            .build()
+            .map_err(io::Error::other)?;
+        patterns.add(glob);
+        exclude.push(deny);
     }
+    let patterns = patterns.build().map_err(io::Error::other)?;
     let mut all = Vec::new();
     let mut dotted = Vec::new();
     let walk = WalkBuilder::new(root)
@@ -28,6 +45,9 @@ pub fn discover(root: &Path, config: &Value) -> io::Result<Value> {
         .build();
     for entry in walk {
         let entry = entry.map_err(io::Error::other)?;
+        if entry.file_type().is_some_and(|t| t.is_dir()) {
+            visit(entry.path());
+        }
         if !entry.file_type().is_some_and(|t| t.is_file()) {
             continue;
         }
@@ -38,10 +58,19 @@ pub fn discover(root: &Path, config: &Value) -> io::Result<Value> {
             .to_str()
             .ok_or(io::ErrorKind::InvalidData)?
             .to_string();
-        if !content_candidate(path.clone(), ignored.clone(), false).map_err(io::Error::other)? {
+        // Match the file and its directory prefixes relative to the content root.
+        // Later rules override earlier ones, without bypassing .gitignore or hidden files.
+        let matched = Path::new(&path)
+            .ancestors()
+            .take_while(|p| !p.as_os_str().is_empty())
+            .filter_map(|p| patterns.matches(p).last().copied())
+            .max();
+        if matched.is_some_and(|i| exclude[i])
+            || !content_candidate(path.clone(), Vec::new(), false).map_err(io::Error::other)?
+        {
             continue;
         }
-        if content_candidate(path.clone(), ignored.clone(), true).map_err(io::Error::other)? {
+        if content_candidate(path.clone(), Vec::new(), true).map_err(io::Error::other)? {
             dotted.push(path.clone());
         }
         all.push(path);
@@ -80,6 +109,49 @@ fn fixture_rules_and_gitignore() {
     assert_eq!(
         got["all"],
         serde_json::json!(["a.md", "bare", "nested/private/b.md"])
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn relative_globs_and_negation() {
+    let root = std::env::temp_dir().join(format!("quartz-globs-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    for name in [
+        "a.tmp",
+        "sub/b.tmp",
+        "notes/a.md",
+        "notes/b.md",
+        "notes/c.md",
+        "drafts/t.md",
+        "sub/drafts/t.md",
+        "private/a.md",
+        "nested/private/b.md",
+        "other.md",
+        "important.md",
+        "ab1.rs",
+        "abx.rs",
+        "ab12.rs",
+        "ab3.js",
+    ] {
+        let file = root.join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "").unwrap();
+    }
+    let config = serde_json::json!({"configuration":{"ignorePatterns":[
+        "**/*.tmp","notes/{a,b}.md","**/drafts/**","*.md","!important.md",
+        "private","ab[0-9].rs","ab?.js"
+    ]}});
+    let got = discover(&root, &config).unwrap();
+    assert_eq!(
+        got["all"],
+        serde_json::json!([
+            "ab12.rs",
+            "abx.rs",
+            "important.md",
+            "nested/private/b.md",
+            "notes/c.md"
+        ])
     );
     std::fs::remove_dir_all(root).unwrap();
 }
