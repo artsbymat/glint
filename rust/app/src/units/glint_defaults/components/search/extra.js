@@ -14,6 +14,39 @@ document.addEventListener("nav", () => {
   }
 });
 
+const previewObserver = new MutationObserver((records) => {
+  for (const { target: panel, addedNodes } of records) {
+    for (const preview of addedNodes) {
+      if (!(preview instanceof HTMLElement) || !preview.matches(".preview-inner")) continue;
+      const originalScroll = panel.scrollTop;
+      // Quartz queues its own scroll in the same frame before the observer runs.
+      requestAnimationFrame(() => {
+        if (!panel.isConnected || preview.parentElement !== panel || !panel.clientHeight) return;
+        const first = preview.querySelector(".highlight")?.getClientRects()[0];
+        if (!first) return;
+
+        const top = panel.getBoundingClientRect().top + panel.clientTop;
+        const firstTop = first.top + panel.scrollTop - top;
+        const firstBottom = firstTop + first.height;
+        panel.scrollTop =
+          firstTop < originalScroll || firstBottom > originalScroll + panel.clientHeight
+            ? Math.max(0, firstTop - 12)
+            : originalScroll;
+      });
+    }
+  }
+});
+
+function followSearchPreviews() {
+  previewObserver.disconnect();
+  for (const panel of document.querySelectorAll(".search-preview")) {
+    previewObserver.observe(panel, { childList: true, subtree: true });
+  }
+}
+
+document.addEventListener("nav", followSearchPreviews);
+followSearchPreviews();
+
 let previousMove;
 let pendingResult;
 let hoverTimer;
