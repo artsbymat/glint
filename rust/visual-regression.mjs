@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Stage 1 visual regression capture for Quartz (original) and quartz-rs.
+// Stage 1 visual regression capture for Quartz (original) and glint.
 // Usage:
 //   node rust/visual-regression.mjs --profile docs --js-dir <original-build> \
 //     --rs-dir <rust-build> --out <ignored-output-dir> [--pages a,b] [--repeat-pages a,b]
@@ -188,7 +188,7 @@ function localVisualAsset(pathname) {
 }
 
 // External CDN resources are fulfilled from pinned local copies so original
-// Quartz and quartz-rs render with identical fonts/math/graph assets offline.
+// Quartz and glint render with identical fonts/math/graph assets offline.
 function mapExternalAsset(url) {
   const host = url.hostname;
   const pathname = url.pathname;

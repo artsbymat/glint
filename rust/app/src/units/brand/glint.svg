@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">glint logo</title>
+  <defs>
+    <linearGradient id="tileGrad" x1="24" y1="24" x2="232" y2="232" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F7ECE6"/>
+      <stop offset="100%" stop-color="#E4CAC0"/>
+    </linearGradient>
+    <linearGradient id="wakeGrad" x1="46" y1="46" x2="208" y2="208" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F4BF7A"/>
+      <stop offset="55%" stop-color="#E58559"/>
+      <stop offset="100%" stop-color="#D46045"/>
+    </linearGradient>
+    <linearGradient id="coreGrad" x1="98" y1="98" x2="188" y2="188" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#45363D"/>
+      <stop offset="100%" stop-color="#221A1F"/>
+    </linearGradient>
+    <linearGradient id="coreFacet" x1="122" y1="98" x2="188" y2="164" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5E4A53"/>
+      <stop offset="100%" stop-color="#35282E"/>
+    </linearGradient>
+  </defs>
+  <!-- Soft tactile squircle tile -->
+  <path d="M72 24H184A48 48 0 0 1 232 72V184A48 48 0 0 1 184 232H72A48 48 0 0 1 24 184V72A48 48 0 0 1 72 24Z" fill="url(#tileGrad)"/>
+  <!-- Subtle inner top bevel highlight (app-icon tactile feel) -->
+  <path d="M72 25.5H184A46.5 46.5 0 0 1 230.5 72V184A46.5 46.5 0 0 1 184 230.5H72A46.5 46.5 0 0 1 25.5 184V72A46.5 46.5 0 0 1 72 25.5Z" fill="none" stroke="#FFFFFF" stroke-opacity="0.65" stroke-width="2"/>
+  <!-- Soft fiery Rust-amber meteor wake -->
+  <path d="M46 46L154 75L208 129L208 208L129 208L75 154Z" fill="url(#wakeGrad)"/>
+  <!-- Deep obsidian faceted crystal meteor core -->
+  <path d="M98 98L146 98L188 140L188 188L140 188L98 146Z" fill="url(#coreGrad)"/>
+  <!-- Subtle upper-right crystal facet plane -->
+  <path d="M122 98L146 98L188 140L188 164L144 120Z" fill="url(#coreFacet)"/>
+</svg>

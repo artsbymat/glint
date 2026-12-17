@@ -54,6 +54,44 @@ fn read_quartz_version(repo_root: Option<&Path>) -> String {
     super::embedded::QUARTZ_VERSION.to_string()
 }
 
+pub(crate) fn glint_design(config: &Value) -> bool {
+    config["configuration"]["theme"]["name"]
+        .as_str()
+        .is_some_and(|name| !name.is_empty() && name != "quartz")
+}
+
+pub(crate) fn glint_defaults() -> &'static Value {
+    static DEFAULTS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    DEFAULTS.get_or_init(|| {
+        serde_yaml::from_str(include_str!("glint_defaults/design.yaml"))
+            .expect("valid embedded Glint design")
+    })
+}
+
+fn apply_glint_layout(config: &mut Value) {
+    use super::assets::local::merge;
+    let defaults = glint_defaults();
+    let mut layout = defaults["layout"].clone();
+    if !config["layout"].is_null() {
+        merge(&mut layout, config["layout"].take());
+    }
+    config["layout"] = layout;
+    for entry in config["plugins"].as_array_mut().into_iter().flatten() {
+        let Some(name) = entry["source"].as_str() else {
+            continue;
+        };
+        let mut layout =
+            defaults["plugins"][name.strip_prefix("@quartz-community/").unwrap_or(name)].clone();
+        if layout.is_null() {
+            continue;
+        }
+        if !entry["layout"].is_null() {
+            merge(&mut layout, entry["layout"].take());
+        }
+        entry["layout"] = layout;
+    }
+}
+
 pub fn extract_footer_config_portable(
     config: &Value,
     repo_root: Option<&Path>,
@@ -70,7 +108,13 @@ pub fn extract_footer_config_portable(
                 .filter_map(|(k, v)| v.as_str().map(|url| (k.clone(), url.to_string())))
                 .collect()
         })
-        .unwrap_or_default();
+        .unwrap_or_else(|| {
+            if glint_design(config) && opts.get("links").is_none() {
+                vec![("GitHub".into(), "https://github.com/artsbymat/glint".into())]
+            } else {
+                Vec::new()
+            }
+        });
     let message = opts["message"].as_str().map(str::to_string);
     let display_class = match entry["layout"]["display"].as_str() {
         Some("mobile-only") => "mobile-only".into(),
@@ -103,7 +147,11 @@ pub(crate) fn parse_config(raw: &[u8]) -> io::Result<Value> {
     } else {
         let text = std::str::from_utf8(raw).map_err(io::Error::other)?;
         let parsed = parse_fixture(text.to_owned()).map_err(io::Error::other)?;
-        serde_json::from_str(&parsed)?
+        let mut config = serde_json::from_str(&parsed)?;
+        if glint_design(&config) {
+            apply_glint_layout(&mut config);
+        }
+        config
     };
     if let Some(entries) = config["plugins"].as_array_mut() {
         for entry in entries {
@@ -135,6 +183,19 @@ fn expand_plugins(cfg: &mut Value) -> io::Result<()> {
     use super::assets::local::{check_name, merge};
     let mut defaults: Value =
         serde_yaml::from_str(super::embedded::DEFAULT_CONFIG_YAML).map_err(io::Error::other)?;
+    let glint = glint_design(cfg);
+    if glint {
+        merge(&mut defaults["layout"], glint_defaults()["layout"].clone());
+        for entry in defaults["plugins"].as_array_mut().unwrap() {
+            let layout = &glint_defaults()["plugins"][entry["source"].as_str().unwrap()];
+            if !layout.is_null() {
+                merge(&mut entry["layout"], layout.clone());
+            }
+            if entry["source"] == "footer" {
+                entry["options"].as_object_mut().unwrap().remove("links");
+            }
+        }
+    }
     let entries = defaults["plugins"].as_array_mut().unwrap();
     let mut seen = std::collections::HashSet::new();
     for (key, value) in cfg["plugins"].as_object_mut().unwrap() {
@@ -318,21 +379,27 @@ impl PipelineConfig {
         {
             return Vec::new();
         }
-        let created_with = label(&self.locale, "footer");
-        let version_label = if fc.version.is_empty() {
-            "Quartz".to_string()
-        } else {
-            format!("Quartz v{}", fc.version)
-        };
-        let mut children = vec![json!({
-            "t": "p",
-            "c": [
-                format!("{created_with} "),
-                {"t": "a", "p": {"href": "https://quartz.jzhao.xyz/"}, "c": version_label},
-                format!(" \u{00a9} {year}")
-            ]
-        })];
-        if let Some(msg) = &fc.message {
+        let glint = glint_design(&self.raw_config);
+        let mut children = Vec::new();
+        if !glint {
+            let created_with = label(&self.locale, "footer");
+            let version_label = if fc.version.is_empty() {
+                "Quartz".to_string()
+            } else {
+                format!("Quartz v{}", fc.version)
+            };
+            children.push(json!({
+                "t": "p",
+                "c": [
+                    format!("{created_with} "),
+                    {"t": "a", "p": {"href": "https://quartz.jzhao.xyz/"}, "c": version_label},
+                    format!(" \u{00a9} {year}")
+                ]
+            }));
+        }
+        if let Some(msg) = fc.message.as_deref().or(glint
+            .then_some(r#"Created with <a href="https://artsbymat.github.io/glint">Glint</a>"#))
+        {
             children.push(json!({
                 "t": "p",
                 "p": {"className": "footer-message", "dangerouslySetInnerHTML": {"__html": msg}}
@@ -745,7 +812,7 @@ fn suggest_plugin(name: &str) -> Option<&'static str> {
         .map(|(_, cand)| cand)
 }
 
-/// Validates parsed `quartz.config.yaml` entries for common typos or unsupported
+/// Validates parsed project configuration entries for common typos or unsupported
 /// settings without breaking compatibility with older list-based configs.
 pub(crate) fn validate_config_warnings(config: &Value, project_root: Option<&Path>) -> Vec<String> {
     let mut warnings = Vec::new();
@@ -758,7 +825,9 @@ pub(crate) fn validate_config_warnings(config: &Value, project_root: Option<&Pat
         ));
     }
     if let Some(name) = theme["name"].as_str().filter(|s| !s.is_empty()) {
-        let builtin = matches!(name, "default" | "catppuccin" | "nord" | "tokyo-night");
+        let builtin = super::assets::local::PALETTES
+            .iter()
+            .any(|(id, _)| *id == name);
         let has_local = project_root
             .is_some_and(|root| root.join("themes").join(name).join("theme.yaml").is_file());
         if !builtin && !has_local {
@@ -806,6 +875,43 @@ mod tests {
         let actual = cfg.render_not_found_html().unwrap();
         assert!(actual.contains("<title>Not Found</title>"));
         assert!(actual.contains(r#"<body data-slug="404" data-basepath>"#));
+    }
+
+    #[test]
+    fn glint_footer_replaces_explicit_messages_and_links() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut cfg = PipelineConfig::load(&repo).unwrap();
+        for options in [
+            "message: A project footer, links: {About: 'https://example.com/about'}",
+            "options: {message: A project footer, links: {About: 'https://example.com/about'}}",
+        ] {
+            cfg.raw_config = parse_config(
+                format!(
+                    "configuration: {{theme: {{name: nord}}}}\nplugins:\n  footer: {{{options}}}"
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+            cfg.footer = extract_footer_config(&cfg.raw_config, &repo);
+            let footer = cfg.footer_vnodes(2026, "content");
+            assert_eq!(
+                footer[0]["c"][0]["p"]["dangerouslySetInnerHTML"]["__html"],
+                "A project footer"
+            );
+            let links = footer[0]["c"][1]["c"].as_array().unwrap();
+            assert_eq!(links.len(), 1);
+            assert_eq!(links[0]["c"]["c"], "About");
+        }
+        cfg.raw_config = parse_config(
+            b"configuration: {theme: {name: default}}\nplugins: {footer: {links: {}}}",
+        )
+        .unwrap();
+        assert!(
+            extract_footer_config(&cfg.raw_config, &repo)
+                .unwrap()
+                .links
+                .is_empty()
+        );
     }
 
     #[test]

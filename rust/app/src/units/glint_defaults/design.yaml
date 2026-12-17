@@ -1,0 +1,23 @@
+typography:
+  header: Plus Jakarta Sans
+  body: Inter
+  code: JetBrains Mono
+layout:
+  groups:
+    toolbar:
+      priority: 25
+      direction: row
+      gap: 0.5rem
+plugins:
+  page-title: { position: left, priority: 10 }
+  search:
+    position: left
+    priority: 20
+    group: toolbar
+    groupOptions: { grow: true }
+  darkmode: { position: left, priority: 30, group: toolbar }
+  reader-mode: { position: left, priority: 35, group: toolbar }
+  explorer: { position: left, priority: 50 }
+  table-of-contents: { position: right, priority: 10 }
+  graph: { position: right, priority: 25 }
+  backlinks: { position: right, priority: 40 }

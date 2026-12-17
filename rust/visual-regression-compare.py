@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare Stage 1 visual-regression captures for Quartz and quartz-rs.
+"""Compare Stage 1 visual-regression captures for Quartz and glint.
 
 Similarity = 1 - mean(abs(RGB_quartz - RGB_rust)) / 255, over a union canvas
 padded with each side's page background when dimensions differ.
@@ -185,7 +185,7 @@ def resize_panel(image, max_w, max_h):
 def side_by_side(q_arr, r_arr, vis, out_path, max_w=620, max_h=1100):
     panels = [
         ("Quartz (asli)", Image.fromarray(q_arr, mode="RGB")),
-        ("quartz-rs", Image.fromarray(r_arr, mode="RGB")),
+        ("glint", Image.fromarray(r_arr, mode="RGB")),
         ("Diff x8", Image.fromarray(diff_heatmap(vis), mode="RGB")),
     ]
     panels = [(label, resize_panel(img, max_w, max_h)) for label, img in panels]

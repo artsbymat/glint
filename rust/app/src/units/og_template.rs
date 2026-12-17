@@ -1,6 +1,7 @@
 use super::{OgFontBank, OgThemeColors, fontdb};
 use crate::units::assets::local::{merge, og_files, validate};
 use crate::units::assets::{font_name, resolve_font_spec};
+use crate::units::{embedded, pipeline};
 use serde_json::Value;
 use sha2::Digest;
 use std::{fs, io, path::Path, sync::Arc};
@@ -35,12 +36,13 @@ pub(crate) struct Template {
 
 impl Template {
     pub fn load(path: &Path, cfg: &Value) -> io::Result<Self> {
-        let mut settings: Value =
-            serde_yaml::from_str(include_str!("og.yaml")).map_err(io::Error::other)?;
+        let glint = pipeline::glint_design(cfg);
+        let mut settings: Value = serde_yaml::from_str(embedded::og_source(glint, "og.yaml"))
+            .map_err(io::Error::other)?;
         let mut colors = serde_json::to_value(OgThemeColors::default())?;
         let files = og_files(path)?;
         // Legacy html: false can still disable a local template.
-        settings["html"] = files.iter().any(|file| file != path).into();
+        settings["html"] = (glint || files.iter().any(|file| file != path)).into();
         if files.iter().any(|file| file == path) {
             let patch: Value = serde_yaml::from_slice(&fs::read(path)?)
                 .map_err(|e| io::Error::other(format!("og.yaml: {e}")))?;
@@ -100,6 +102,9 @@ impl Template {
             let read = |name: &str| {
                 let file = dir.join(name);
                 validate(path.parent().unwrap(), &file)?;
+                if glint && !file.try_exists()? {
+                    return Ok(embedded::og_source(true, &format!("og/{name}")).to_owned());
+                }
                 fs::read_to_string(file).map_err(|e| io::Error::other(format!("og/{name}: {e}")))
             };
             let html = read("template.html")?;

@@ -1,6 +1,6 @@
-# quartz-rs
+# glint
 
-quartz-rs is a Rust port of [Quartz](https://github.com/jackyzha0/quartz) built
+glint is a Rust port of [Quartz](https://github.com/jackyzha0/quartz) built
 with [rust-anything](https://crates.io/crates/rust-anything). Its primary goal
 is parity with the [original Quartz documentation site](https://quartz.jzhao.xyz/)
 under Quartz's default configuration. The upstream `docs` preset is a secondary
@@ -13,7 +13,7 @@ fresh checkout, run:
 
 ```sh
 bash rust/setup-quartz.sh
-cargo build --locked --manifest-path rust/app/Cargo.toml --bin quartz-rs
+cargo build --locked --manifest-path rust/app/Cargo.toml --bin glint
 cargo test --locked --manifest-path rust/app/Cargo.toml
 ```
 
@@ -23,14 +23,14 @@ build embeds. The compiled CLI runs without Node.js. To start a site:
 ```sh
 mkdir my-site
 cd my-site
-/path/to/quartz-rs/rust/app/target/debug/quartz-rs create
-/path/to/quartz-rs/rust/app/target/debug/quartz-rs build --serve
+/path/to/glint/rust/app/target/debug/glint create
+/path/to/glint/rust/app/target/debug/glint build --serve
 ```
 
-Run `quartz-rs create` to start with a new note, copy an
+Run `glint create` to start with a new note, copy an
 existing folder, or link a folder in place. The wizard shows the destination
 and asks for the source path when you choose copy or symlink. Use
-`quartz-rs create --no-interactive` for unattended setup.
+`glint create --no-interactive` for unattended setup.
 
 See [the parity guide](rust/DOCS-PARITY.md) for comparison commands, browser
 checks, and how to update the upstream pin.

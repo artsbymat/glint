@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Stage 2 browser interaction parity harness for Quartz (original) and quartz-rs.
+// Stage 2 browser interaction parity harness for Quartz (original) and glint.
 //
 // Usage:
 //   node rust/browser-interaction.mjs --profile docs \
@@ -8,7 +8,7 @@
 //   node rust/browser-interaction.mjs --merge <run-dir> [<run-dir> ...] --out <dir>
 //
 // Every scenario runs in its own browser context, serially, once against the
-// original Quartz build and once against quartz-rs. Each run records behavior
+// original Quartz build and once against glint. Each run records behavior
 // contracts (what the plugin must do), normalized observations (what it did),
 // console/page errors, failed local requests and blocked external requests.
 // Reports keep artifacts under --out (gitignored rust/.parity).

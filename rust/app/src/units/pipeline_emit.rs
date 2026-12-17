@@ -7,7 +7,7 @@ mod short;
 mod standalone;
 use super::assets::{
     emit_component_resources_portable, emit_content_assets, emit_favicon_portable,
-    emit_pele_assets_portable, emit_static_portable,
+    emit_pele_assets_portable, emit_static_with_defaults,
 };
 use super::bases_render::{
     BasesFileRecord, BasesRenderContext, parse_bases_yaml, render_bases_inline_html,
@@ -2288,6 +2288,7 @@ fn fixture_spec(repo_root: &Path, content_dir: &Path) -> ProjectSpec {
         content_dir: content_dir.to_path_buf(),
         overrides_dir: Some(fixture_dir.join("overrides")),
         pack_dir: Some(repo_root.join("rust/assets-pack")),
+        // Fixtures stay on upstream Quartz's logo and static files.
         static_dir: Some(repo_root.join("packages/quartz/quartz/static")),
         icon_path: Some(repo_root.join("packages/quartz/quartz/static/icon.png")),
         pele_dir: Some(repo_root.join("packages/quartz/node_modules/pele/dist/esm")),
@@ -2430,6 +2431,11 @@ pub(crate) fn build_with_phases(
         .config_path
         .parent()
         .ok_or(io::ErrorKind::InvalidInput)?;
+    let static_defaults = if super::pipeline::glint_design(&cfg.raw_config) {
+        super::embedded::QUARTZ_STATIC_ASSETS
+    } else {
+        super::embedded::UPSTREAM_STATIC_ASSETS
+    };
     let local_icon = super::assets::local::icon(project)?;
     let icon_path = local_icon.as_deref().or(spec.icon_path.as_deref());
     let overrides_static = spec
@@ -2452,10 +2458,7 @@ pub(crate) fn build_with_phases(
             .filter(|p| p.is_file())
             .and_then(|p| fs::read(p).ok())
             .or_else(|| icon_path.and_then(|p| fs::read(p).ok()))
-            .or_else(|| {
-                super::embedded::lookup(super::embedded::QUARTZ_STATIC_ASSETS, "icon.png")
-                    .map(|b| b.to_vec())
-            });
+            .or_else(|| super::embedded::lookup(static_defaults, "icon.png").map(|b| b.to_vec()));
         let path = super::assets::local::og_path(project, &cfg.raw_config)?;
         let template = Template::load(&path, &cfg.raw_config)?;
         template.apply(path.parent().unwrap(), &mut font_bank, &mut icon_png)?;
@@ -2472,11 +2475,12 @@ pub(crate) fn build_with_phases(
         state.keep.extend(state.assets.iter().cloned());
         emitted_count += state.assets.len();
     } else {
-        emitted_count += emit_static_portable(
+        emitted_count += emit_static_with_defaults(
             spec.static_dir.as_deref(),
             overrides_static.as_deref(),
             &[],
             output_dir,
+            static_defaults,
         )?
         .len();
         emitted_count += emit_pele_assets_portable(spec.pele_dir.as_deref(), output_dir)?.len();
@@ -2487,7 +2491,12 @@ pub(crate) fn build_with_phases(
             fs::copy(icon, output_dir.join("static/icon.png"))?;
         }
         if cfg.plugin_options("favicon").is_some() {
-            let _ = emit_favicon_portable(overrides_static.as_deref(), icon_path, output_dir)?;
+            let emitted_icon = output_dir.join("static/icon.png");
+            let _ = emit_favicon_portable(
+                overrides_static.as_deref(),
+                icon_path.or(Some(&emitted_icon)),
+                output_dir,
+            )?;
             emitted_count += 1;
         }
         cfg.resources = emit_component_resources_portable(

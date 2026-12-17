@@ -1,4 +1,4 @@
-# Working on quartz-rs
+# Working on glint
 
 The primary target is the original Quartz public documentation site built with
 the default configuration. The `docs` preset is the secondary baseline. Use the

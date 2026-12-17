@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::io::Write as _;
@@ -43,6 +44,31 @@ fn emit_slice(out: &mut impl std::io::Write, name: &str, root: &Path) {
     writeln!(out, "];").unwrap();
 }
 
+fn emit_merged_slice(out: &mut impl std::io::Write, name: &str, roots: &[PathBuf]) {
+    let mut merged = BTreeMap::new();
+    for root in roots {
+        println!("cargo:rerun-if-changed={}", root.display());
+        let mut files = Vec::new();
+        collect_files(root, root, &mut files);
+        for (rel, abs) in files {
+            merged.insert(rel, abs);
+        }
+    }
+    writeln!(out, "pub const {name}: &[(&str, &[u8])] = &[").unwrap();
+    for (rel, abs) in &merged {
+        println!("cargo:rerun-if-changed={}", abs.display());
+        let abs_str = abs.canonicalize().unwrap_or_else(|_| abs.clone());
+        writeln!(
+            out,
+            "    ({:?}, include_bytes!({:?})),",
+            rel,
+            abs_str.to_string_lossy()
+        )
+        .unwrap();
+    }
+    writeln!(out, "];").unwrap();
+}
+
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let repo_root = manifest_dir
@@ -59,9 +85,20 @@ fn main() {
         "PACKED_ASSETS",
         &repo_root.join("rust/assets-pack"),
     );
-    emit_slice(
+    // Default product static assets: upstream runtime support files (giscus CSS)
+    // with the glint brand logo layered over Quartz's icon and social image.
+    // Fixtures and parity pass the upstream static directory explicitly instead.
+    emit_merged_slice(
         &mut file,
         "QUARTZ_STATIC_ASSETS",
+        &[
+            repo_root.join("packages/quartz/quartz/static"),
+            manifest_dir.join("src/units/brand"),
+        ],
+    );
+    emit_slice(
+        &mut file,
+        "UPSTREAM_STATIC_ASSETS",
         &repo_root.join("packages/quartz/quartz/static"),
     );
     emit_slice(
@@ -82,13 +119,18 @@ fn main() {
     );
     emit_slice(
         &mut file,
+        "GLINT_DEFAULTS",
+        &manifest_dir.join("src/units/glint_defaults"),
+    );
+    emit_slice(
+        &mut file,
         "DEFAULT_FONTS",
         &manifest_dir.join("src/units/fonts"),
     );
     let popover_scss = repo_root
         .join("packages/quartz/quartz/components/styles/popover.scss")
         .canonicalize()
-        .expect("Run bash rust/setup-quartz.sh before building quartz-rs");
+        .expect("Run bash rust/setup-quartz.sh before building glint");
     println!("cargo:rerun-if-changed={}", popover_scss.display());
     writeln!(
         file,
@@ -108,7 +150,7 @@ fn main() {
         .as_mapping_mut()
         .expect("theme");
     let mut palette = serde_yaml::Mapping::new();
-    palette.insert("name".into(), "default".into());
+    palette.insert("name".into(), "quartz".into());
     palette.insert(
         "colors".into(),
         theme.remove("colors").expect("theme colors"),
