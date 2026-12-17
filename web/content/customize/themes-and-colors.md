@@ -41,7 +41,7 @@ You can also set `fontOrigin: local` if you serve fonts locally instead of loadi
 
 If a file exists at `themes/<name>/theme.yaml`, Glint loads it automatically when `theme.name` matches `<name>`.
 
-The built-in `default` theme uses **Everforest Medium**. The documentation site mirrors the palette in `themes/default/theme.yaml`:
+The built-in `default` theme uses **Everforest Medium**. This is the palette used by the documentation site:
 
 ```yaml
 name: default
