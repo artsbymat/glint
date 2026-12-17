@@ -142,7 +142,7 @@ button.desktop-explorer h2 {
 .explorer-content ul li > a.active {
   opacity: 1;
   color: var(--secondary);
-  background-color: var(--highlight);
+  background-color: transparent;
   font-weight: 600;
 }
 
@@ -161,10 +161,26 @@ button.desktop-explorer h2 {
 }
 
 .explorer-content .folder-outer > ul {
-  border-left: 1px solid var(--lightgray);
+  --folder-indent: calc(0.55rem + 1px);
+  background: linear-gradient(var(--lightgray), var(--lightgray)) left / 1px 100% no-repeat;
   margin-left: 0.7rem;
-  padding-left: 0.55rem;
+  padding-left: var(--folder-indent);
   overflow: hidden;
+}
+
+.explorer-content .folder-outer > ul > li > a.active {
+  position: relative;
+}
+
+.explorer-content .folder-outer > ul > li > a.active::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(-1 * var(--folder-indent));
+  width: 1px;
+  background-color: var(--secondary);
+  pointer-events: none;
 }
 
 .folder-container {

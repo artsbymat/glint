@@ -65,7 +65,7 @@ body {
   }
 
   .page[data-frame="default"] > #quartz-body .page-header,
-  .page[data-frame="default"] > #quartz-body .center > article,
+  .page[data-frame="default"] > #quartz-body .center > :is(article, [data-quartz-plugin="folder-page"], [data-quartz-plugin="tag-page"]),
   .page[data-frame="default"] > #quartz-body footer {
     max-width: 72ch;
     width: 100%;
@@ -79,7 +79,7 @@ body {
     box-sizing: border-box;
   }
 
-  .page[data-frame="default"] > #quartz-body .center > article,
+  .page[data-frame="default"] > #quartz-body .center > :is(article, [data-quartz-plugin="folder-page"], [data-quartz-plugin="tag-page"]),
   .page[data-frame="default"] > #quartz-body footer {
     padding-left: 1.5rem;
     padding-right: 1.5rem;
