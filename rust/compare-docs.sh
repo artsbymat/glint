@@ -18,10 +18,9 @@ fi
 work=$(mktemp -d "$root/rust/.parity/docs-$profile.XXXXXXXX")
 echo "Comparison directory: $work"
 bash rust/build-reference.sh "$profile" "$work"
-cargo build --quiet --locked --release --manifest-path rust/app/Cargo.toml --bin quartz-rs
 cd "$work"
 TZ=UTC QUARTZ_FIXED_NOW=1797120000000 \
-  "$root/rust/app/target/release/quartz-rs" \
+  cargo run --quiet --locked --manifest-path "$root/rust/app/Cargo.toml" --bin quartz-rs -- \
     build -d "$work/content" -o "$work/rs" > rs.log 2>&1 || {
   cat rs.log >&2
   exit 1
