@@ -11,13 +11,14 @@
 .breadcrumb-element p {
   margin: 0 0 0 0.35rem;
   padding: 0;
-  line-height: normal;
+  line-height: inherit;
+  transform: translateY(-0.1em);
 }
 
 .breadcrumb-element {
   flex-direction: row;
   justify-content: center;
-  align-items: center;
+  align-items: baseline;
   display: flex;
 }
 
