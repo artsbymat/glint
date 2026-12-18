@@ -1,0 +1,31 @@
+filters:
+  and:
+    - file.hasTag("places")
+properties:
+  file.name:
+    displayName: Place
+  coordinates:
+    displayName: Coordinates
+  location:
+    displayName: Location
+  icon:
+    displayName: Icon
+  color:
+    displayName: Color
+views:
+  - type: map
+    name: World Map
+    markerIcon: note.icon
+    markerColor: note.color
+    mapHeight: 420px
+  - type: table
+    name: Places Table
+    order:
+      - file.name
+      - coordinates
+      - location
+      - icon
+      - color
+    sort:
+      - property: file.name
+        direction: ASC

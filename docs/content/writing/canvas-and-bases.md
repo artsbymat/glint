@@ -47,6 +47,7 @@ Supported view types:
 - **Cards**. Card grid with selected fields.
 - **Gallery**. Larger visual cards.
 - **Board**. Columns grouped by a property.
+- **Map**. Interactive MapLibre map plotting notes with geographic coordinates, custom Lucide icons, and marker colors (compatible with Obsidian Maps view options such as `coordinates`, `markerIcon`, `markerColor`, `defaultCenter`, `defaultZoom`, `minZoom`, `maxZoom`, `mapHeight`, `mapTiles`, and `mapTilesDark`).
 
 Bases support **filters** (`and`, `or`, `not`), **sorting**, **computed formulas**, **column summaries**, and custom **display names**.
 
@@ -112,6 +113,99 @@ views:
     sort:
       - property: file.name
         direction: ASC
+```
+
+### Map views and coordinates
+
+In Glint themes, a `map` view plots notes with valid latitude and longitude pairs (`latitude` between `-90` and `90`, `longitude` between `-180` and `180`). Hovering a pin opens the page preview popover (when `enablePopovers` is enabled) and clicking a pin opens the note.
+
+The live example below combines four notes stored in `writing/places/` that each use a different coordinate format (`"lat, lng"` text, a YAML string list, a numeric array, and the fallback `location` property) into one Base, or [[writing/places.base|open Places as a standalone Base]]:
+
+![[places.base]]
+
+Notes can store coordinates in any of these frontmatter formats:
+
+**1. Comma-separated text (`"lat, lng"`)**
+
+```yaml
+---
+title: Eiffel Tower
+coordinates: "48.85837, 2.294481"
+icon: landmark
+color: "#e11d48"
+tags:
+  - places
+---
+```
+
+**2. YAML string list**
+
+```yaml
+---
+title: National Monument
+coordinates:
+  - "-6.175392"
+  - "106.827153"
+icon: compass
+color: red
+tags:
+  - places
+---
+```
+
+**3. Numeric array (`[lat, lng]`)**
+
+```yaml
+---
+title: Tokyo Station
+coordinates: [35.681236, 139.767125]
+icon: train-front
+color: "rgb(37, 99, 235)"
+tags:
+  - places
+---
+```
+
+**4. Fallback `location` key or separate `latitude` / `longitude` properties**
+
+If `coordinates`, `markerIcon`, or `markerColor` are omitted from the view, Glint falls back to `note.coordinates` (then `note.location`), `note.icon`, and `note.color`. You can also combine separate fields using a Base `formula`:
+
+```yaml
+---
+title: Central Park
+latitude: 40.785091
+longitude: -73.968285
+icon: trees
+color: "var(--secondary)"
+tags:
+  - places
+---
+```
+
+**Example `.base` or ```` ```base ```` configuration:**
+
+```yaml
+filters:
+  and:
+    - file.hasTag("places")
+formulas:
+  coords: "[latitude, longitude]"
+views:
+  - type: map
+    name: Places Map
+    coordinates: note.coordinates
+    markerIcon: note.icon
+    markerColor: note.color
+    defaultCenter: [48.85837, 2.294481]
+    defaultZoom: 11
+    minZoom: 2
+    maxZoom: 18
+    mapHeight: 480px
+  - type: map
+    name: Formula Map
+    coordinates: formula.coords
+    mapTiles: https://tiles.openfreemap.org/styles/liberty
+    mapTilesDark: https://tiles.openfreemap.org/styles/dark
 ```
 
 > [!info] Privacy and filtering rules

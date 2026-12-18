@@ -52,6 +52,16 @@ pub struct BasesView {
     pub indent_properties: bool,
     pub board_property: Option<String>,
     pub column_width: Option<f64>,
+    pub coordinates: Option<String>,
+    pub marker_icon: Option<String>,
+    pub marker_color: Option<String>,
+    pub default_center: Option<[f64; 2]>,
+    pub default_zoom: Option<f64>,
+    pub min_zoom: Option<f64>,
+    pub max_zoom: Option<f64>,
+    pub map_height: Option<String>,
+    pub map_tiles: Option<Vec<String>>,
+    pub map_tiles_dark: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -297,6 +307,155 @@ fn parse_sort_entries(val: Option<&Value>) -> Vec<SortEntry> {
     out
 }
 
+fn parse_coord_num(val: &BaseVal) -> Option<f64> {
+    match val {
+        BaseVal::Num(n) if n.is_finite() => Some(*n),
+        BaseVal::Str(s) => s.trim().parse::<f64>().ok().filter(|n| n.is_finite()),
+        _ => None,
+    }
+}
+
+fn parse_lat_lng(val: &BaseVal) -> Option<[f64; 2]> {
+    let (lat, lng) = match val {
+        BaseVal::List(items) if items.len() >= 2 => {
+            (parse_coord_num(&items[0])?, parse_coord_num(&items[1])?)
+        }
+        BaseVal::Str(s) => {
+            let trimmed = s.trim();
+            let inner = trimmed
+                .strip_prefix('[')
+                .and_then(|r| r.strip_suffix(']'))
+                .unwrap_or(trimmed);
+            let mut parts = inner.split(',').map(str::trim);
+            let lat_s = parts.next()?;
+            let lng_s = parts.next()?;
+            if parts.next().is_some() {
+                return None;
+            }
+            let lat = lat_s
+                .trim_matches(['"', '\''])
+                .parse::<f64>()
+                .ok()
+                .filter(|n| n.is_finite())?;
+            let lng = lng_s
+                .trim_matches(['"', '\''])
+                .parse::<f64>()
+                .ok()
+                .filter(|n| n.is_finite())?;
+            (lat, lng)
+        }
+        _ => return None,
+    };
+    if (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lng) {
+        Some([lat, lng])
+    } else {
+        None
+    }
+}
+
+fn parse_zoom_opt(val: Option<&Value>) -> Option<f64> {
+    val.and_then(Value::as_f64)
+        .filter(|z| z.is_finite() && (0.0..=24.0).contains(z))
+}
+
+fn parse_map_height(val: Option<&Value>) -> Option<String> {
+    let val = val?;
+    if let Some(n) = val.as_f64() {
+        if n.is_finite() && n > 0.0 {
+            return Some(format!("{n}px"));
+        }
+        return None;
+    }
+    let s = val.as_str()?.trim();
+    if s.is_empty() || s.len() > 24 {
+        return None;
+    }
+    if let Ok(n) = s.parse::<f64>() {
+        if n.is_finite() && n > 0.0 {
+            return Some(format!("{n}px"));
+        }
+        return None;
+    }
+    for unit in ["px", "vh", "vw", "dvh", "rem", "em", "%"] {
+        if let Some(num) = s.strip_suffix(unit)
+            && let Ok(n) = num.trim().parse::<f64>()
+            && n.is_finite()
+            && n > 0.0
+        {
+            return Some(format!("{n}{unit}"));
+        }
+    }
+    None
+}
+
+fn is_safe_tile_url(s: &str) -> bool {
+    let t = s.trim();
+    !t.is_empty()
+        && (t.starts_with("https://") || t.starts_with("http://") || t.starts_with('/'))
+        && !t.chars().any(char::is_whitespace)
+}
+
+fn parse_tiles_list(val: Option<&Value>) -> Option<Vec<String>> {
+    let val = val?;
+    let urls: Vec<String> = match val {
+        Value::String(s) => {
+            if is_safe_tile_url(s) {
+                vec![s.trim().to_string()]
+            } else {
+                Vec::new()
+            }
+        }
+        Value::Array(arr) => arr
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|s| is_safe_tile_url(s))
+            .map(|s| s.trim().to_string())
+            .collect(),
+        _ => Vec::new(),
+    };
+    (!urls.is_empty()).then_some(urls)
+}
+
+fn sanitize_icon_name(val: &BaseVal) -> Option<String> {
+    let raw = match val {
+        BaseVal::Icon(s) => s.as_str().to_string(),
+        _ => to_string_val(val),
+    };
+    let mut s = raw.trim().to_ascii_lowercase();
+    if let Some(stripped) = s.strip_prefix("lucide-") {
+        s = stripped.to_string();
+    }
+    if s.is_empty()
+        || s.len() > 64
+        || s.starts_with('-')
+        || s.ends_with('-')
+        || !s
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    {
+        return None;
+    }
+    Some(s)
+}
+
+fn sanitize_marker_color(val: &BaseVal) -> Option<String> {
+    if is_empty_val(val) {
+        return None;
+    }
+    let s = to_string_val(val).trim().to_string();
+    if s.is_empty() || s.len() > 64 {
+        return None;
+    }
+    let lower = s.to_ascii_lowercase();
+    if lower.contains("url(")
+        || lower.contains("expression(")
+        || s.contains([';', '{', '}', '<', '>', '"', '\'', '\\'])
+    {
+        return None;
+    }
+    Some(s)
+}
+
 pub fn parse_bases_yaml(raw: &str) -> Option<BasesData> {
     let content = extract_base_block(raw).unwrap_or_else(|| raw.to_string());
     let yaml: serde_yaml::Value = serde_yaml::from_str(&content).ok()?;
@@ -403,6 +562,32 @@ pub fn parse_bases_yaml(raw: &str) -> Option<BasesData> {
                     .and_then(Value::as_str)
                     .map(str::to_string),
                 column_width: v.get("columnWidth").and_then(Value::as_f64),
+                coordinates: v
+                    .get("coordinates")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                marker_icon: v
+                    .get("markerIcon")
+                    .or_else(|| v.get("icon"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                marker_color: v
+                    .get("markerColor")
+                    .or_else(|| v.get("color"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                default_center: v
+                    .get("defaultCenter")
+                    .or_else(|| v.get("center"))
+                    .map(json_to_base_val)
+                    .as_ref()
+                    .and_then(parse_lat_lng),
+                default_zoom: parse_zoom_opt(v.get("defaultZoom")),
+                min_zoom: parse_zoom_opt(v.get("minZoom")),
+                max_zoom: parse_zoom_opt(v.get("maxZoom")),
+                map_height: parse_map_height(v.get("mapHeight")),
+                map_tiles: parse_tiles_list(v.get("mapTiles")),
+                map_tiles_dark: parse_tiles_list(v.get("mapTilesDark")),
                 ..Default::default()
             };
             if let Some(cs) = v.get("columnSize").and_then(Value::as_object) {
@@ -3444,6 +3629,105 @@ fn render_board_view(
     out
 }
 
+fn resolve_map_coordinates(view: &BasesView, entry: &ResolvedEntry) -> Option<[f64; 2]> {
+    if let Some(prop) = view.coordinates.as_deref().filter(|s| !s.trim().is_empty()) {
+        return parse_lat_lng(&resolve_entry_col(prop, entry));
+    }
+    parse_lat_lng(&resolve_entry_col("note.coordinates", entry))
+        .or_else(|| parse_lat_lng(&resolve_entry_col("note.location", entry)))
+}
+
+fn render_map_view(
+    entries: &[ResolvedEntry],
+    total: usize,
+    view: &BasesView,
+    ctx: &BasesRenderContext<'_>,
+    inline: bool,
+) -> String {
+    let mut cfg = Map::new();
+    if let Some([lat, lng]) = view.default_center {
+        cfg.insert("defaultCenter".into(), serde_json::json!([lat, lng]));
+    }
+    if let Some(zoom) = view.default_zoom {
+        cfg.insert("defaultZoom".into(), serde_json::json!(zoom));
+    }
+    if let Some(min_z) = view.min_zoom {
+        cfg.insert("minZoom".into(), serde_json::json!(min_z));
+    }
+    if let Some(max_z) = view.max_zoom {
+        cfg.insert("maxZoom".into(), serde_json::json!(max_z));
+    }
+    if let Some(tiles) = &view.map_tiles {
+        cfg.insert("mapTiles".into(), serde_json::json!(tiles));
+    }
+    if let Some(tiles_dark) = &view.map_tiles_dark {
+        cfg.insert("mapTilesDark".into(), serde_json::json!(tiles_dark));
+    }
+    let cfg_json = Value::Object(cfg).to_string();
+
+    let height_style = view
+        .map_height
+        .as_deref()
+        .map(|h| format!(r#" style="--bases-map-height:{};""#, html_escape(h)))
+        .unwrap_or_default();
+
+    let icon_prop = view
+        .marker_icon
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("note.icon");
+    let color_prop = view
+        .marker_color
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("note.color");
+
+    let mut links_html = String::new();
+    let mut pin_count = 0usize;
+    for e in entries {
+        let Some([lat, lng]) = resolve_map_coordinates(view, e) else {
+            continue;
+        };
+        pin_count += 1;
+        let label = if e.title.is_empty() {
+            &e.file.name
+        } else {
+            &e.title
+        };
+        let href = xform_link(ctx.page_slug, &e.slug, ctx.link_resolution, ctx.all_slugs);
+        let icon_attr = sanitize_icon_name(&resolve_entry_col(icon_prop, e))
+            .map(|ic| format!(r#" data-icon="{}""#, html_escape(&ic)))
+            .unwrap_or_default();
+        let color_attr = sanitize_marker_color(&resolve_entry_col(color_prop, e))
+            .map(|col| format!(r#" data-color="{}""#, html_escape(&col)))
+            .unwrap_or_default();
+        let esc_label = html_escape(label);
+        let esc_slug = html_escape(&e.slug);
+        let _ = write!(
+            links_html,
+            r#"<li data-base-item="{esc_slug}"><a href="{}" class="internal bases-map-pin-link" data-slug="{esc_slug}" data-lat="{lat}" data-lng="{lng}"{icon_attr}{color_attr} aria-label="{esc_label}" title="{esc_label}">{esc_label}</a></li>"#,
+            html_escape(&href),
+        );
+    }
+
+    let loc_word = if pin_count == 1 {
+        "location"
+    } else {
+        "locations"
+    };
+    let fallback_msg = if pin_count == 0 {
+        "No locations with valid coordinates.".to_string()
+    } else {
+        format!("Map view unavailable. Showing {pin_count} {loc_word}:")
+    };
+
+    format!(
+        r#"<div class="bases-map-wrapper" data-map-inline="{inline}"><div class="bases-view-meta">Showing {} of {total} entries</div><div class="bases-map" data-map-config="{}"{height_style}><div class="bases-map-canvas"></div><div class="bases-map-fallback" hidden><p class="bases-map-fallback-msg">{fallback_msg}</p><ul class="bases-map-links">{links_html}</ul></div></div></div>"#,
+        entries.len(),
+        html_escape(&cfg_json),
+    )
+}
+
 pub fn render_bases_page(
     data: &BasesData,
     ctx: &BasesRenderContext<'_>,
@@ -3511,6 +3795,7 @@ fn sortable_columns(view: &BasesView, data: &BasesData, entries: &[ResolvedEntry
                 .filter(|col| Some(col.as_str()) != group)
                 .collect()
         }
+        "map" => Vec::new(),
         _ => get_columns(view, data, entries),
     }
 }
@@ -3683,6 +3968,9 @@ fn render_views(
                 "gallery" if ctx.glint => render_cards_view(&entries, total, v, data, ctx),
                 "gallery" => render_gallery_view(&entries, total, v, ctx),
                 "board" | "kanban" => render_board_view(&entries, total, v, data, ctx),
+                "map" if ctx.glint => {
+                    render_map_view(&entries, total, v, ctx, inline_prefix.is_some())
+                }
                 other => format!(
                     r#"<div class="bases-empty">Unknown view type: {}</div>"#,
                     html_escape(other)
@@ -3708,7 +3996,11 @@ fn render_views(
             };
             let shown = shown.as_deref().unwrap_or(&entries);
             selector.push_str(&render_bases_toolbar(i, shown, total, v, &cols, data));
-            render_sort_data(shown, &cols)
+            if v.view_type == "map" {
+                String::new()
+            } else {
+                render_sort_data(shown, &cols)
+            }
         } else if views.len() > 1 {
             format!(
                 r#" id="{id_prefix}-view-{i}" role="tabpanel" aria-labelledby="{id_prefix}-tab-{i}" tabindex="0""#
@@ -3966,5 +4258,137 @@ views:
         assert!(html.contains(r#"<td data-value="2025-09-27"><time class="bases-date""#));
         assert!(html.contains(">27/09/2025</time>"));
         assert!(html.contains(r#"href="./blog/post-1""#));
+    }
+
+    #[test]
+    fn renders_map_view_with_pins_icons_colors_and_fallbacks_in_glint() {
+        let yaml = r#"
+formulas:
+  coords: "[lat, lng]"
+views:
+  - type: map
+    name: Places Map
+    coordinates: note.coordinates
+    markerIcon: note.icon
+    markerColor: note.color
+    defaultCenter: [48.85837, 2.294481]
+    defaultZoom: 11
+    minZoom: 2
+    maxZoom: 18
+    mapHeight: 500
+    mapTiles: https://tiles.example.org/light.json
+    mapTilesDark:
+      - https://tiles.example.org/dark/{z}/{x}/{y}.png
+  - type: map
+    name: Fallback Map
+    coordinates: formula.coords
+"#;
+        let data = parse_bases_yaml(yaml).expect("map base yaml should parse");
+        let make_rec = |slug: &str, title: &str, props: Value| BasesFileRecord {
+            slug: slug.into(),
+            title: title.into(),
+            name: title.into(),
+            basename: title.into(),
+            fullname: format!("{title}.md"),
+            path: format!("{slug}.md"),
+            folder: "places".into(),
+            ext: "md".into(),
+            tags: vec!["#places".into()],
+            links: vec![],
+            embeds: vec![],
+            backlinks: vec![],
+            created_ms: None,
+            modified_ms: None,
+            size: None,
+            raw_properties: props.as_object().unwrap().clone(),
+            unlisted: false,
+            is_base_file: false,
+        };
+        let files = vec![
+            make_rec(
+                "places/eiffel",
+                "Eiffel Tower",
+                serde_json::json!({
+                    "coordinates": "48.85837, 2.294481",
+                    "icon": "landmark",
+                    "color": "#e11d48",
+                    "lat": 48.85837,
+                    "lng": 2.294481
+                }),
+            ),
+            make_rec(
+                "places/cafe",
+                "Cafe",
+                serde_json::json!({
+                    "coordinates": ["-6.200000", "106.816666"],
+                    "icon": "lucide-coffee",
+                    "color": "var(--color-blue)"
+                }),
+            ),
+            make_rec(
+                "places/invalid",
+                "Invalid Coords",
+                serde_json::json!({
+                    "coordinates": "99.5, 200.0",
+                    "icon": "../evil",
+                    "color": "red; background:url(javascript:1)"
+                }),
+            ),
+            make_rec(
+                "places/unsafe-attrs",
+                "Sanitized Attrs",
+                serde_json::json!({
+                    "coordinates": [35.6762, 139.6503],
+                    "icon": "bad icon!",
+                    "color": "red; color:url(x)"
+                }),
+            ),
+        ];
+        let slugs = files.iter().map(|f| f.slug.clone()).collect::<Vec<_>>();
+        let glint_ctx = BasesRenderContext {
+            glint: true,
+            files: &files,
+            all_slugs: &slugs,
+            content_slugs: &slugs,
+            page_slug: "index",
+            owner_slug: "index",
+            locale: "en-US",
+            link_resolution: "shortest",
+            tag_pages: true,
+            open_links_in_new_tab: false,
+            external_link_icon: true,
+            lazy_load: false,
+            now_ms: 1_760_000_000_000,
+        };
+
+        let mut links = Vec::new();
+        let page_html = render_bases_page(&data, &glint_ctx, &mut links);
+        assert!(page_html.contains(r#"data-view-type="map""#));
+        assert!(page_html.contains(r#"data-map-inline="false""#));
+        assert!(page_html.contains(r#"--bases-map-height:500px;"#));
+        assert!(page_html.contains(r#"defaultZoom"#));
+        assert!(page_html.contains(r#"https://tiles.example.org/light.json"#));
+        assert!(page_html.contains(r#"class="internal bases-map-pin-link""#));
+        assert!(page_html.contains(r#"data-slug="places/eiffel""#));
+        assert!(page_html.contains(r#"data-icon="landmark""#));
+        assert!(page_html.contains(r##"data-color="#e11d48""##));
+        assert!(page_html.contains(r#"data-icon="coffee""#));
+        assert!(page_html.contains(r#"data-color="var(--color-blue)""#));
+        assert!(!page_html.contains(r#"data-slug="places/invalid""#));
+        assert!(page_html.contains(r#"data-slug="places/unsafe-attrs""#));
+        assert!(!page_html.contains("bad icon!"));
+        assert!(!page_html.contains("url(x)"));
+        assert!(!page_html.contains("data-base-sort"));
+
+        let inline_html = render_bases_inline_html(&data, &glint_ctx, None, false, "bases-0");
+        assert!(inline_html.contains(r#"data-map-inline="true""#));
+
+        // Non-glint mode preserves upstream Quartz parity (Unknown view type).
+        let parity_ctx = BasesRenderContext {
+            glint: false,
+            ..glint_ctx
+        };
+        let parity_html = render_bases_inline_html(&data, &parity_ctx, None, false, "bases-0");
+        assert!(parity_html.contains("Unknown view type: map"));
     }
 }

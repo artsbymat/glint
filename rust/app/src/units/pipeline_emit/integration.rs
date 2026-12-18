@@ -614,3 +614,43 @@ fn jobs_one_and_four_emit_identical_files() {
         .collect();
     assert!(different.is_empty(), "different paths: {different:?}");
 }
+
+#[test]
+fn glint_builds_bases_map_view_standalone_and_embed() {
+    let temp = Temp::new("bases-map");
+    let mut spec = publication_spec(&repo(), &temp.0, true);
+    let mut cfg: Value =
+        serde_yaml::from_str(&fs::read_to_string(&spec.config_path).unwrap()).unwrap();
+    cfg["configuration"]["theme"]["name"] = json!("default");
+    fs::write(&spec.config_path, serde_yaml::to_string(&cfg).unwrap()).unwrap();
+    spec.fixed_now_ms = Some(1_797_118_715_803);
+    fs::write(
+        spec.content_dir.join("Tokyo.md"),
+        "---\npublish: true\ntitle: Tokyo\ntags: [places]\ncoordinates:\n  - \"35.6762\"\n  - \"139.6503\"\nicon: landmark\ncolor: \"#ef4444\"\n---\nTokyo notes.",
+    )
+    .unwrap();
+    fs::write(
+        spec.content_dir.join("Places.base"),
+        "filters:\n  and:\n    - 'file.hasTag(\"places\")'\nviews:\n  - type: map\n    name: World Map\n    coordinates: note.coordinates\n    markerIcon: note.icon\n    markerColor: note.color\n",
+    )
+    .unwrap();
+    fs::write(
+        spec.content_dir.join("index.md"),
+        "---\npublish: true\ntitle: Home\n---\n![[Places.base]]\n\n```base\nfilters:\n  and:\n    - 'file.hasTag(\"places\")'\nviews:\n  - type: map\n    name: Inline Map\n```\n",
+    )
+    .unwrap();
+
+    let out = temp.0.join("out");
+    build_project_end_to_end(&spec, &out, None).unwrap();
+
+    let base_page = fs::read_to_string(out.join("places.base.html")).unwrap();
+    assert!(base_page.contains(r#"data-view-type="map""#));
+    assert!(base_page.contains(r#"data-map-inline="false""#));
+    assert!(base_page.contains(r#"class="internal bases-map-pin-link""#));
+    assert!(base_page.contains(r#"data-icon="landmark""#));
+    assert!(base_page.contains(r##"data-color="#ef4444""##));
+
+    let index_html = fs::read_to_string(out.join("index.html")).unwrap();
+    assert_eq!(index_html.matches(r#"data-map-inline="true""#).count(), 2);
+    assert!(index_html.contains(r#"data-slug="tokyo""#));
+}

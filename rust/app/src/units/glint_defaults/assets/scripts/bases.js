@@ -1,4 +1,16 @@
 const itemSelector = "[data-base-item]";
+const MAPLIBRE_VERSION = "4.7.1";
+const MAPLIBRE_JS_URL = `https://cdn.jsdelivr.net/npm/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.js`;
+const MAPLIBRE_CSS_URL = `https://cdn.jsdelivr.net/npm/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.css`;
+const LUCIDE_ICON_BASE = "https://cdn.jsdelivr.net/npm/lucide-static@0.469.0/icons";
+const OPENFREEMAP_LIGHT = "https://tiles.openfreemap.org/styles/liberty";
+const OPENFREEMAP_DARK = "https://tiles.openfreemap.org/styles/dark";
+const DEFAULT_PIN_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="bases-map-pin-icon" aria-hidden="true"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/></svg>';
+const FIT_ICON_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg>';
+
+const iconCache = new Map();
 
 function sortResults(panel, order) {
   const sequence = JSON.parse(panel.dataset.baseOrders)[order];
@@ -17,6 +29,391 @@ function sortResults(panel, order) {
   }
 }
 
+function currentTheme() {
+  return document.documentElement.getAttribute("saved-theme") === "dark" ? "dark" : "light";
+}
+
+function closeActivePopovers() {
+  for (const pop of document.querySelectorAll(".popover.active-popover")) {
+    pop.classList.remove("active-popover");
+  }
+}
+
+function ensureMaplibreStylesheet() {
+  if (document.querySelector(`link[data-glint-maplibre-css]`)) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = MAPLIBRE_CSS_URL;
+    link.dataset.persist = "true";
+    link.dataset.glintMaplibreCss = "true";
+    link.onload = () => resolve();
+    link.onerror = () => reject(new Error("Failed to load MapLibre CSS"));
+    document.head.appendChild(link);
+  });
+}
+
+function loadMaplibre() {
+  if (window.maplibregl) return Promise.resolve(window.maplibregl);
+  if (window.__glintMaplibrePromise) return window.__glintMaplibrePromise;
+  const promise = Promise.all([
+    ensureMaplibreStylesheet(),
+    new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = MAPLIBRE_JS_URL;
+      script.async = true;
+      script.dataset.persist = "true";
+      script.onload = () => {
+        if (window.maplibregl) resolve(window.maplibregl);
+        else reject(new Error("MapLibre loaded without global"));
+      };
+      script.onerror = () => reject(new Error("Failed to load MapLibre JS"));
+      document.head.appendChild(script);
+    }),
+  ])
+    .then(([, lib]) => lib)
+    .catch((err) => {
+      window.__glintMaplibrePromise = null;
+      throw err;
+    });
+  window.__glintMaplibrePromise = promise;
+  return promise;
+}
+
+function sanitizeSvgElement(rawSvg) {
+  const doc = new DOMParser().parseFromString(rawSvg, "image/svg+xml");
+  const svg = doc.documentElement;
+  if (!svg || svg.nodeName.toLowerCase() !== "svg" || doc.querySelector("parsererror")) {
+    return null;
+  }
+  const clean = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  clean.setAttribute("viewBox", svg.getAttribute("viewBox") || "0 0 24 24");
+  clean.setAttribute("fill", "none");
+  clean.setAttribute("stroke", "currentColor");
+  clean.setAttribute("stroke-width", "2");
+  clean.setAttribute("stroke-linecap", "round");
+  clean.setAttribute("stroke-linejoin", "round");
+  clean.setAttribute("aria-hidden", "true");
+  clean.classList.add("bases-map-pin-icon");
+  const allowedTags = new Set([
+    "path",
+    "circle",
+    "rect",
+    "line",
+    "polyline",
+    "polygon",
+    "ellipse",
+    "g",
+  ]);
+  for (const child of svg.children) {
+    const tag = child.nodeName.toLowerCase();
+    if (!allowedTags.has(tag)) continue;
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const attr of child.attributes) {
+      if (!attr.name.toLowerCase().startsWith("on")) {
+        node.setAttribute(attr.name, attr.value);
+      }
+    }
+    clean.appendChild(node);
+  }
+  return clean.childNodes.length > 0 ? clean : null;
+}
+
+function loadLucideIcon(name) {
+  if (!name || !/^[a-z0-9-]+$/.test(name)) return Promise.resolve(null);
+  if (iconCache.has(name)) return iconCache.get(name);
+  const promise = fetch(`${LUCIDE_ICON_BASE}/${name}.svg`)
+    .then((res) => (res.ok ? res.text() : null))
+    .then((text) => (text ? sanitizeSvgElement(text) : null))
+    .catch(() => null);
+  iconCache.set(name, promise);
+  return promise;
+}
+
+function buildRasterStyle(tiles) {
+  return {
+    version: 8,
+    sources: {
+      "bases-tiles": {
+        type: "raster",
+        tiles,
+        tileSize: 256,
+      },
+    },
+    layers: [
+      {
+        id: "bases-tiles",
+        type: "raster",
+        source: "bases-tiles",
+      },
+    ],
+  };
+}
+
+function resolveMapStyle(cfg, theme) {
+  const custom = theme === "dark" ? cfg.mapTilesDark || cfg.mapTiles : cfg.mapTiles;
+  if (Array.isArray(custom) && custom.length > 0) {
+    if (custom.some((url) => url.includes("{z}") && url.includes("{x}") && url.includes("{y}"))) {
+      return buildRasterStyle(custom);
+    }
+    return custom[0];
+  }
+  return theme === "dark" ? OPENFREEMAP_DARK : OPENFREEMAP_LIGHT;
+}
+
+function computePinOffsets(pins) {
+  const groups = new Map();
+  for (const pin of pins) {
+    const key = `${pin.lat.toFixed(6)},${pin.lng.toFixed(6)}`;
+    let list = groups.get(key);
+    if (!list) {
+      list = [];
+      groups.set(key, list);
+    }
+    list.push(pin);
+  }
+  const offsets = new Map();
+  for (const list of groups.values()) {
+    if (list.length === 1) {
+      offsets.set(list[0], [0, 0]);
+      continue;
+    }
+    const radius = 14;
+    for (const [idx, pin] of list.entries()) {
+      const angle = (2 * Math.PI * idx) / list.length;
+      offsets.set(pin, [Math.round(Math.cos(angle) * radius), Math.round(Math.sin(angle) * radius)]);
+    }
+  }
+  return offsets;
+}
+
+function upgradePinElement(linkEl) {
+  const text = linkEl.textContent || "";
+  linkEl.textContent = "";
+  const sr = document.createElement("span");
+  sr.className = "bases-map-pin-sr";
+  sr.textContent = text;
+  const badge = document.createElement("span");
+  badge.className = "bases-map-pin-badge";
+  badge.setAttribute("aria-hidden", "true");
+  badge.innerHTML = DEFAULT_PIN_SVG;
+  linkEl.append(sr, badge);
+  if (linkEl.dataset.color) {
+    linkEl.style.setProperty("--bases-marker-color", linkEl.dataset.color);
+  }
+  linkEl.classList.add("is-marker");
+
+  let downPos = null;
+  let dragged = false;
+  linkEl.addEventListener("pointerdown", (e) => {
+    downPos = { x: e.clientX, y: e.clientY };
+    dragged = false;
+  });
+  linkEl.addEventListener("pointermove", (e) => {
+    if (!downPos) return;
+    if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 6) {
+      dragged = true;
+    }
+  });
+  linkEl.addEventListener("click", (e) => {
+    if (dragged) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    dragged = false;
+    downPos = null;
+  });
+
+  const iconName = linkEl.dataset.icon;
+  if (iconName) {
+    loadLucideIcon(iconName).then((svgEl) => {
+      if (!svgEl || !linkEl.isConnected) return;
+      badge.textContent = "";
+      badge.appendChild(svgEl.cloneNode(true));
+    });
+  }
+}
+
+function applyInitialCamera(map, maplibregl, cfg, pins, animate) {
+  const duration = animate ? 300 : 0;
+  if (Array.isArray(cfg.defaultCenter) && cfg.defaultCenter.length === 2) {
+    map.jumpTo({
+      center: [cfg.defaultCenter[1], cfg.defaultCenter[0]],
+      zoom: typeof cfg.defaultZoom === "number" ? cfg.defaultZoom : 12,
+    });
+    return;
+  }
+  if (pins.length === 1) {
+    map.easeTo({
+      center: [pins[0].lng, pins[0].lat],
+      zoom: typeof cfg.defaultZoom === "number" ? cfg.defaultZoom : 13,
+      duration,
+    });
+    return;
+  }
+  if (pins.length > 1) {
+    const bounds = new maplibregl.LngLatBounds();
+    for (const pin of pins) bounds.extend([pin.lng, pin.lat]);
+    if (typeof cfg.defaultZoom === "number") {
+      const center = bounds.getCenter();
+      map.easeTo({ center, zoom: cfg.defaultZoom, duration });
+    } else {
+      map.fitBounds(bounds, { padding: 48, maxZoom: 15, duration });
+    }
+    return;
+  }
+  map.jumpTo({
+    center: [0, 20],
+    zoom: typeof cfg.defaultZoom === "number" ? cfg.defaultZoom : 1.5,
+  });
+}
+
+function makeFitControl(onFit) {
+  return {
+    onAdd() {
+      const wrap = document.createElement("div");
+      wrap.className = "maplibregl-ctrl maplibregl-ctrl-group";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "bases-map-fit-btn";
+      btn.setAttribute("aria-label", "Fit all pins");
+      btn.title = "Fit all pins";
+      btn.innerHTML = FIT_ICON_SVG;
+      btn.addEventListener("click", onFit);
+      wrap.appendChild(btn);
+      this._container = wrap;
+      return wrap;
+    },
+    onRemove() {
+      this._container?.remove();
+      this._container = null;
+    },
+  };
+}
+
+function activateFallback(mapEl) {
+  mapEl.dataset.mapState = "fallback";
+  const canvas = mapEl.querySelector(".bases-map-canvas");
+  const fallback = mapEl.querySelector(".bases-map-fallback");
+  if (canvas) canvas.hidden = true;
+  if (fallback) fallback.hidden = false;
+}
+
+async function initMapElement(mapEl) {
+  if (mapEl.dataset.mapState === "loading" || mapEl.dataset.mapState === "ready") return;
+  if (mapEl._glintMap) {
+    mapEl._glintMap.resize();
+    return;
+  }
+  mapEl.dataset.mapState = "loading";
+
+  let cfg = {};
+  try {
+    cfg = JSON.parse(mapEl.dataset.mapConfig || "{}");
+  } catch {
+    cfg = {};
+  }
+
+  const canvasEl = mapEl.querySelector(".bases-map-canvas");
+  const fallbackEl = mapEl.querySelector(".bases-map-fallback");
+  if (!canvasEl) {
+    activateFallback(mapEl);
+    return;
+  }
+
+  const pins = Array.from(mapEl.querySelectorAll(".bases-map-pin-link"))
+    .map((el) => ({
+      el,
+      lat: Number(el.dataset.lat),
+      lng: Number(el.dataset.lng),
+    }))
+    .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+
+  let maplibregl;
+  try {
+    maplibregl = await loadMaplibre();
+  } catch {
+    if (mapEl.isConnected) activateFallback(mapEl);
+    return;
+  }
+  if (!mapEl.isConnected) return;
+
+  let map;
+  try {
+    const options = {
+      container: canvasEl,
+      style: resolveMapStyle(cfg, currentTheme()),
+      center: [0, 20],
+      zoom: 1.5,
+      attributionControl: true,
+    };
+    if (typeof cfg.minZoom === "number") options.minZoom = cfg.minZoom;
+    if (typeof cfg.maxZoom === "number") options.maxZoom = cfg.maxZoom;
+    map = new maplibregl.Map(options);
+  } catch {
+    activateFallback(mapEl);
+    return;
+  }
+
+  mapEl._glintMap = map;
+  mapEl.dataset.mapState = "ready";
+  if (fallbackEl) fallbackEl.hidden = true;
+
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+  map.addControl(
+    makeFitControl(() => applyInitialCamera(map, maplibregl, cfg, pins, true)),
+    "top-right",
+  );
+
+  applyInitialCamera(map, maplibregl, cfg, pins, false);
+
+  const offsets = computePinOffsets(pins);
+  for (const pin of pins) {
+    upgradePinElement(pin.el);
+    new maplibregl.Marker({
+      element: pin.el,
+      anchor: "center",
+      offset: offsets.get(pin) || [0, 0],
+    })
+      .setLngLat([pin.lng, pin.lat])
+      .addTo(map);
+  }
+
+  map.on("movestart", closeActivePopovers);
+  map.on("zoomstart", closeActivePopovers);
+
+  const onThemeChange = (e) => {
+    const nextTheme = e?.detail?.theme || currentTheme();
+    try {
+      map.setStyle(resolveMapStyle(cfg, nextTheme));
+    } catch {
+      // Ignore style swap errors on detached maps.
+    }
+  };
+  document.addEventListener("themechange", onThemeChange);
+  window.addCleanup?.(() => {
+    document.removeEventListener("themechange", onThemeChange);
+    closeActivePopovers();
+    try {
+      map.remove();
+    } catch {
+      // Ignore teardown errors.
+    }
+    mapEl._glintMap = null;
+    if (mapEl.isConnected) delete mapEl.dataset.mapState;
+  });
+}
+
+function initActiveMaps(root = document) {
+  for (const mapEl of root.querySelectorAll(".glint-bases .bases-view.is-active .bases-map")) {
+    if (mapEl._glintMap) {
+      mapEl._glintMap.resize();
+    } else {
+      initMapElement(mapEl);
+    }
+  }
+}
+
 document.addEventListener("change", (event) => {
   const control = event.target;
   const base = control.closest(".glint-bases");
@@ -28,6 +425,7 @@ document.addEventListener("change", (event) => {
     for (const tools of base.querySelectorAll("[data-base-tools]")) {
       tools.hidden = tools.dataset.baseTools !== control.value;
     }
+    initActiveMaps(base);
   } else if (control.matches("[data-base-sort]")) {
     sortResults(base.querySelector(".bases-view.is-active"), Number(control.value));
   }
@@ -51,3 +449,9 @@ document.addEventListener("click", (event) => {
   }
   sortResults(panel, direction ? Number(button.dataset.baseColumn) * 2 + (direction === "ascending" ? 1 : 2) : 0);
 });
+
+document.addEventListener("nav", () => initActiveMaps(document));
+document.addEventListener("render", () => initActiveMaps(document));
+if (document.readyState !== "loading") {
+  initActiveMaps(document);
+}
