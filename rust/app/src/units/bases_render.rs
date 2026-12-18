@@ -89,6 +89,7 @@ pub struct BasesFileRecord {
 
 #[derive(Clone, Debug)]
 pub struct BasesRenderContext<'a> {
+    pub glint: bool,
     pub files: &'a [BasesFileRecord],
     pub all_slugs: &'a [String],
     pub content_slugs: &'a [String],
@@ -2870,20 +2871,31 @@ fn render_table_view(
     let rh_style = row_height
         .map(|h| format!(r#" style="--bases-table-row-height:{h};""#))
         .unwrap_or_default();
+    if ctx.glint {
+        out.push_str(r#"<div class="glint-bases-table-scroll" tabindex="0" role="region" aria-label="Table results">"#);
+    }
     // Quartz wraps Markdown tables only. Standalone Bases handles scrolling itself.
-    if inline {
+    if inline && !ctx.glint {
         out.push_str(r#"<div class="table-container">"#);
     }
     let _ = write!(
         out,
         r#"<table class="bases-table" data-view-type="table"{rh_attr}{rh_style}><thead><tr>"#
     );
-    for col in &cols {
+    for (index, col) in cols.iter().enumerate() {
         let style = view
             .column_size
             .get(col)
             .map(|w| format!(r#" style="width:{w}px;min-width:{w}px;""#))
             .unwrap_or_default();
+        if ctx.glint {
+            let _ = write!(
+                out,
+                r#"<th scope="col"{style}><button type="button" data-base-column="{index}">{} <span aria-hidden="true">⇅</span></button></th>"#,
+                html_escape(&get_column_label(col, data))
+            );
+            continue;
+        }
         let _ = write!(
             out,
             r#"<th data-column="{}" data-sortable="true"{style}><span class="bases-table-header">{}</span><span class="bases-table-header-sort" aria-hidden="true"></span></th>"#,
@@ -2891,7 +2903,10 @@ fn render_table_view(
             html_escape(&get_column_label(col, data))
         );
     }
-    out.push_str("</tr></thead><tbody>");
+    out.push_str("</tr></thead>");
+    if !ctx.glint {
+        out.push_str("<tbody>");
+    }
 
     let has_summary = cols.iter().any(|c| view.summaries.contains_key(c));
     let render_summary_cells = |rows: &[ResolvedEntry]| -> String {
@@ -2928,7 +2943,7 @@ fn render_table_view(
     };
 
     let render_row = |entry: &ResolvedEntry| -> String {
-        let mut row = String::from("<tr>");
+        let mut row = format!("<tr{}>", sort_item_attr(entry, ctx));
         for col in &cols {
             let val = resolve_entry_col(col, entry);
             let disp = format_data_value(&val);
@@ -2960,6 +2975,9 @@ fn render_table_view(
             .map(|p| get_column_label(p, data))
             .unwrap_or_default();
         for g in groups {
+            if ctx.glint {
+                out.push_str("<tbody>");
+            }
             let _ = write!(
                 out,
                 r#"<tr class="bases-table-group-header"><td colspan="{}">"#,
@@ -2988,14 +3006,24 @@ fn render_table_view(
             for e in &g.entries {
                 out.push_str(&render_row(e));
             }
+            if ctx.glint {
+                out.push_str("</tbody>");
+            }
         }
     } else {
+        if ctx.glint {
+            out.push_str("<tbody>");
+        }
         for e in entries {
             out.push_str(&render_row(e));
         }
+        if ctx.glint {
+            out.push_str("</tbody>");
+        }
     }
-
-    out.push_str("</tbody>");
+    if !ctx.glint {
+        out.push_str("</tbody>");
+    }
     if has_summary {
         let _ = write!(
             out,
@@ -3004,7 +3032,7 @@ fn render_table_view(
         );
     }
     out.push_str("</table></div>");
-    if inline {
+    if inline || ctx.glint {
         out.push_str("</div>");
     }
     out
@@ -3029,6 +3057,7 @@ fn render_list_view(
 
     let marker_html = |pos: usize, kind: &str| match kind {
         "number" => format!(r#"<span class="list-number">{pos}.</span>"#),
+        "bullet" if ctx.glint => r#"<span class="list-bullet" aria-hidden="true">•</span>"#.into(),
         "bullet" => r#"<span class="list-bullet">-</span>"#.into(),
         _ => String::new(),
     };
@@ -3059,7 +3088,8 @@ fn render_list_view(
             }
         }
         let mut s = format!(
-            r#"<div class="bases-list-item"><div class="bases-list-item-properties"><span class="bases-list-property">{}<span class="bases-rendered-value">{primary_val}</span></span>"#,
+            r#"<div class="bases-list-item"{}><div class="bases-list-item-properties"><span class="bases-list-property">{}<span class="bases-rendered-value">{primary_val}</span></span>"#,
+            sort_item_attr(entry, ctx),
             marker_html(pos, markers)
         );
         if !view.indent_properties {
@@ -3132,6 +3162,7 @@ fn render_cards_view(
     data: &BasesData,
     ctx: &BasesRenderContext<'_>,
 ) -> String {
+    let gallery = ctx.glint && view.view_type == "gallery";
     let img_prop = view.image.as_deref().filter(|s| !s.is_empty());
     let cols: Vec<String> = view
         .order
@@ -3150,11 +3181,21 @@ fn render_cards_view(
     } else {
         "cover"
     };
-    let grid_style = view
+    let grid_style = if gallery {
+        let count = view
+            .card_size
+            .filter(|n| *n > 0.0)
+            .map(|n| n.round() as usize)
+            .unwrap_or(3)
+            .max(1);
+        format!(r#" style="--gallery-columns:{count};""#)
+    } else {
+        view
         .card_size
         .filter(|n| *n > 0.0)
         .map(|s| format!(r#" style="grid-template-columns:repeat(auto-fill, minmax(min({s}px, 100%), 1fr));""#))
-        .unwrap_or_default();
+        .unwrap_or_default()
+    };
 
     let mut out = format!(
         r#"<div class="bases-cards-wrapper"><div class="bases-view-meta">Showing {} of {total} entries</div>"#,
@@ -3171,11 +3212,14 @@ fn render_cards_view(
             };
             let _ = write!(
                 s,
-                r#"<div class="bases-card" data-slug="{}">"#,
-                html_escape(&e.slug)
+                r#"<div class="bases-card" data-slug="{}"{}>"#,
+                html_escape(&e.slug),
+                sort_item_attr(e, ctx)
             );
-            if let Some(ip) = img_prop {
-                let raw_img = to_string_val(&resolve_entry_col(ip, e));
+            if gallery || img_prop.is_some() {
+                let raw_img = img_prop
+                    .map(|ip| to_string_val(&resolve_entry_col(ip, e)))
+                    .unwrap_or_default();
                 let (src, is_color) = resolve_image_src(&raw_img, ctx);
                 let mut cover_style = format!("aspect-ratio:1 / {ratio};");
                 if !src.is_empty() && is_color {
@@ -3202,7 +3246,7 @@ fn render_cards_view(
                     r#"<div class="bases-card-cover{empty_cls}" style="{cover_style}"{aria}></div>"#
                 );
             }
-            if !cols.iter().any(|c| c == "file.name") {
+            if !ctx.glint && !cols.iter().any(|c| c == "file.name") {
                 let target = simplify_slug(e.slug.clone()).unwrap_or_else(|_| e.slug.clone());
                 let href = xform_link(ctx.page_slug, &target, ctx.link_resolution, ctx.all_slugs);
                 let _ = write!(
@@ -3214,6 +3258,9 @@ fn render_cards_view(
                 );
             }
             s.push_str(r#"<div class="bases-card-body">"#);
+            if ctx.glint && !cols.iter().any(|c| c == "file.name") {
+                s.push_str(&entry_link_html(e, name, "internal bases-card-title", ctx));
+            }
             for col in &cols {
                 if col == "file.name" {
                     s.push_str(&entry_link_html(
@@ -3345,8 +3392,13 @@ fn render_board_view(
         .map(|w| format!(r#" style="width:{w}px;min-width:{w}px;""#))
         .unwrap_or_default();
 
+    let scroll_attrs = if ctx.glint {
+        r#" tabindex="0" role="region" aria-label="Board results""#
+    } else {
+        ""
+    };
     let mut out = format!(
-        r#"<div class="bases-board-wrapper"><div class="bases-view-meta">Showing {} of {total} entries</div><div class="bases-board">"#,
+        r#"<div class="bases-board-wrapper"{scroll_attrs}><div class="bases-view-meta">Showing {} of {total} entries</div><div class="bases-board">"#,
         entries.len()
     );
     for g in groups {
@@ -3357,7 +3409,11 @@ fn render_board_view(
             g.entries.len()
         );
         for e in &g.entries {
-            out.push_str(r#"<div class="bases-board-card">"#);
+            let _ = write!(
+                out,
+                r#"<div class="bases-board-card"{}>"#,
+                sort_item_attr(e, ctx)
+            );
             out.push_str(&entry_link_html(e, &e.title, "internal internal-link", ctx));
             if !cols.is_empty() {
                 out.push_str(r#"<div class="bases-board-card-meta">"#);
@@ -3405,6 +3461,141 @@ pub fn render_bases_inline_html(
     render_views(data, ctx, view_name, view_exact, Some(id_prefix), |_| {})
 }
 
+fn sort_item_attr(entry: &ResolvedEntry, ctx: &BasesRenderContext<'_>) -> String {
+    if ctx.glint {
+        format!(r#" data-base-item="{}""#, html_escape(&entry.slug))
+    } else {
+        String::new()
+    }
+}
+
+fn render_view_picker(views: &[&BasesView]) -> String {
+    let label = |view: &BasesView| html_escape(view.name.as_deref().unwrap_or(&view.view_type));
+    if views.len() == 1 {
+        return format!(
+            r#"<span class="glint-bases-name">{}</span>"#,
+            label(views[0])
+        );
+    }
+    let mut out = String::from(r#"<select data-base-picker aria-label="View">"#);
+    for (i, view) in views.iter().enumerate() {
+        let _ = write!(out, r#"<option value="{i}">{}</option>"#, label(view));
+    }
+    out.push_str("</select>");
+    out
+}
+
+fn sortable_columns(view: &BasesView, data: &BasesData, entries: &[ResolvedEntry]) -> Vec<String> {
+    match view.view_type.as_str() {
+        "cards" | "gallery" => view
+            .order
+            .clone()
+            .unwrap_or_else(|| vec!["file.name".into()])
+            .into_iter()
+            .filter(|col| Some(col.as_str()) != view.image.as_deref())
+            .collect(),
+        "board" | "kanban" => {
+            let group = view
+                .group_by
+                .as_ref()
+                .map(|g| g.property.as_str())
+                .or(view.board_property.as_deref());
+            get_columns(view, data, entries)
+                .into_iter()
+                .filter(|col| Some(col.as_str()) != group)
+                .collect()
+        }
+        _ => get_columns(view, data, entries),
+    }
+}
+
+fn render_bases_toolbar(
+    index: usize,
+    entries: &[ResolvedEntry],
+    total: usize,
+    view: &BasesView,
+    cols: &[String],
+    data: &BasesData,
+) -> String {
+    let shown = entries.len();
+    let count = if shown == total {
+        format!("{shown} {}", if shown == 1 { "result" } else { "results" })
+    } else {
+        format!("{shown} of {total} results")
+    };
+    let hidden = if index == 0 { "" } else { " hidden" };
+    let mut out = format!(
+        r#"<div class="glint-bases-tools" data-base-tools="{index}"{hidden}><span class="glint-bases-count">{count}</span>"#
+    );
+    if shown > 0 && !cols.is_empty() && view.view_type != "table" {
+        out.push_str(r#"<select data-base-sort aria-label="Sort results"><option value="">Original order</option>"#);
+        for (i, col) in cols.iter().enumerate() {
+            let label = html_escape(&get_column_label(col, data));
+            let _ = write!(
+                out,
+                r#"<option value="{}">{label} ↑</option><option value="{}">{label} ↓</option>"#,
+                i * 2 + 1,
+                i * 2 + 2
+            );
+        }
+        out.push_str("</select>");
+    }
+    out.push_str("</div>");
+    out
+}
+
+// Publish orders for the visible results using the same value and tie comparators as the author sort.
+fn render_sort_data(entries: &[ResolvedEntry], cols: &[String]) -> String {
+    let mut orders = vec![
+        entries
+            .iter()
+            .map(|entry| entry.slug.as_str())
+            .collect::<Vec<_>>(),
+    ];
+    for col in cols {
+        let values: Vec<_> = entries
+            .iter()
+            .map(|entry| {
+                let value = resolve_entry_col(col, entry);
+                if is_note_property(col) {
+                    coerce_date_string(value)
+                } else {
+                    value
+                }
+            })
+            .collect();
+        for descending in [false, true] {
+            let mut indices: Vec<_> = (0..entries.len()).collect();
+            indices.sort_by(|&a, &b| {
+                let left = &values[a];
+                let right = &values[b];
+                let empty = is_empty_val(left).cmp(&is_empty_val(right));
+                empty
+                    .then_with(|| {
+                        let order = if is_empty_val(left) {
+                            std::cmp::Ordering::Equal
+                        } else {
+                            compare_for_sort(left, right)
+                        };
+                        if descending { order.reverse() } else { order }
+                    })
+                    .then_with(|| natural_cmp(&entries[a].file.name, &entries[b].file.name))
+                    .then_with(|| natural_cmp(&entries[a].file.path, &entries[b].file.path))
+            });
+            orders.push(
+                indices
+                    .into_iter()
+                    .map(|i| entries[i].slug.as_str())
+                    .collect(),
+            );
+        }
+    }
+    format!(
+        r#" data-base-orders="{}""#,
+        html_escape(&serde_json::json!(orders).to_string())
+    )
+}
+
 fn render_views(
     data: &BasesData,
     ctx: &BasesRenderContext<'_>,
@@ -3445,7 +3636,12 @@ fn render_views(
     }
 
     let mut selector = String::new();
-    if views.len() > 1 {
+    if ctx.glint {
+        selector = format!(
+            r#"<div class="glint-bases-header">{}"#,
+            render_view_picker(&views)
+        );
+    } else if views.len() > 1 {
         selector.push_str(
             r#"<div class="bases-view-tabs" role="tablist" aria-orientation="horizontal">"#,
         );
@@ -3478,6 +3674,7 @@ fn render_views(
                 }
                 "list" => render_list_view(&entries, total, v, data, ctx),
                 "cards" => render_cards_view(&entries, total, v, data, ctx),
+                "gallery" if ctx.glint => render_cards_view(&entries, total, v, data, ctx),
                 "gallery" => render_gallery_view(&entries, total, v, ctx),
                 "board" | "kanban" => render_board_view(&entries, total, v, data, ctx),
                 other => format!(
@@ -3486,7 +3683,27 @@ fn render_views(
                 ),
             }
         };
-        let panel_attrs = if views.len() > 1 {
+        let panel_attrs = if ctx.glint {
+            let cols = sortable_columns(v, data, &entries);
+            let board = matches!(v.view_type.as_str(), "board" | "kanban");
+            let group = board
+                .then(|| {
+                    v.group_by
+                        .as_ref()
+                        .map(|g| g.property.as_str())
+                        .or(v.board_property.as_deref())
+                })
+                .flatten();
+            let shown: Option<Vec<ResolvedEntry>> = if v.group_order.is_some() {
+                group_entries(&entries, v, group, board)
+                    .map(|groups| groups.into_iter().flat_map(|group| group.entries).collect())
+            } else {
+                None
+            };
+            let shown = shown.as_deref().unwrap_or(&entries);
+            selector.push_str(&render_bases_toolbar(i, shown, total, v, &cols, data));
+            render_sort_data(shown, &cols)
+        } else if views.len() > 1 {
             format!(
                 r#" id="{id_prefix}-view-{i}" role="tabpanel" aria-labelledby="{id_prefix}-tab-{i}" tabindex="0""#
             )
@@ -3500,7 +3717,15 @@ fn render_views(
         );
     }
 
-    format!(r#"{selector}<div class="bases-view-container">{panels}</div>"#)
+    if ctx.glint {
+        selector.push_str("</div>");
+    }
+    let body = format!(r#"{selector}<div class="bases-view-container">{panels}</div>"#);
+    if ctx.glint {
+        format!(r#"<div class="glint-bases">{body}</div>"#)
+    } else {
+        body
+    }
 }
 
 #[cfg(test)]
@@ -3567,6 +3792,7 @@ mod tests {
         ];
         let slugs = vec!["plugins/basespage".into(), "features/bases".into()];
         let ctx = BasesRenderContext {
+            glint: false,
             files: &files,
             all_slugs: &slugs,
             content_slugs: &slugs,
@@ -3689,6 +3915,7 @@ views:
         ];
         let slugs = vec!["index".into(), "blog/post-1".into()];
         let ctx = BasesRenderContext {
+            glint: false,
             files: &files,
             all_slugs: &slugs,
             content_slugs: &slugs,

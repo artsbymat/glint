@@ -1,0 +1,11 @@
+configuration:
+  enableSPA: true
+  ignorePatterns: []
+  theme:
+    name: default
+    fontOrigin: local
+plugins:
+  obsidian-flavored-markdown: true
+  content-page: true
+  darkmode: true
+  bases-page: true

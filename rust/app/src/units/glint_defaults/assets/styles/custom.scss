@@ -582,3 +582,169 @@ pre > .clipboard-button:hover {
 [data-glint-canvas-moved] > .canvas-controls .canvas-reset-view {
   display: flex !important;
 }
+
+.glint-bases {
+  min-width: 0;
+  max-width: 100%;
+  font-size: 0.875rem;
+  line-height: 1.45;
+
+  .bases-view-meta { display: none; }
+  .bases-view:not(.is-active), .glint-bases-tools[hidden] { display: none; }
+
+  .glint-bases-header, .glint-bases-tools {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.75rem;
+  }
+
+  .glint-bases-header {
+    padding: 0.4rem 0;
+    margin-bottom: 0.6rem;
+    border-bottom: 1px solid var(--lightgray);
+  }
+
+  .glint-bases-tools { flex: 1 1 auto; justify-content: space-between; }
+  .glint-bases-count { color: var(--darkgray); }
+  .glint-bases-name, [data-base-picker] { font-weight: 600; }
+
+  select, [data-base-column] {
+    color: inherit;
+    font: inherit;
+    background: var(--light);
+    border: 1px solid var(--lightgray);
+    border-radius: 5px;
+    padding: 0.25rem 0.45rem;
+    max-width: 100%;
+    cursor: pointer;
+  }
+
+  :is(select, button, a, [tabindex]):focus-visible {
+    outline: 2px solid var(--secondary);
+    outline-offset: 2px;
+  }
+
+  .glint-bases-table-scroll, .bases-board-wrapper {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .bases-table-wrapper { overflow: visible; }
+  .bases-table {
+    min-width: 100%;
+    margin: 0;
+    border-collapse: collapse;
+
+    th, td {
+      padding: 0.35rem 0.6rem;
+      border: 0;
+      border-bottom: 1px solid var(--lightgray);
+    }
+
+    th, .bases-table-group-header, .bases-summary-row {
+      background: color-mix(in srgb, var(--lightgray) 25%, var(--light));
+    }
+
+    td { white-space: pre-line; vertical-align: top; height: var(--bases-table-row-height, auto); }
+    :is(.bases-table-group-header, .bases-summary-row) td { height: auto; }
+    [data-base-column] {
+      border: 0;
+      padding: 0;
+      background: transparent;
+      text-align: start;
+      white-space: nowrap;
+    }
+    [data-base-column] span { color: var(--gray); }
+    [aria-sort] [data-base-column] span { color: var(--secondary); }
+  }
+
+  .bases-list-item {
+    padding: 0.35rem 0;
+    border-bottom: 1px solid var(--lightgray);
+  }
+
+  .bases-list-item-properties {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0 0.3rem;
+  }
+
+  .bases-list-separator { white-space: pre-wrap; }
+
+  .bases-list-property {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .bases-list-item-properties:not(.nested) > .bases-list-property:first-child { font-weight: 600; }
+
+  .bases-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(10rem, 100%), 1fr));
+    gap: 0.65rem;
+  }
+
+  [data-view-type="gallery"] .bases-cards {
+    grid-template-columns: repeat(var(--gallery-columns, 3), minmax(0, 1fr));
+  }
+
+  .bases-card, .bases-board-card {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    background: var(--light);
+    border: 1px solid var(--lightgray);
+    border-radius: 6px;
+  }
+
+  .bases-card { overflow: hidden; }
+  .bases-card-cover { background-position: center; background-repeat: no-repeat; }
+  .bases-card-body, .bases-board-card { padding: 0.55rem 0.65rem; }
+  .bases-card-title, .bases-board-card > a { font-weight: 600; }
+  .bases-card-title.bases-card-link { position: static; }
+
+  .bases-card-row, .bases-board-card-row {
+    display: flex;
+    flex-flow: row wrap;
+    align-items: baseline;
+    gap: 0 0.4rem;
+  }
+
+  .bases-card-label, .bases-board-card-label, .bases-board-count { color: var(--darkgray); }
+  .bases-group-heading { margin-block: 0.75rem 0.35rem; }
+
+  .bases-board {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+    width: max-content;
+    max-width: none;
+    overflow: visible;
+  }
+
+  .bases-board-column {
+    flex: 0 0 auto;
+    width: 14rem;
+    background: color-mix(in srgb, var(--lightgray) 22%, var(--light));
+    border: 1px solid var(--lightgray);
+    border-radius: 6px;
+    padding: 0.45rem;
+  }
+
+  .bases-board-column-header {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.2rem 0.25rem 0.45rem;
+    font-weight: 600;
+  }
+
+  .bases-board-column-body { display: grid; gap: 0.45rem; }
+
+  @media (max-width: 600px) {
+    [data-view-type="gallery"] .bases-cards {
+      grid-template-columns: repeat(min(var(--gallery-columns, 3), 2), minmax(0, 1fr));
+    }
+  }
+}

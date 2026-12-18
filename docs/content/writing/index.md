@@ -2,6 +2,8 @@
 title: Writing Notes
 description: Markdown, wikilinks, frontmatter, callouts, code, math, diagrams, Canvas, and Bases.
 publish: true
+topic: Basics
+cover: "#a9bccc"
 tags:
   - writing
 ---

@@ -4,6 +4,8 @@ filters:
 properties:
   file.name:
     displayName: Page
+  topic:
+    displayName: Topic
   description:
     displayName: Description
 views:
@@ -22,3 +24,21 @@ views:
     sort:
       - property: file.name
         direction: ASC
+  - type: cards
+    name: Guide Cards
+    order: [file.name, topic, description]
+    image: cover
+    imageAspectRatio: 0.28
+  - type: cards
+    name: Guide Gallery
+    order: [file.name, topic]
+    image: cover
+    imageAspectRatio: 0.6
+    cardSize: 150
+  - type: kanban
+    name: Guide Board
+    order: [description]
+    groupBy:
+      property: topic
+      direction: ASC
+    columnWidth: 225

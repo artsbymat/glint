@@ -2,6 +2,8 @@
 title: Math & Diagrams
 description: Write LaTeX equations with KaTeX and draw flowcharts, sequence diagrams, and graphs with Mermaid.
 publish: true
+topic: Presentation
+cover: "#b0baa1"
 tags:
   - writing
 ---

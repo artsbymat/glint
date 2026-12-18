@@ -2,6 +2,8 @@
 title: Canvas & Bases
 description: Publish interactive JSON Canvas boards (.canvas) and Obsidian Bases database views (.base).
 publish: true
+topic: Connections
+cover: "#d2b2a7"
 tags:
   - writing
   - features
@@ -50,7 +52,24 @@ Bases support **filters** (`and`, `or`, `not`), **sorting**, **computed formulas
 
 ### Live example
 
-[[writing/writing-guides.base|Open Writing Guides as a standalone Base]] to switch between a table and a list. Both views are built from notes tagged `#writing`.
+The Writing Guides Base uses notes tagged `#writing`. Pick Table, List,
+Cards, Gallery, or Board in the embed below, or
+[[writing/writing-guides.base|open Writing Guides as a standalone Base]].
+Guide Cards and Guide Gallery both use the Obsidian Cards layout with
+different cover proportions. Guide Board uses the Kanban layout, available
+in Obsidian 1.14 and later, to group the guides into Basics, Presentation,
+and Connections.
+
+![[writing-guides.base]]
+
+On Glint themes, use the view picker to open a published view. Select a
+table column to sort ascending, descending, or restore the author's order.
+Other views have a sorting menu. Sorting is temporary and applies to the
+published results within each group.
+
+Use `![[writing-guides.base#Guide List]]` to embed the Guide List directly.
+
+![[writing-guides.base#Guide List]]
 
 This inline example lists notes tagged `#writing`.
 

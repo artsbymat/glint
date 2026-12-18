@@ -2,6 +2,8 @@
 title: Frontmatter & Page Settings
 description: Use YAML frontmatter at the top of a note to set titles, dates, tags, URLs, social previews, and per-page UI options.
 publish: true
+topic: Basics
+cover: "#a9bccc"
 tags:
   - writing
   - metadata

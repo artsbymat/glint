@@ -1,0 +1,43 @@
+filters: 'file.hasTag("catalog")'
+formulas:
+  adjusted: 'score * 2'
+properties:
+  score:
+    displayName: Score
+  formula.adjusted:
+    displayName: Adjusted score
+views:
+  - type: table
+    name: Table
+    order: [file.name, score, date, description, formula.adjusted]
+    columnSize:
+      file.name: 130
+      description: 320
+    rowHeight: medium
+    groupBy: {property: stage, direction: ASC}
+    sort: [{property: file.name, direction: ASC}]
+    summaries: {score: Sum}
+    limit: 5
+  - type: list
+    name: List
+    order: [file.name, score, date, description]
+    markers: number
+    separator: ' · '
+    groupBy: {property: stage, direction: ASC}
+  - type: cards
+    name: Cards
+    order: [file.name, score, date]
+    image: cover
+    imageFit: contain
+    imageAspectRatio: 0.5
+  - type: gallery
+    name: Gallery
+    order: [file.name, score, date]
+    image: cover
+    cardSize: 3
+    imageAspectRatio: 0.65
+  - type: board
+    name: Board
+    order: [file.name, score, date]
+    groupBy: {property: stage, direction: ASC}
+    columnWidth: 220

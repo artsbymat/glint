@@ -2,6 +2,8 @@
 title: Callouts
 description: Highlight tips, warnings, definitions, and collapsible notes using Obsidian-style callouts.
 publish: true
+topic: Presentation
+cover: "#b0baa1"
 tags:
   - writing
 ---

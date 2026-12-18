@@ -2,6 +2,8 @@
 title: Markdown & Formatting
 description: Standard Markdown, GitHub Flavored Markdown, and Obsidian-style formatting supported by Glint.
 publish: true
+topic: Basics
+cover: "#a9bccc"
 tags:
   - writing
   - markdown

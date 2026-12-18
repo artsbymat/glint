@@ -276,6 +276,7 @@ struct TranscludeSource {
 }
 
 struct EmbedEnv<'a> {
+    glint: bool,
     blocks_by_slug: &'a HashMap<String, Vec<String>>,
     base_pages: &'a HashMap<String, standalone::BasePage>,
     canvas_pages: &'a HashMap<String, (String, String)>,
@@ -635,6 +636,7 @@ fn replace_bases_in_hast(
                 format!("bases-{block_idx}")
             };
             let ctx = BasesRenderContext {
+                glint: env.glint,
                 files: env.files,
                 all_slugs: env.content_slugs,
                 content_slugs: env.content_slugs,
@@ -671,6 +673,7 @@ fn replace_bases_in_hast(
             let idx = *counter;
             *counter += 1;
             let ctx = BasesRenderContext {
+                glint: env.glint,
                 files: env.files,
                 all_slugs: env.content_slugs,
                 content_slugs: env.content_slugs,
@@ -940,6 +943,7 @@ fn resolve_bases_blocks_in_docs(
     }
 
     let env = EmbedEnv {
+        glint: super::pipeline::glint_design(&cfg.raw_config),
         blocks_by_slug: &blocks_by_slug,
         base_pages,
         canvas_pages: &canvas_pages,
@@ -959,6 +963,7 @@ fn resolve_bases_blocks_in_docs(
         if let Some(page) = base_pages.get(&doc.slug) {
             let data = &page.data;
             let ctx = BasesRenderContext {
+                glint: env.glint,
                 files: &files,
                 all_slugs: &content_slugs,
                 content_slugs: &content_slugs,

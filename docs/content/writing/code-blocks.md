@@ -2,6 +2,8 @@
 title: Code Blocks & Highlighting
 description: Render syntax-highlighted code blocks with titles, line numbers, line/word highlights, and inline code.
 publish: true
+topic: Presentation
+cover: "#b0baa1"
 tags:
   - writing
   - code

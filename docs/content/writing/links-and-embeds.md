@@ -2,6 +2,8 @@
 title: Links & Embeds
 description: Connect notes with wikilinks, link to headings or blocks, embed notes and media, and check for broken links.
 publish: true
+topic: Connections
+cover: "#d2b2a7"
 tags:
   - writing
   - links

@@ -307,6 +307,13 @@ pub(super) fn apply(
                 .to_owned()
         };
         scripts.push_str(&module(files, "custom", code));
+        if dynamic::plugin_enabled(cfg, "bases-page") {
+            scripts.push_str(&module(
+                files,
+                "bases",
+                glint_default("assets/scripts/bases.js").unwrap().to_owned(),
+            ));
+        }
         if dynamic::plugin_enabled(cfg, "canvas-page") {
             scripts.push_str(&module(
                 files,
