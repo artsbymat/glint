@@ -421,6 +421,10 @@ pre > .clipboard-button:hover {
   line-height: 1.5;
 }
 
+.callout > .callout-content {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .callout > .callout-content p:last-child {
   margin-bottom: 0.9rem;
 }
