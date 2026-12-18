@@ -17,9 +17,11 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: read
     env:
-      GLINT_RELEASE: v0.1.1
-      PAGES_BASE_PATH: /glint
+      GLINT_RELEASE: v0.1.2
     steps:
       - uses: actions/checkout@v7
         with:
@@ -36,18 +38,18 @@ jobs:
           sha256sum --check --ignore-missing SHA256SUMS
           tar -xzf "$archive" glint
           test "$(./glint --version)" = "glint ${GLINT_RELEASE#v}"
+      - uses: actions/configure-pages@v6
+        if: github.ref == 'refs/heads/main'
+        id: pages
       - name: Build documentation and check links
         working-directory: docs
+        env:
+          PAGES_URL: ${{ steps.pages.outputs.base_url }}
         run: |
+          if [[ -n "$PAGES_URL" ]]; then
+            export GLINT_BASE_URL="$PAGES_URL"
+          fi
           "$RUNNER_TEMP/glint/glint" build --strict-links
-          # Glint still omits the Pages subpath in data-basepath and root-relative 404 links.
-          find public -type f -name '*.html' -exec sed -i \
-            "s|\(<body [^>]*\) data-basepath>|\1 data-basepath=\"$PAGES_BASE_PATH\">|" {} +
-          sed -i \
-            -e "s|href=\"/|href=\"$PAGES_BASE_PATH/|g" \
-            -e "s|src=\"/|src=\"$PAGES_BASE_PATH/|g" \
-            -e "s|\"/static/|\"$PAGES_BASE_PATH/static/|g" \
-            public/404.html
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main'
         with:
