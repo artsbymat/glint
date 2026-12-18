@@ -21,7 +21,7 @@ jobs:
       contents: read
       pages: read
     env:
-      GLINT_RELEASE: v0.1.3
+      GLINT_RELEASE: v0.1.4
     steps:
       - uses: actions/checkout@v7
         with:
