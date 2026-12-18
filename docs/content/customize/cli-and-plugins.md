@@ -1,11 +1,36 @@
 ---
 title: CLI & Extending Glint
-description: Complete command reference for build, create, info, component, and plugin, plus how to customize built-in components.
+description: Complete command reference for build, create, info, completion, component, and plugin, plus how to customize built-in components.
 publish: true
 tags:
   - customize
   - cli
 ---
+
+## `glint completion`
+
+Prints a completion script for Glint commands, options, and shell values. You
+can generate it from any directory that has `glint` on its `PATH`.
+
+| Shell      | Enable for the current session                                   |
+| :--------- | :--------------------------------------------------------------- |
+| Bash       | `eval "$(glint completion bash)"`                                |
+| Zsh        | `eval "$(glint completion zsh)"` after `compinit`                |
+| Fish       | `glint completion fish \| source`                                |
+| PowerShell | `glint completion powershell \| Out-String \| Invoke-Expression` |
+
+For Bash and Zsh, add the command to `~/.bashrc` or `~/.zshrc` to enable
+completion in future sessions. If Zsh completion is not already initialized,
+add `autoload -Uz compinit && compinit` before the `eval` command.
+
+For Fish, save the generated script where Fish loads completions:
+
+```fish
+mkdir -p ~/.config/fish/completions
+glint completion fish > ~/.config/fish/completions/glint.fish
+```
+
+Elvish scripts are available through `glint completion elvish`.
 
 ## `glint build`
 
@@ -50,7 +75,7 @@ glint create [OPTIONS]
 | `-d, --directory <DIR>` | `content`           | Target content directory to create or link.             |
 | `-c, --config <FILE>`   | `glint.config.yaml` | Path for the generated config file.                     |
 | `--title <TITLE>`       | `"Glint"` / prompt  | Sets `pageTitle` in the generated config.               |
-| `--baseUrl <URL>`       | prompt              | Sets `baseUrl` in the generated config.                 |
+| `--baseUrl <URL>`       | `example.com`       | Sets `baseUrl` in the generated config.                 |
 | `--force`               | off                 | Overwrite an existing `glint.config.yaml`.              |
 | `--with-assets-pack`    | off                 | Export the embedded `assets-pack` into `./assets-pack`. |
 

@@ -4,7 +4,8 @@ use crate::units::{
     pipeline_emit::{OgCache, Preview, ProjectSpec, build_with_phases},
     serve,
 };
-use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
+use clap::{Arg, ArgAction, ArgMatches, Command, ValueHint, value_parser};
+use clap_complete::{Generator, Shell};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -17,6 +18,17 @@ pub fn command() -> Command {
         .about("Glint static site generator in Rust")
         .subcommand_required(true)
         .arg_required_else_help(true)
+        .subcommand(
+            Command::new("completion")
+                .about("Print a shell completion script")
+                .arg(
+                    Arg::new("shell")
+                        .value_name("SHELL")
+                        .value_parser(value_parser!(Shell))
+                        .required(true)
+                        .help("Shell to generate the script for"),
+                ),
+        )
         .subcommand(
             Command::new("build")
                 .about("Build a Glint site into static HTML files")
@@ -39,6 +51,7 @@ pub fn command() -> Command {
                         .short('d')
                         .long("directory")
                         .value_name("DIR")
+                        .value_hint(ValueHint::DirPath)
                         .help("Directory to look for content files (default: content)"),
                 )
                 .arg(
@@ -46,6 +59,7 @@ pub fn command() -> Command {
                         .short('c')
                         .long("config")
                         .value_name("FILE")
+                        .value_hint(ValueHint::FilePath)
                         .help("Config path (default: glint.config.yaml, with legacy filename fallback)"),
                 )
                 .arg(
@@ -53,6 +67,7 @@ pub fn command() -> Command {
                         .short('o')
                         .long("output")
                         .value_name("DIR")
+                        .value_hint(ValueHint::DirPath)
                         .value_parser(clap::builder::NonEmptyStringValueParser::new())
                         .default_value("public")
                         .help("Output folder for generated site"),
@@ -61,18 +76,21 @@ pub fn command() -> Command {
                     Arg::new("overrides")
                         .long("overrides")
                         .value_name("DIR")
+                        .value_hint(ValueHint::DirPath)
                         .help("Optional overrides directory (styles/ and static/)"),
                 )
                 .arg(
                     Arg::new("static")
                         .long("static")
                         .value_name("DIR")
+                        .value_hint(ValueHint::DirPath)
                         .help("Optional static assets directory (overrides embedded assets)"),
                 )
                 .arg(
                     Arg::new("assets-pack")
                         .long("assets-pack")
                         .value_name("DIR")
+                        .value_hint(ValueHint::DirPath)
                         .help("Optional local assets-pack directory (overrides embedded pack)"),
                 )
                 .arg(
@@ -152,6 +170,7 @@ pub fn command() -> Command {
                     Arg::new("directory")
                         .short('d')
                         .long("directory")
+                        .value_hint(ValueHint::DirPath)
                         .default_value("content")
                         .help("Content directory to initialize"),
                 )
@@ -159,6 +178,7 @@ pub fn command() -> Command {
                     Arg::new("config")
                         .short('c')
                         .long("config")
+                        .value_hint(ValueHint::FilePath)
                         .default_value(CONFIG_NAMES[0])
                         .help("Config file path to create"),
                 )
@@ -195,6 +215,7 @@ pub fn command() -> Command {
                         .short('c')
                         .long("config")
                         .value_name("FILE")
+                        .value_hint(ValueHint::FilePath)
                         .help("Config path (default: glint.config.yaml, with legacy filename fallback)"),
                 )
                 .arg(
@@ -588,6 +609,15 @@ pub fn run_info(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
     Ok(())
 }
 
+fn run_completion(matches: &ArgMatches) -> io::Result<()> {
+    let shell = matches
+        .get_one::<Shell>("shell")
+        .expect("Clap requires a shell");
+    let mut cli = command().bin_name("glint");
+    cli.build();
+    shell.try_generate(&cli, &mut io::stdout().lock())
+}
+
 pub fn execute<I, T>(args: I) -> ExitCode
 where
     I: IntoIterator<Item = T>,
@@ -617,6 +647,7 @@ where
         Some(("create", sub)) => run_create(&cwd, sub),
         Some(("component" | "plugin", sub)) => custom::run(&cwd, sub),
         Some(("info", sub)) => run_info(&cwd, sub),
+        Some(("completion", sub)) => run_completion(sub),
         _ => Ok(()),
     };
     match res {

@@ -78,6 +78,20 @@ impl Drop for Project {
 }
 
 #[test]
+fn generates_completion_without_a_project() {
+    let p = Project::new("completion");
+    for shell in ["bash", "zsh", "fish", "powershell", "elvish"] {
+        let script = p.run(&format!("completion {shell}"));
+        for value in ["glint", "build", "create", "completion", "serve", "eject"] {
+            assert!(script.contains(value), "{shell}: missing {value}");
+        }
+    }
+    p.cli("completion", "", false);
+    p.cli("completion unknown-shell", "", false);
+    assert!(!p.0.join("glint.config.yaml").exists());
+}
+
+#[test]
 fn wizard_copies_existing_content_without_adding_a_starter_note() {
     let p = Project::new("copy-content");
     p.write("source notes/nested/Topic.md", "# Imported");
