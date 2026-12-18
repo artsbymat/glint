@@ -532,3 +532,13 @@ pre > .clipboard-button:hover {
   background: color-mix(in srgb, currentColor 9%, var(--light));
   line-height: 1.4;
 }
+
+.encrypted-page-input {
+  min-inline-size: 0;
+}
+
+@media (max-width: 800px) {
+  .encrypted-page {
+    padding-inline: 1rem;
+  }
+}

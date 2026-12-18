@@ -7,7 +7,7 @@ tags:
   - deployment
 ---
 
-Use Glint v0.1.2 or later. Run the build from the directory containing `glint.config.yaml` and `content/`. By default, Glint writes the site to `public/`.
+Run the build from the directory containing `glint.config.yaml` and `content/`. By default, Glint writes the site to `public/`.
 
 ## Set the public URL
 
@@ -24,15 +24,17 @@ For a build-specific URL, set `GLINT_BASE_URL` or pass `--base-url`. Glint check
 
 ## Build on a hosted runner
 
-For GitHub Pages, Vercel, or Cloudflare Pages, save this as `scripts/build-site.sh` in your Glint project. It downloads a pinned Glint binary for Linux x86-64, checks the archive against the release checksum, and builds the site. For a local build, use [[start/installation|your installed Glint binary]].
+For GitHub Pages, Vercel, or Cloudflare Pages, save this as `scripts/build-site.sh` in your Glint project. It downloads the latest Glint release for Linux x86-64, checks the archive against the release checksum, and builds the site. For a local build, use [[start/installation|your installed Glint binary]].
 
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
 
-version=v0.1.2
+releases=https://github.com/artsbymat/glint/releases
+latest=$(curl -fsSL -o /dev/null -w '%{url_effective}' "$releases/latest")
+version=${latest##*/}
 archive="glint-${version}-x86_64-unknown-linux-musl.tar.gz"
-release="https://github.com/artsbymat/glint/releases/download/${version}"
+release="$releases/download/$version"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -44,7 +46,7 @@ trap 'rm -rf "$work"' EXIT
   tar -xzf "$archive" glint
 )
 
-"$work/glint" build --strict-links "$@"
+"$work/glint" build "$@"
 ```
 
 ## GitHub Pages
@@ -133,7 +135,7 @@ Publish `dist/` so `dist/docs/index.html` is served at `/docs/`. This recipe giv
 
 ## Docker with Nginx
 
-Build the site on the host. For a local deployment at the root, run `glint build --strict-links --base-url http://localhost:8080`. Use your public HTTPS address instead when deploying behind a TLS proxy.
+Build the site on the host. For a local deployment at the root, run `glint build --base-url http://localhost:8080`. Use your public HTTPS address instead when deploying behind a TLS proxy.
 
 Save this as `nginx.conf` next to `public/`. Nginx serves extensionless note URLs and returns HTTP 404 with Glint's 404 page. [Nginx file routing](https://nginx.org/en/docs/http/ngx_http_core_module.html#try_files)
 
