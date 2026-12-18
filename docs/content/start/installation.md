@@ -8,7 +8,7 @@ tags:
 
 ## Option 1: Download Glint
 
-Open [GitHub Releases](https://github.com/artsbymat/quartz-rs/releases) and choose the archive for your machine under the release's **Assets**. Replace `<version>` with the release version, such as `0.1.0`.
+Open [GitHub Releases](https://github.com/artsbymat/glint/releases) and choose the archive for your machine under the release's **Assets**. Replace `<version>` with the release version, such as `0.1.0`.
 
 | System  | Processor          | Archive                                              |
 | :------ | :----------------- | :--------------------------------------------------- |

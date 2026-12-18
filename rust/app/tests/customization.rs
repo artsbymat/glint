@@ -82,7 +82,7 @@ fn wizard_copies_existing_content_without_adding_a_starter_note() {
     let p = Project::new("copy-content");
     p.write("source notes/nested/Topic.md", "# Imported");
     p.write("source notes/.obsidian/settings.json", "{}");
-    let output = p.output("create", "2\nsource notes\n\n\n\n\n");
+    let output = p.output("create", "2\nsource notes\n\n\n\n");
     assert!(
         output.status.success(),
         "{}",
@@ -129,7 +129,7 @@ fn wizard_symlinks_existing_content_and_builds_it() {
         "source/index.md",
         "---\ntitle: Imported note\npublish: true\n---\n\nA linked note",
     );
-    p.cli("create", "3\nsource\n\n\n\n\n", true);
+    p.cli("create", "3\nsource\n\n\n\n", true);
     assert!(
         fs::symlink_metadata(p.0.join("content"))
             .unwrap()
@@ -144,13 +144,13 @@ fn wizard_symlinks_existing_content_and_builds_it() {
 #[test]
 fn wizard_eject_replace_extend_reset() {
     let p = Project::new("components");
-    p.cli("create", "1\nA: title\n2\n3\n1\n", true);
+    p.cli("create", "1\nA: title\n2\n1\n", true);
     let yaml = p.read("glint.config.yaml");
     let cfg: serde_json::Value = serde_yaml::from_str(&yaml).unwrap();
     assert_eq!(cfg["configuration"]["pageTitle"], "A: title");
     assert_eq!(cfg["configuration"]["theme"]["name"], "catppuccin");
     assert_eq!(cfg["plugins"]["explicit-publish"], true);
-    assert_eq!(cfg["plugins"]["graph"]["enabled"], false);
+    assert_eq!(cfg["plugins"]["graph"]["enabled"], true);
     assert!(p.run("component list").contains("explorer"));
     p.write("assets/styles/custom.scss", ".unfinished {");
     p.cli("build", "", false);
@@ -398,19 +398,29 @@ fn design_modes_use_their_own_assets_and_config_discovery() {
 }
 
 #[test]
-fn wizard_can_create_a_quartz_theme_project() {
-    let p = Project::new("quartz-theme");
-    let output = p.output("create", "1\n\n1\n2\n1\n");
+fn wizard_offers_glint_palettes_and_keeps_the_default_layout() {
+    let p = Project::new("glint-palettes");
+    let output = p.output("create", "1\n\n2\n2\n");
     assert!(output.status.success());
     let prompt = String::from_utf8_lossy(&output.stderr);
     assert!(prompt.contains("Site title [Glint]"));
-    assert!(
-        prompt.contains("1. default\n  2. quartz\n  3. catppuccin\n  4. nord\n  5. tokyo-night")
+    assert!(prompt.contains("1. default\n  2. catppuccin\n  3. nord\n  4. tokyo-night"));
+    assert!(!prompt.contains("Preset") && !prompt.contains(". quartz\n"));
+    let config: serde_json::Value = serde_yaml::from_str(&p.read("glint.config.yaml")).unwrap();
+    assert_eq!(config["configuration"]["baseUrl"], "example.com");
+    assert_eq!(config["configuration"]["theme"]["name"], "catppuccin");
+    assert_eq!(config["plugins"]["explicit-publish"], false);
+    assert!(p.read("themes/catppuccin/theme.yaml").contains("#8839ef"));
+
+    let default = Project::new("glint-default-palette");
+    default.run("create --no-interactive");
+    let default: serde_json::Value =
+        serde_yaml::from_str(&default.read("glint.config.yaml")).unwrap();
+    assert_eq!(config["layout"], default["layout"]);
+    assert_eq!(
+        config["configuration"]["theme"]["typography"],
+        default["configuration"]["theme"]["typography"]
     );
-    let config = p.read("glint.config.yaml");
-    assert!(config.contains("name: quartz") && config.contains("Schibsted Grotesk"));
-    assert!(p.read("themes/quartz/theme.yaml").contains("#284b63"));
-    assert!(!p.0.join("themes/default").exists());
 }
 
 #[test]
@@ -442,7 +452,7 @@ fn partial_mapping_controls_toc_and_publication() {
 #[test]
 fn og_template_follows_active_theme_and_reset_preserves_assets() {
     let p = Project::new("og");
-    p.cli("create", "1\nGarden\n1\n3\n1\n", true);
+    p.cli("create", "1\nGarden\n2\n1\n", true);
     let card = || fs::read(p.0.join("public/index-og-image.webp")).unwrap();
     p.run("build");
     let original = card();
@@ -684,10 +694,33 @@ const key = 1
     );
 }
 
+fn create_legacy_site(p: &Project) {
+    p.run("create --no-interactive");
+    let mut legacy: serde_json::Value =
+        serde_yaml::from_str(quartz_fixture::units::embedded::DEFAULT_CONFIG_YAML).unwrap();
+    legacy["configuration"]["theme"]["name"] = "quartz".into();
+    legacy["configuration"]["baseUrl"] = "example.com".into();
+    let plugins = legacy["plugins"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|plugin| {
+            let name = plugin["source"].as_str().unwrap();
+            let enabled = name != "explicit-publish" && plugin["enabled"] == true;
+            (name.to_owned(), enabled.into())
+        })
+        .collect::<serde_json::Map<_, _>>();
+    legacy["plugins"] = plugins.into();
+    p.write(
+        "glint.config.yaml",
+        &serde_yaml::to_string(&legacy).unwrap(),
+    );
+}
+
 #[test]
 fn locale_sidebar_and_footer() {
     let p = Project::new("localized");
-    p.cli("create", "1\n\n1\n2\n2\n", true);
+    create_legacy_site(&p);
     let base = p
         .read("glint.config.yaml")
         .replace(
@@ -752,7 +785,7 @@ fn locale_sidebar_and_footer() {
 #[test]
 fn font_sources_and_plugin_roles() {
     let p = Project::new("fonts");
-    p.cli("create", "1\n\n1\n2\n2\n", true);
+    create_legacy_site(&p);
     p.write("content/lab/detail.md", "# Fonts");
     let base = p.read("glint.config.yaml");
     let build = |cfg: String| {

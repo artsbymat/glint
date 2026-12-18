@@ -636,7 +636,7 @@ impl PipelineConfig {
 
         children.push(json!({"t": "link", "p": {"rel": "icon", "href": icon_href}}));
         children.push(json!({"t": "meta", "p": {"name": "description", "content": description}}));
-        children.push(json!({"t": "meta", "p": {"name": "generator", "content": "Quartz"}}));
+        children.push(json!({"t": "meta", "p": {"name": "generator", "content": "Glint"}}));
         children.push(json!({"t": "link", "p": {"href": index_css_href, "rel": "stylesheet", "type": "text/css", "data-persist": true}}));
         children.push(json!({"t": "link", "p": {"href": component_css_href, "rel": "stylesheet", "type": "text/css", "data-persist": true}}));
 
@@ -915,9 +915,7 @@ pub(crate) fn validate_config_warnings(config: &Value, project_root: Option<&Pat
         ));
     }
     if let Some(name) = theme["name"].as_str().filter(|s| !s.is_empty()) {
-        let builtin = super::assets::local::PALETTES
-            .iter()
-            .any(|(id, _)| *id == name);
+        let builtin = super::assets::local::builtin_palette(name).is_some();
         let has_local = project_root
             .is_some_and(|root| root.join("themes").join(name).join("theme.yaml").is_file());
         if !builtin && !has_local {

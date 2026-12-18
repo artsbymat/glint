@@ -16,18 +16,14 @@ cd my-notes-site
 glint create
 ```
 
-The interactive setup wizard prompts for your content, site title, preset, theme, and publishing mode.
+The interactive setup wizard prompts for your content, site title, theme, and publishing mode. New sites use the default Glint layout and plugin selection.
 
 1. **Content source**. Choose **Empty Glint** for a fresh welcome note, **copy** an existing folder/vault into `content/`, or **symlink** an existing folder in place so edits appear immediately.
 2. **Site title**. Press Enter at `Site title [Glint]` to accept the default.
-3. **Site preset**. Choose a preset for the initial layout and plugins.
-   - `Digital Garden`. Search, Explorer, Graph, Backlinks, and popovers.
-   - `Documentation`. Layout for guides and manuals.
-   - `Personal Blog`. Includes Recent Notes.
-   - `Minimal`. Layout with fewer components.
-   - `Blank`. Starts with few plugins enabled.
-4. **Theme**. Choose `default` (Everforest Medium), `quartz` (upstream Quartz styling and fonts), `catppuccin`, `nord`, `tokyo-night`, or a local theme in `themes/`.
-5. **Publishing mode**. Choose between publishing **all notes except drafts** or **only notes marked `publish: true`**.
+3. **Theme**. Choose `default` (Everforest Medium), `catppuccin`, `nord`, `tokyo-night`, or a local theme in `themes/`. The built-in themes share the same layout and typography.
+4. **Publishing mode**. Choose between publishing **all notes except drafts** or **only notes marked `publish: true`**.
+
+New projects set `configuration.baseUrl` to `example.com`. Update it to your site's address before publishing.
 
 > [!tip] Skipping the wizard
 > Prefer scripted or non-interactive setup? Pass `--no-interactive` along with optional flags:

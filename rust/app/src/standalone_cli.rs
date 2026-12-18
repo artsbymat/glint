@@ -46,7 +46,7 @@ pub fn command() -> Command {
                         .short('c')
                         .long("config")
                         .value_name("FILE")
-                        .help("Config path (default: glint.config.yaml, with Quartz filename fallback)"),
+                        .help("Config path (default: glint.config.yaml, with legacy filename fallback)"),
                 )
                 .arg(
                     Arg::new("output")
@@ -195,7 +195,7 @@ pub fn command() -> Command {
                         .short('c')
                         .long("config")
                         .value_name("FILE")
-                        .help("Config path (default: glint.config.yaml, with Quartz filename fallback)"),
+                        .help("Config path (default: glint.config.yaml, with legacy filename fallback)"),
                 )
                 .arg(
                     Arg::new("json")
@@ -739,6 +739,7 @@ mod tests {
                 .unwrap();
         assert!(!embedded::DEFAULT_CONFIG_YAML.contains("@quartz-"));
         assert!(config["configuration"]["theme"]["colors"].is_null());
+        assert_eq!(config["configuration"]["baseUrl"], "example.com");
         for removed in ["stacked-pages", "citations", "ox-hugo", "roam", "core"] {
             assert!(config["plugins"].get(removed).is_none());
         }
@@ -793,6 +794,7 @@ mod tests {
 
         let index_html = fs::read_to_string(root.join("out/index.html")).unwrap();
         assert!(index_html.contains("Welcome to Glint"));
+        assert!(index_html.contains(r#"<meta name="generator" content="Glint"/>"#));
         assert!(index_html.contains("My Digital Garden"));
         let article = fs::read_to_string(root.join("out/example.html")).unwrap();
         assert!(!article.contains(r#"data-quartz-plugin="tag-list""#));

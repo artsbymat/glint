@@ -28,7 +28,7 @@ pub(super) fn commands(cli: Command) -> Command {
             )
             .subcommand(
                 named("reset")
-                    .about("Move local component files into .quartz/backups")
+                    .about("Back up local component files and restore the defaults")
                     .arg(
                         Arg::new("yes")
                             .short('y')
@@ -256,16 +256,6 @@ pub(super) fn template(m: &ArgMatches, root: &Path, interactive: bool) -> io::Re
         if title.is_none() {
             title = Some(input("Site title", "Glint")?);
         }
-        let preset = choice(
-            "Preset",
-            &[
-                "Digital Garden",
-                "Documentation",
-                "Personal Blog",
-                "Minimal",
-                "Blank",
-            ],
-        )?;
         let mut themes: Vec<_> = PALETTES.iter().map(|(id, _)| id.to_string()).collect();
         if root.join("themes").is_dir() {
             for entry in fs::read_dir(root.join("themes"))? {
@@ -274,6 +264,7 @@ pub(super) fn template(m: &ArgMatches, root: &Path, interactive: bool) -> io::Re
                 if e.file_type()?.is_dir()
                     && e.path().join("theme.yaml").is_file()
                     && check_name(&name).is_ok()
+                    && name != "quartz"
                     && !themes.contains(&name)
                 {
                     themes.push(name);
@@ -290,31 +281,12 @@ pub(super) fn template(m: &ArgMatches, root: &Path, interactive: bool) -> io::Re
             &["Only notes with publish: true", "All notes except drafts"],
         )? == 0;
         selected = themes[theme].clone();
-        for entry in cfg["plugins"].as_array_mut().unwrap() {
-            let name = entry["source"]
-                .as_str()
-                .unwrap_or("")
-                .rsplit('/')
-                .next()
-                .unwrap();
-            let enabled = match (preset, name) {
-                (_, "explicit-publish") => explicit,
-                (1, "graph" | "backlinks" | "note-properties") => false,
-                (2, "recent-notes") => true,
-                (2, "explorer" | "graph") => false,
-                (
-                    3 | 4,
-                    "graph" | "explorer" | "backlinks" | "comments" | "reader-mode"
-                    | "table-of-contents" | "note-properties" | "breadcrumbs",
-                ) => false,
-                (
-                    4,
-                    "search" | "darkmode" | "footer" | "content-meta" | "page-title" | "tag-list"
-                    | "article-title",
-                ) => false,
-                _ => continue,
-            };
-            entry["enabled"] = enabled.into();
+        if let Some(entry) = cfg["plugins"].as_array_mut().and_then(|entries| {
+            entries
+                .iter_mut()
+                .find(|entry| entry["source"] == "explicit-publish")
+        }) {
+            entry["enabled"] = explicit.into();
         }
     }
     if let Some((_, data)) = PALETTES.iter().find(|(id, _)| *id == selected) {
@@ -333,9 +305,11 @@ pub(super) fn template(m: &ArgMatches, root: &Path, interactive: bool) -> io::Re
     if let Some(t) = title {
         cfg["configuration"]["pageTitle"] = t.into();
     }
-    if let Some(url) = m.get_one::<String>("baseUrl") {
-        cfg["configuration"]["baseUrl"] = url.clone().into();
-    }
+    cfg["configuration"]["baseUrl"] = m
+        .get_one::<String>("baseUrl")
+        .map(String::as_str)
+        .unwrap_or("example.com")
+        .into();
     let switches = cfg["plugins"]
         .as_array()
         .unwrap()

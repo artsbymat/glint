@@ -28,12 +28,11 @@ configuration:
 Built-in theme names include:
 
 - `default` (Everforest Medium)
-- `quartz` (upstream Quartz colors, styles, and fonts)
 - `catppuccin`
 - `nord`
 - `tokyo-night`
 
-An empty or omitted `theme.name` also selects Quartz compatibility. All other named themes use Glint’s embedded styles, scripts, and social card template.
+The built-in palettes share Glint’s styles, typography, and social card template. Existing projects with `theme.name: quartz` or an empty or omitted theme name continue to use the compatibility design.
 
 Set `fontOrigin: local` to serve fonts locally. Use `theme.overrides` or inline `theme.colors` to change individual color tokens.
 

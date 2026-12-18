@@ -3,13 +3,22 @@ use super::*;
 use serde_json::Value;
 use std::io::Write;
 
+const GLINT_PALETTE: &str = include_str!("palettes/default.yaml");
 pub(crate) const PALETTES: &[(&str, &str)] = &[
-    ("default", include_str!("palettes/default.yaml")),
-    ("quartz", super::super::embedded::DEFAULT_PALETTE),
+    ("default", GLINT_PALETTE),
     ("catppuccin", include_str!("palettes/catppuccin.yaml")),
     ("nord", include_str!("palettes/nord.yaml")),
     ("tokyo-night", include_str!("palettes/tokyo-night.yaml")),
 ];
+pub(crate) fn builtin_palette(name: &str) -> Option<&'static str> {
+    if name == "quartz" {
+        return Some(super::super::embedded::DEFAULT_PALETTE);
+    }
+    PALETTES
+        .iter()
+        .find_map(|(id, palette)| (*id == name).then_some(*palette))
+}
+
 pub(crate) const DIRS: [&str; 5] = ["assets", "static", "components", "themes", "plugins"];
 pub(crate) fn component_names() -> BTreeSet<&'static str> {
     COMPONENT_SOURCES
@@ -103,10 +112,16 @@ pub(crate) fn theme(root: &Path, cfg: &mut Value) -> io::Result<Option<PathBuf>>
     let dir = root.join("themes").join(name);
     let path = dir.join("theme.yaml");
     validate(root, &path)?;
-    let mut patch = match PALETTES.iter().find(|(id, _)| *id == name) {
-        Some((_, palette)) => serde_yaml::from_str(palette).map_err(io::Error::other)?,
-        None => Value::Null,
-    };
+    let mut patch = Value::Null;
+    if let Some(palette) = builtin_palette(name) {
+        if !matches!(name, "default" | "quartz") {
+            patch = serde_yaml::from_str(GLINT_PALETTE).map_err(io::Error::other)?;
+        }
+        merge(
+            &mut patch,
+            serde_yaml::from_str(palette).map_err(io::Error::other)?,
+        );
+    }
     let inline = &cfg["configuration"]["theme"]["colors"];
     if !patch.is_null() && inline.is_object() {
         merge(&mut patch["colors"], inline.clone());
@@ -250,7 +265,7 @@ fn module(files: &mut Files, name: &str, code: String) -> String {
     );
     files.insert(file.clone(), code.into_bytes());
     format!(
-        "await import(\"./{file}\").catch(error => console.error(\"Quartz module {name} failed\", error));\n"
+        "await import(\"./{file}\").catch(error => console.error(\"Glint module {name} failed\", error));\n"
     )
 }
 
