@@ -77,9 +77,12 @@ def compare(a, b, left_label="quartz", right_label="rust"):
     result["html_differences"] = {k: [p for p in pages if k in pages[p]]
                                   for k in sorted(set().union(*pages.values()))}
     if visual:
-        result["og"] = dict(n=len(visual), below=sum(v < .08 for v in visual.values()),
+        outside = {fixture: distance for fixture, distance in visual.items() if distance >= .08}
+        result["og"] = dict(n=len(visual), below=len(visual) - len(outside),
                             mean=sum(visual.values())/len(visual), maximum=max(visual.values()),
                             worst=max(visual, key=visual.get))
+        if outside:
+            result["og"]["outside"] = outside
     u,v = map(read_index,(a,b))
     result["index"] = {left_label: len(u), right_label: len(v), "unmatched": sorted(u.keys() ^ v.keys())}
     delta = {}

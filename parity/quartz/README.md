@@ -64,6 +64,87 @@ default desktop light pages at or above 99% similarity and recorded 21
 equivalent interaction scenarios and two improvements in Rust. The earlier
 encrypted demo run passed seven checks.
 
+## Pull request checks and baseline promotion
+
+The [PR workflow](../../.github/workflows/pr-checks.yml) checks changes
+against the base commit of the pull request. Rust and port changes run the
+application tests and tests for any changed port crates. Changes to shared
+site code, fixtures, or Quartz tooling also build and compare both profiles.
+Documentation-only and release-only changes keep their existing workflows.
+The **Glint PR gate** reports success when the plan has no relevant checks.
+
+On a pin change, both the base and the proposed merge build their own pinned
+Quartz revision in separate checkouts. Both profiles must complete the
+browser smoke scenarios for SPA navigation, search open/close, and dark-mode
+persistence. The gate compares the base and proposed Glint-to-Quartz
+differences by check and fixture. A newly different fixture is a regression.
+Resolved and existing differences remain in the JSON report, and both raw
+captures are available as workflow artifacts. Each result identifies the
+profile, Glint commits, Quartz commits, and the evidence before and after.
+
+Before promoting a revision:
+
+1. Evaluate the candidate with the three-way report below and review upstream
+   changes. Port the selected fixes and features, then open a separate PR for
+   the pin change.
+2. Review both profile captures, browser evidence, and the
+   `quartz-regressions` artifact. Fix a regression or obtain explicit
+   maintainer approval for the exact check and fixture.
+3. Treat threshold changes as separate reviewed changes with explicit
+   maintainer approval. An approval for a fixture does not approve a change
+   to a parity threshold.
+
+For a fixture exception, the PR gate uses the approval registry from the
+base branch. Have the approval reviewed and merged separately before
+re-running the affected PR against that base. Use the scope described below,
+with `glint_revision` set to the PR head SHA for this gate, and add a
+top-level `fixture` matching the reported fixture. Use direction
+`glint-to-candidate` for a pin change and `glint-to-baseline` otherwise.
+The approved regression is still recorded in the results.
+
+Repository maintainers can require the **Glint PR gate** in the ruleset for
+`main`. Require an independent review for changes to the PR workflow, gate,
+comparator, thresholds, and approval registry.
+
+### Run the PR checks locally
+
+From the repository root, compare the selection for two commits:
+
+```sh
+python3 parity/quartz/classify-pr.py <base-commit> <head-commit>
+cargo fmt --manifest-path rust/app/Cargo.toml --all -- --check
+cargo test --locked --manifest-path rust/app/Cargo.toml
+python3 parity/quartz/test-pr-checks.py
+```
+
+For each changed port crate listed by the classifier, run
+`cargo test --locked --manifest-path rust/<unit>-rs/Cargo.toml` if it exists.
+
+For the parity check, use separate Glint worktrees for the base commit and
+proposed changes. Enable the comparison Python environment above and use the
+capture script from the workspace containing this workflow. Run the following
+from each worktree, with `output` set to a distinct directory under the
+original workspace's `rust/.parity/`. Include `--browser` for pin promotions.
+
+```sh
+bash rust/setup-quartz.sh
+npx --no-install playwright install chromium   # Browser smoke only
+bash "$tooling/parity/quartz/capture-pr.sh" "$output" --browser
+```
+
+Set `tooling` to the absolute path of the workspace containing the capture
+script. Then compare the captures from that workspace:
+
+```sh
+python3 parity/quartz/check-pr.py "$base_capture" "$head_capture" --browser \
+  --out rust/.parity/pr-regressions.json
+```
+
+Omit `--browser` for both capture and review on a regular PR. Add
+`--approvals` with the registry extracted from the base commit and
+`--approval-revision` with the PR head SHA to reproduce the CI exception
+review.
+
 ## Update Quartz and continue the port
 
 Run the candidate evaluator from the Glint repository:
