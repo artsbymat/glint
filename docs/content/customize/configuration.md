@@ -41,7 +41,7 @@ configuration:
 | :----------------------------- | :------------------------------------------------------------------------------------------------------------ |
 | `pageTitle`                    | Site title shown in the sidebar/header and browser tabs (`glint create` defaults to `"Glint"`).               |
 | `pageTitleSuffix`              | Text appended to page `<title>` tags (e.g. `" \| My Site"`).                                                  |
-| `baseUrl`                      | Canonical domain and optional subpath without `https://` (e.g. `artsbymat.github.io/glint`).                  |
+| `baseUrl`                      | Public HTTP(S) URL or domain with an optional subpath (e.g. `artsbymat.github.io/glint`).                     |
 | `locale`                       | Language/region code (e.g. `en-US`, `id-ID`, `ar-SA`), setting UI strings, `<html lang>`, and text direction. |
 | `enableSPA`                    | Enables smooth client-side page transitions (`true` by default).                                              |
 | `enablePopovers`               | Shows floating link preview cards on hover (`true` by default).                                               |

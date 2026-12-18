@@ -402,6 +402,22 @@ pub fn run_portable(
     )
 }
 
+pub(crate) fn preview_base_path(m: &ArgMatches) -> io::Result<String> {
+    let base = m.get_one::<String>("baseDir").unwrap().trim_matches('/');
+    let prefix = if base.is_empty() {
+        String::new()
+    } else {
+        format!("/{base}")
+    };
+    if decode(&prefix).is_none() || prefix.contains(['?', '#', ' ']) || prefix.contains("//") {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Invalid --baseDir",
+        ));
+    }
+    Ok(prefix)
+}
+
 pub(crate) fn run_incremental(
     m: &ArgMatches,
     config_path: &Path,
@@ -421,15 +437,7 @@ pub(crate) fn run_incremental(
     {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let base = m.get_one::<String>("baseDir").unwrap().trim_matches('/');
-    let prefix = if base.is_empty() {
-        String::new()
-    } else {
-        format!("/{base}")
-    };
-    if decode(&prefix).is_none() || prefix.contains(['?', '#', ' ']) || prefix.contains("//") {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
+    let prefix = preview_base_path(m)?;
     fs::create_dir_all(output)?;
     super::assets::local::protect_output(config_path, output)?;
     let root = output.canonicalize()?;

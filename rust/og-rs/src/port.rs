@@ -315,6 +315,7 @@ fn evaluate(op: &str, d: &Map<String, V>) -> Option<V> {
         }
         "meta" => {
             let base_url = d.get("baseUrl")?.as_str()?;
+            let scheme = d.get("scheme").and_then(V::as_str).unwrap_or("https");
             let is_real = d.get("isRealFile").and_then(V::as_bool) == Some(true);
             let fm = d.get("frontmatter").and_then(V::as_object);
             let rel_path = d.get("relativePath").and_then(V::as_str);
@@ -329,22 +330,25 @@ fn evaluate(op: &str, d: &Map<String, V>) -> Option<V> {
             {
                 user_img = Some(
                     if let Some(ci) = resolve_content_image(img, rel_path, &files) {
-                        format!("https://{base_url}/{}", slugify_file_path(ci, false).ok()?)
+                        format!(
+                            "{scheme}://{base_url}/{}",
+                            slugify_file_path(ci, false).ok()?
+                        )
                     } else {
-                        format!("https://{base_url}/static/{img}")
+                        format!("{scheme}://{base_url}/static/{img}")
                     },
                 );
             }
             let ext = og_image_ext(d.get("imageFormat").and_then(V::as_str));
             let gen_img = is_real.then(|| {
                 let slug = d.get("slug").and_then(V::as_str).unwrap_or("undefined");
-                format!("https://{base_url}/{slug}-og-image{ext}")
+                format!("{scheme}://{base_url}/{slug}-og-image{ext}")
             });
             let og_path = user_img
                 .as_deref()
                 .or(gen_img.as_deref())
                 .map(str::to_owned)
-                .unwrap_or_else(|| format!("https://{base_url}/static/og-image.png"));
+                .unwrap_or_else(|| format!("{scheme}://{base_url}/static/og-image.png"));
             Some(json!({
                 "ogImagePath": og_path,
                 "ogImageMimeType": image_mime_type(&og_path),

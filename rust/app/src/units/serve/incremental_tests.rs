@@ -42,6 +42,8 @@ fn incremental_matches_clean_build() {
     note("B.md", "title: Bravo", "[[A]]");
     note("C.md", "title: Other", "No links");
     let spec = ProjectSpec {
+        base_url_override: None,
+        preview_base_path: None,
         jobs: Some(2),
         no_og: false,
         check_links: false,

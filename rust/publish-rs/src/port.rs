@@ -108,6 +108,7 @@ fn url(base: &str, slug: &str) -> Option<String> {
 }
 fn index(op: &str, d: &V) -> Option<V> {
     let base = string(&d["baseUrl"]);
+    let scheme = d.get("scheme").and_then(V::as_str).unwrap_or("https");
     let mut result = json!({});
     let mut xml = String::new();
     let mut entries = Vec::new();
@@ -137,8 +138,8 @@ fn index(op: &str, d: &V) -> Option<V> {
             "site" => {
                 let date = date?.to_rfc3339_opts(SecondsFormat::Millis, true);
                 xml.push_str(&format!(
-                    "<url>\n    <loc>https://{}</loc>\n    <lastmod>{date}</lastmod>\n  </url>",
-                    url(base, slug)?
+                    "<url>\n    <loc>{scheme}://{}</loc>\n    <lastmod>{date}</lastmod>\n  </url>",
+                    html(&url(base, slug)?)
                 ))
             }
             _ => entries.push((v, if fallback { None } else { date }, date, row[3].as_u64())),
@@ -173,7 +174,7 @@ fn index(op: &str, d: &V) -> Option<V> {
         }
     });
     for (v, _, date, _) in entries.into_iter().take(limit) {
-        let link = url(base, v["slug"].as_str()?)?;
+        let link = html(&url(base, v["slug"].as_str()?)?);
         let title = html(v["title"].as_str()?);
         let desc = v["richContent"]
             .as_str()
@@ -185,8 +186,8 @@ fn index(op: &str, d: &V) -> Option<V> {
         xml.push_str(&format!(
             "<item>
     <title>{title}</title>
-    <link>https://{link}</link>
-    <guid>https://{link}</guid>
+    <link>{scheme}://{link}</link>
+    <guid>{scheme}://{link}</guid>
     <description><![CDATA[ {desc} ]]></description>
     <pubDate>{stamp}</pubDate>
   </item>"
@@ -194,12 +195,13 @@ fn index(op: &str, d: &V) -> Option<V> {
     }
     let title = html(string(&d["pageTitle"]));
     let label = d["locale"].as_str().unwrap_or("undefined");
+    let base = html(base);
     Some(json!(format!(
         r#"<?xml version="1.0" encoding="UTF-8" ?>
 <rss version="2.0">
     <channel>
       <title>{title}</title>
-      <link>https://{base}</link>
+      <link>{scheme}://{base}</link>
       <description>{label} on {title}</description>
       <generator>Quartz -- quartz.jzhao.xyz</generator>
       {xml}

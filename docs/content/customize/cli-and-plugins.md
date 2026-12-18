@@ -25,6 +25,7 @@ glint build [OPTIONS]
 | `--watch`                | off                        | Watch content and config files and rebuild automatically.                                 |
 | `--port <PORT>`          | `8080`                     | HTTP server port for `--serve`.                                                           |
 | `--wsPort <PORT>`        | `3001`                     | WebSocket port for live-reload notifications.                                             |
+| `--base-url <URL>`       | `GLINT_BASE_URL` or config | Set the public deployment URL, including any subpath.                                     |
 | `--baseDir <PATH>`       | `""`                       | Serve the preview under a URL subpath (e.g. `/glint`).                                    |
 | `--remoteDevHost <HOST>` | `""`                       | Hostname used by the live-reload WebSocket in remote previews.                            |
 | `--check-links`          | off                        | Print warnings for broken internal wikilinks and embeds.                                  |

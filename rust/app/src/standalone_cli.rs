@@ -76,6 +76,12 @@ pub fn command() -> Command {
                         .help("Optional local assets-pack directory (overrides embedded pack)"),
                 )
                 .arg(
+                    Arg::new("base-url")
+                        .long("base-url")
+                        .value_name("URL")
+                        .help("Override the public site URL (or set GLINT_BASE_URL)"),
+                )
+                .arg(
                     Arg::new("serve")
                         .long("serve")
                         .action(ArgAction::SetTrue)
@@ -302,7 +308,27 @@ fn resolve_build_spec(cwd: &Path, m: &ArgMatches) -> io::Result<ProjectSpec> {
         .map(|dir| dir.join("icon.png"))
         .filter(|path| path.is_file());
 
+    let base_url_override = match m.get_one::<String>("base-url") {
+        Some(value) => Some((value.clone(), "--base-url")),
+        None => match std::env::var("GLINT_BASE_URL") {
+            Ok(value) => Some((value, "GLINT_BASE_URL")),
+            Err(std::env::VarError::NotPresent) => None,
+            Err(std::env::VarError::NotUnicode(_)) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "GLINT_BASE_URL must be valid Unicode",
+                ));
+            }
+        },
+    };
+    let preview_base_path = m
+        .get_flag("serve")
+        .then(|| serve::preview_base_path(m))
+        .transpose()?;
+
     Ok(ProjectSpec {
+        base_url_override,
+        preview_base_path,
         jobs: m.get_one::<std::num::NonZeroUsize>("jobs").map(|n| n.get()),
         no_og: m.get_flag("no-og"),
         check_links: m.get_flag("check-links") || m.get_flag("strict-links"),

@@ -106,15 +106,9 @@ pub(super) fn button(
     head: &mut Value,
 ) -> io::Result<Value> {
     let href = resolve_relative(doc.slug.clone(), slug.into()).map_err(io::Error::other)?;
-    let base = cfg.raw_config["configuration"]["baseUrl"]
+    let url = cfg.raw_config["configuration"]["baseUrl"]
         .as_str()
-        .unwrap_or("")
-        .trim_end_matches('/');
-    let host = base
-        .strip_prefix("https://")
-        .or_else(|| base.strip_prefix("http://"))
-        .unwrap_or(base);
-    let url = (!host.is_empty()).then(|| format!("https://{host}/{slug}"));
+        .map(|_| format!("{}/{slug}", cfg.public_url()));
     let title = url.clone().unwrap_or_else(|| format!("/{slug}"));
     head["c"]
         .as_array_mut()

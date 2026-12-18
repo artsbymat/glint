@@ -1021,3 +1021,91 @@ fn plugin_order_controls_local_asset_order() {
     let blue = css.find(".order-probe{color:blue}").unwrap();
     assert!(blue < red, "pb should render before pa after reordering");
 }
+
+#[test]
+fn build_uses_the_selected_public_url_for_subpaths_and_metadata() {
+    let project = Project::new("subpath");
+    project.run("create --no-interactive --baseUrl example.com/team/docs/");
+    project.write(
+        "content/index.md",
+        include_str!("../../../fixtures/subpath/content/index.md"),
+    );
+    project.write(
+        "content/team/topic.md",
+        include_str!("../../../fixtures/subpath/content/team/topic.md"),
+    );
+
+    project.run("build --no-og --strict-links");
+    assert!(
+        project
+            .read("public/index.html")
+            .contains(r#"data-basepath="/team/docs""#)
+    );
+    assert!(
+        project
+            .read("public/404.html")
+            .contains(r#"href="/team/docs""#)
+    );
+
+    let build = |args: &[&str], env_url: &str| {
+        Command::new(env!("CARGO_BIN_EXE_glint"))
+            .current_dir(&project.0)
+            .args(["build", "--no-og"])
+            .args(args)
+            .env("GLINT_BASE_URL", env_url)
+            .output()
+            .unwrap()
+    };
+
+    let output = build(
+        &["--base-url", "http://example.org:8080/group/notes/"],
+        "bad?",
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let topic = project.read("public/team/topic.html");
+    assert!(topic.contains(r#"data-basepath="/group/notes""#));
+    assert!(topic.contains(r#"href="http://example.org:8080/group/notes/team/topic""#));
+    assert!(topic.contains(r#"href="..""#) || topic.contains(r#"href="../""#));
+    let missing = project.read("public/404.html");
+    assert!(missing.contains(r#"href="/group/notes""#));
+    assert!(missing.contains(r#"fetch("/group/notes/static/contentIndex.json")"#));
+    for file in ["sitemap.xml", "index.xml"] {
+        assert!(
+            project
+                .read(&format!("public/{file}"))
+                .contains("http://example.org:8080/group/notes/team/topic")
+        );
+    }
+
+    let output = build(&[], "https://preview.example.org");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        project
+            .read("public/404.html")
+            .contains(r#"fetch("/static/contentIndex.json")"#)
+    );
+    assert!(
+        project
+            .read("public/sitemap.xml")
+            .contains("https://preview.example.org/team/topic")
+    );
+
+    for bad_url in [
+        "https://example.org/?q=",
+        "example.org/#",
+        "https://user@example.org",
+        "ftp://example.org",
+    ] {
+        let output = build(&[], bad_url);
+        assert!(!output.status.success(), "{bad_url}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("GLINT_BASE_URL"));
+    }
+}

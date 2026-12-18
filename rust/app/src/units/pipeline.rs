@@ -10,6 +10,7 @@ use paths_rs::port::{join_segments, path_to_root, simplify_slug};
 use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
+use url::{Position, Url};
 
 const COPY_TEX_URL: &str =
     "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/copy-tex.min.js";
@@ -28,6 +29,9 @@ pub struct PipelineConfig {
     pub reload_script: Option<String>,
     pub(crate) encrypted_toc: bool,
     pub base_url: String,
+    pub url_scheme: String,
+    pub site_base_path: String,
+    site_home_href: String,
     pub page_title: String,
     pub page_title_suffix: String,
     pub locale: String,
@@ -267,6 +271,34 @@ fn expand_plugins(cfg: &mut Value) -> io::Result<()> {
     Ok(())
 }
 
+fn parse_public_url(value: &str, source: &str) -> io::Result<Url> {
+    let invalid = || {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "{source} must be a public HTTP(S) URL without credentials, query, fragment, or empty path segments"
+            ),
+        )
+    };
+    if value.is_empty()
+        || value.contains(['\\', '?', '#'])
+        || value.chars().any(char::is_whitespace)
+    {
+        return Err(invalid());
+    }
+    let (scheme, rest) = value.split_once("://").unwrap_or(("https", value));
+    let authority = rest.split('/').next().unwrap_or_default();
+    if authority.is_empty() || authority.contains('@') {
+        return Err(invalid());
+    }
+    let url = Url::parse(&format!("{scheme}://{rest}")).map_err(|_| invalid())?;
+    if matches!(url.scheme(), "http" | "https") && url.has_host() && !url.path().contains("//") {
+        Ok(url)
+    } else {
+        Err(invalid())
+    }
+}
+
 impl PipelineConfig {
     pub fn plugin_layout(&self, name: &str) -> &Value {
         self.plugin(name)
@@ -289,7 +321,50 @@ impl PipelineConfig {
         pack_dir: Option<&Path>,
         repo_root: Option<&Path>,
     ) -> io::Result<Self> {
+        Self::load_for_build(config_path, pack_dir, repo_root, None, None)
+    }
+
+    pub(crate) fn load_for_build(
+        config_path: &Path,
+        pack_dir: Option<&Path>,
+        repo_root: Option<&Path>,
+        base_url_override: Option<&(String, &'static str)>,
+        preview_base_path: Option<&str>,
+    ) -> io::Result<Self> {
         let mut config = parse_config(&std::fs::read(config_path)?)?;
+        let configured = &config["configuration"]["baseUrl"];
+        let (base_url, source) = match base_url_override {
+            Some((url, source)) => (url.as_str(), (*source).to_string()),
+            None => {
+                let source = format!("configuration.baseUrl in {}", config_path.display());
+                let value = if configured.is_null() {
+                    "example.com"
+                } else {
+                    configured.as_str().ok_or_else(|| {
+                        io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            format!("{source} must be a string"),
+                        )
+                    })?
+                };
+                (value, source)
+            }
+        };
+        let url = parse_public_url(base_url, &source)?;
+        let public_base_path = url.path().trim_end_matches('/');
+        let site_base_path = preview_base_path.unwrap_or(public_base_path).to_string();
+        let site_home_href = if site_base_path.is_empty() || preview_base_path.is_some() {
+            format!("{site_base_path}/")
+        } else {
+            site_base_path.clone()
+        };
+        let base_url = format!(
+            "{}{public_base_path}",
+            &url[Position::BeforeHost..Position::AfterPort]
+        );
+        if base_url_override.is_some() {
+            config["configuration"]["baseUrl"] = json!(base_url);
+        }
         super::assets::local::theme(
             config_path.parent().ok_or(io::ErrorKind::InvalidInput)?,
             &mut config,
@@ -334,7 +409,10 @@ impl PipelineConfig {
 
         Ok(Self {
             hide_drafts,
-            base_url: cfg["baseUrl"].as_str().unwrap_or("example.com").to_string(),
+            base_url,
+            url_scheme: url.scheme().to_string(),
+            site_base_path,
+            site_home_href,
             page_title: cfg["pageTitle"].as_str().unwrap_or("Quartz").to_string(),
             page_title_suffix: cfg["pageTitleSuffix"].as_str().unwrap_or("").to_string(),
             dir: label(&locale, "dir").into(),
@@ -427,9 +505,13 @@ impl PipelineConfig {
         }]
     }
 
+    pub fn public_url(&self) -> String {
+        format!("{}://{}", self.url_scheme, self.base_url)
+    }
+
     pub fn base_dir_for(&self, slug: &str) -> io::Result<String> {
         if slug == "404" {
-            Ok("/".into())
+            Ok(format!("{}/", self.site_base_path))
         } else {
             path_to_root(slug.to_string()).map_err(io::Error::other)
         }
@@ -480,16 +562,23 @@ impl PipelineConfig {
         );
 
         let page_url = if slug == "404" {
-            format!("https://{}/", self.base_url)
+            let url = self.public_url();
+            if self.base_url.contains('/') {
+                url
+            } else {
+                format!("{url}/")
+            }
         } else {
             let simple = simplify_slug(slug.to_string()).map_err(io::Error::other)?;
-            join_segments(vec![format!("https://{}", self.base_url), simple])
-                .map_err(io::Error::other)?
+            join_segments(vec![self.public_url(), simple]).map_err(io::Error::other)?
         };
 
         let content_index_script = format!(
-            "const fetchData = fetch(\"{content_index_href}\").then(r => {{ if (!r.ok) throw new Error(\"HTTP \" + r.status); return r.json() }}).catch(e => {{ console.warn(\"[Quartz] Could not load {content_index_href} (\" + e.message + \"); is configuration.contentIndex disabled?\"); return {{}} }});window.quartzStaticUrl = new URL({}, location.href).href",
-            serde_json::to_string(&static_url_prefix)?
+            "const fetchData = fetch({}).then(r => {{ if (!r.ok) throw new Error(\"HTTP \" + r.status); return r.json() }}).catch(e => {{ console.warn({} + e.message + \"); is configuration.contentIndex disabled?\"); return {{}} }});window.quartzStaticUrl = new URL({}, location.href).href",
+            serde_json::to_string(&content_index_href)?.replace('<', "\\u003c"),
+            serde_json::to_string(&format!("[Quartz] Could not load {content_index_href} ("))?
+                .replace('<', "\\u003c"),
+            serde_json::to_string(&static_url_prefix)?.replace('<', "\\u003c")
         );
 
         let og_meta: Value = serde_json::from_str(
@@ -497,6 +586,7 @@ impl PipelineConfig {
                 "meta",
                 {
                     "baseUrl": self.base_url,
+                    "scheme": self.url_scheme,
                     "isRealFile": is_real_file && self.generate_og,
                     "slug": slug,
                     "relativePath": relative_path,
@@ -665,7 +755,7 @@ impl PipelineConfig {
                 basePath = basePath.slice(0, -1);
               }
               var pathname = window.location.pathname;
-              var hasBasePrefix = basePath.length > 1 && pathname.startsWith(basePath);
+              var hasBasePrefix = basePath.length > 1 && (pathname === basePath || pathname.startsWith(basePath + "/"));
               if (hasBasePrefix) {
                 pathname = pathname.slice(basePath.length);
               }
@@ -697,7 +787,7 @@ impl PipelineConfig {
             "c": [
                 {"t": "h1", "c": "404"},
                 {"t": "p", "c": not_found_msg},
-                {"t": "a", "p": {"href": "/"}, "c": home_msg},
+                {"t": "a", "p": {"href": self.site_home_href}, "c": home_msg},
                 {"t": "script", "p": {"dangerouslySetInnerHTML": {"__html": redirect_script}}}
             ]
         });
@@ -715,7 +805,7 @@ impl PipelineConfig {
                 "lang": self.lang,
                 "dir": self.dir,
                 "slug": "404",
-                "base": "",
+                "base": self.site_base_path,
                 "frame": "minimal",
                 "head": head,
                 "header": [],

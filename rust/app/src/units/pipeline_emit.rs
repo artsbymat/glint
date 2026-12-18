@@ -40,6 +40,8 @@ use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug)]
 pub struct ProjectSpec {
+    pub base_url_override: Option<(String, &'static str)>,
+    pub preview_base_path: Option<String>,
     pub jobs: Option<usize>,
     pub no_og: bool,
     pub check_links: bool,
@@ -2121,7 +2123,7 @@ fn render_site_doc_html(
                         "data-input-position": giscus["inputPosition"].as_str().unwrap_or("bottom"),
                         "data-light-theme": giscus["lightTheme"].as_str().unwrap_or("light"),
                         "data-dark-theme": giscus["darkTheme"].as_str().unwrap_or("dark"),
-                        "data-theme-url": format!("https://{}/static/giscus", cfg.base_url),
+                        "data-theme-url": format!("{}/static/giscus", cfg.public_url()),
                         "data-lang": giscus["lang"].as_str().unwrap_or(&cfg.lang)
                     }
                 }),
@@ -2263,7 +2265,7 @@ fn render_site_doc_html(
             "lang": cfg.lang,
             "dir": cfg.dir,
             "slug": doc.slug,
-            "base": "",
+            "base": cfg.site_base_path,
             "frame": if canvas{"canvas"}else{"default"},
             "head": head,
             "header": [],
@@ -2297,6 +2299,8 @@ pub fn build_site_end_to_end(
 fn fixture_spec(repo_root: &Path, content_dir: &Path) -> ProjectSpec {
     let fixture_dir = repo_root.join("fixtures/site");
     ProjectSpec {
+        base_url_override: None,
+        preview_base_path: None,
         jobs: None,
         no_og: false,
         check_links: false,
@@ -2428,10 +2432,12 @@ pub(crate) fn build_with_phases(
     let jobs = spec
         .jobs
         .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get().min(4)));
-    let mut cfg = PipelineConfig::load_from(
+    let mut cfg = PipelineConfig::load_for_build(
         &spec.config_path,
         spec.pack_dir.as_deref(),
         spec.repo_root.as_deref(),
+        spec.base_url_override.as_ref(),
+        spec.preview_base_path.as_deref(),
     )?;
     cfg.reload_script = reload_script;
     let content_dir = &spec.content_dir;
@@ -3150,7 +3156,7 @@ pub(crate) fn build_with_phases(
     let options = &cfg.raw_config["configuration"]["contentIndex"];
     if options["enableSiteMap"] != false {
         let sitemap_xml = call_json(publish(
-            json!(["site", {"baseUrl": cfg.base_url, "rows": index_rows}]).to_string(),
+            json!(["site", {"baseUrl": cfg.base_url, "scheme": cfg.url_scheme, "rows": index_rows}]).to_string(),
         ))?;
         write_slug_file(
             output_dir,
@@ -3163,7 +3169,7 @@ pub(crate) fn build_with_phases(
         let rss_label = label(&cfg.locale, "rss");
         let rss_xml = call_json(publish(
             json!(["rss", {
-                "baseUrl": cfg.base_url, "pageTitle": cfg.page_title,
+                "baseUrl": cfg.base_url, "scheme": cfg.url_scheme, "pageTitle": cfg.page_title,
                 "locale": rss_label, "limit": 10, "rows": index_rows
             }])
             .to_string(),
