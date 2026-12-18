@@ -19,6 +19,17 @@ Supported canvas elements:
 - **Group nodes** with labels and colors.
 - **Edges** with arrows, labels, and connection styles.
 
+In Glint themes, click or tap a card to select it, then drag the selected
+card. Drag a group's title to move the group and the nodes fully inside it.
+Connections follow as you move nodes. Drag empty space to pan.
+
+Use Tab to focus a card or group title, then use the arrow keys to move it.
+Hold Shift for larger keyboard steps. To select text in a card with a mouse,
+hold Shift while dragging across the text. Press Escape to cancel a drag.
+
+Reset restores the original layout and viewport. Each board or embed keeps
+its own temporary arrangement in the browser until the page is reloaded.
+
 Embed a canvas with `![[json-canvas.canvas]]` or open the board directly. [[json-canvas.canvas|Open the JSON Canvas demo]].
 
 ![[json-canvas.canvas]]

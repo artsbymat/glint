@@ -307,6 +307,15 @@ pub(super) fn apply(
                 .to_owned()
         };
         scripts.push_str(&module(files, "custom", code));
+        if dynamic::plugin_enabled(cfg, "canvas-page") {
+            scripts.push_str(&module(
+                files,
+                "canvas-move",
+                glint_default("assets/scripts/canvas-move.js")
+                    .unwrap()
+                    .to_owned(),
+            ));
+        }
     }
     let (mut post, extras) = components(root, cfg, manifest, res, files, &mut scripts)?;
     plugins(root, cfg, files, &mut css, &mut scripts)?;

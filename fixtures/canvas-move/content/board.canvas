@@ -1,0 +1,11 @@
+{
+  "nodes": [
+    {"id":"group","type":"group","x":-240,"y":-80,"width":270,"height":235,"label":"Group"},
+    {"id":"inside","type":"text","x":-205,"y":-35,"width":180,"height":120,"text":"Inside the group"},
+    {"id":"overlap","type":"text","x":-15,"y":100,"width":160,"height":100,"text":"Crosses the group border"},
+    {"id":"outside","type":"text","x":220,"y":30,"width":160,"height":100,"text":"Outside the group"}
+  ],
+  "edges": [
+    {"id":"connected","fromNode":"inside","fromSide":"right","toNode":"outside","toSide":"left","label":"Connection"}
+  ]
+}

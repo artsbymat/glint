@@ -201,6 +201,7 @@ fn canvas(
     raw_config: &Value,
     preview: Option<&Preview>,
 ) -> io::Result<String> {
+    let movable = super::super::pipeline::glint_design(raw_config);
     let syntax_cfg = SyntaxHighlightConfig::from_config(raw_config);
     let latex_cfg = LatexConfig::from_config(raw_config);
     let mut nodes = HashMap::new();
@@ -228,9 +229,25 @@ fn canvas(
         let tint = color(n)
             .map(|c| format!(";--canvas-node-color:{c}"))
             .unwrap_or_default();
+        let focus = if movable && kind != "group" {
+            let label = match kind {
+                "text" => n["text"].as_str().and_then(|text| text.lines().next()),
+                "file" => n["file"].as_str().and_then(|file| file.rsplit('/').next()),
+                _ => n["url"].as_str().and_then(|url| url.split('/').nth(2)),
+            }
+            .filter(|label| !label.trim().is_empty())
+            .map(|label| label.chars().take(80).collect::<String>())
+            .unwrap_or_else(|| format!("Canvas {kind} node"));
+            format!(
+                r#" tabindex="-1" role="group" aria-label="{}""#,
+                html_escape(&label)
+            )
+        } else {
+            String::new()
+        };
         let _ = write!(
             html,
-            r#"<div class="canvas-node canvas-node-{kind}" data-node-id="{id}" style="left:{x}px;top:{y}px;width:{w}px;height:{h}px{tint}">"#
+            r#"<div class="canvas-node canvas-node-{kind}" data-node-id="{id}" style="left:{x}px;top:{y}px;width:{w}px;height:{h}px{tint}"{focus}>"#
         );
         match kind {
             "text" => {
@@ -248,7 +265,17 @@ fn canvas(
                 let _ = write!(html, r#"<div class="canvas-node-content">{body}</div>"#);
             }
             "group" => {
-                if let Some(label) = n["label"].as_str() {
+                if movable {
+                    let label = n["label"]
+                        .as_str()
+                        .filter(|label| !label.trim().is_empty())
+                        .unwrap_or("Untitled group");
+                    let _ = write!(
+                        html,
+                        r#"<button type="button" class="canvas-group-label glint-canvas-group-title" disabled>{}</button>"#,
+                        html_escape(label)
+                    );
+                } else if let Some(label) = n["label"].as_str() {
                     let _ = write!(
                         html,
                         r#"<div class="canvas-group-label">{}</div>"#,
@@ -353,10 +380,21 @@ fn canvas(
         let path = geo["d"].as_str().ok_or(io::ErrorKind::InvalidData)?;
         let id = html_escape(edge["id"].as_str().unwrap_or_default());
         let stroke = color(edge).unwrap_or("var(--darkgray)");
-        let _ = write!(
-            edges,
-            r#"<g class="canvas-edge" data-edge-id="{id}"><defs>"#
-        );
+        let _ = write!(edges, r#"<g class="canvas-edge" data-edge-id="{id}""#);
+        if movable {
+            for (attribute, key) in [
+                ("from", "fromNode"),
+                ("to", "toNode"),
+                ("from-side", "fromSide"),
+                ("to-side", "toSide"),
+            ] {
+                if let Some(value) = edge[key].as_str() {
+                    let value = html_escape(value);
+                    let _ = write!(edges, r#" data-{attribute}="{value}""#);
+                }
+            }
+        }
+        edges.push_str("><defs>");
         let mut markers = String::new();
         for (side, prefix, show) in [
             (
@@ -394,8 +432,13 @@ fn canvas(
     }
     // Static controls rendered from the installed CanvasBody with an empty public board.
     let controls = include_str!("canvas-controls.html");
+    let move_attribute = if movable {
+        r#" data-glint-canvas-move="true""#
+    } else {
+        ""
+    };
     Ok(format!(
-        r#"<div class="canvas-container" data-enable-interaction="true" data-initial-zoom="1" data-min-zoom="0.1" data-max-zoom="5" data-wheel-behavior="pan">{controls}<div class="canvas-viewport" style="width:{w}px;height:{h}px"><div class="canvas-nodes" style="transform:translate({}px,{}px)">{html}</div><svg class="canvas-edges" width="{w}" height="{h}" viewBox="{} {} {w} {h}">{edges}</svg></div></div>"#,
+        r#"<div class="canvas-container"{move_attribute} data-enable-interaction="true" data-initial-zoom="1" data-min-zoom="0.1" data-max-zoom="5" data-wheel-behavior="pan">{controls}<div class="canvas-viewport" style="width:{w}px;height:{h}px"><div class="canvas-nodes" style="transform:translate({}px,{}px)">{html}</div><svg class="canvas-edges" width="{w}" height="{h}" viewBox="{} {} {w} {h}">{edges}</svg></div></div>"#,
         50. - x,
         50. - y,
         x - 50.,
