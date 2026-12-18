@@ -653,4 +653,20 @@ fn glint_builds_bases_map_view_standalone_and_embed() {
     let index_html = fs::read_to_string(out.join("index.html")).unwrap();
     assert_eq!(index_html.matches(r#"data-map-inline="true""#).count(), 2);
     assert!(index_html.contains(r#"data-slug="tokyo""#));
+
+    let index_css = fs::read_dir(&out)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("index-") && name.ends_with(".css"))
+        })
+        .unwrap();
+    let css = fs::read_to_string(index_css).unwrap();
+    assert!(
+        css.contains("background-color:var(--bases-marker-color,var(--secondary)) !important"),
+        "map pins must override the transparent internal-link background"
+    );
 }
