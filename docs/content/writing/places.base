@@ -1,6 +1,8 @@
 filters:
   and:
     - file.hasTag("places")
+formulas:
+  coords: if(note.coordinates, note.coordinates, if(note.location, note.location, [note.latitude, note.longitude]))
 properties:
   file.name:
     displayName: Place
@@ -15,9 +17,12 @@ properties:
 views:
   - type: map
     name: World Map
+    coordinates: formula.coords
     markerIcon: note.icon
     markerColor: note.color
-    mapHeight: 420px
+    mapHeight: 420
+    center: "[35.66596, 139.77033]"
+    defaultZoom: 10
   - type: table
     name: Places Table
     order:

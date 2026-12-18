@@ -47,7 +47,7 @@ Supported view types:
 - **Cards**. Card grid with selected fields.
 - **Gallery**. Larger visual cards.
 - **Board**. Columns grouped by a property.
-- **Map**. Interactive MapLibre map plotting notes with geographic coordinates, custom Lucide icons, and marker colors (compatible with Obsidian Maps view options such as `coordinates`, `markerIcon`, `markerColor`, `defaultCenter`, `defaultZoom`, `minZoom`, `maxZoom`, `mapHeight`, `mapTiles`, and `mapTilesDark`).
+- **Map**. Interactive MapLibre map plotting notes with geographic coordinates, custom Lucide icons, and marker colors (compatible with Obsidian Maps view options such as `coordinates`, `markerIcon`, `markerColor`, `center`, `defaultZoom`, `minZoom`, `maxZoom`, `mapHeight`, `mapTiles`, and `mapTilesDark`).
 
 Bases support **filters** (`and`, `or`, `not`), **sorting**, **computed formulas**, **column summaries**, and custom **display names**.
 
@@ -168,15 +168,35 @@ tags:
 
 **4. Fallback `location` key or separate `latitude` / `longitude` properties**
 
-If `coordinates`, `markerIcon`, or `markerColor` are omitted from the view, Glint falls back to `note.coordinates` (then `note.location`), `note.icon`, and `note.color`. You can also combine separate fields using a Base `formula`:
+If `coordinates`, `markerIcon`, or `markerColor` are omitted from the view, Glint falls back to `note.coordinates` (then `note.location`), `note.icon`, and `note.color`. Obsidian's Maps plugin does not apply those implicit fallbacks: configure `coordinates` explicitly and use a formula when notes store coordinates in different fields. The [[places.base|Places Base]] uses:
+
+```yaml
+formulas:
+  coords: 'if(note.coordinates, note.coordinates, if(note.location, note.location, [note.latitude, note.longitude]))'
+```
+
+This works in both Obsidian and Glint, so a note can use the fallback `location` key:
 
 ```yaml
 ---
 title: Central Park
-latitude: 40.785091
-longitude: -73.968285
+location: "40.785091, -73.968285"
 icon: trees
-color: "var(--secondary)"
+color: "#284b63"
+tags:
+  - places
+---
+```
+
+or combine separate `latitude` / `longitude` properties into a coordinate pair:
+
+```yaml
+---
+title: Sydney Opera House
+latitude: -33.856784
+longitude: 151.215297
+icon: landmark
+color: "#0ea5e9"
 tags:
   - places
 ---
@@ -189,18 +209,18 @@ filters:
   and:
     - file.hasTag("places")
 formulas:
-  coords: "[latitude, longitude]"
+  coords: 'if(note.coordinates, note.coordinates, if(note.location, note.location, [note.latitude, note.longitude]))'
 views:
   - type: map
     name: Places Map
-    coordinates: note.coordinates
+    coordinates: formula.coords
     markerIcon: note.icon
     markerColor: note.color
-    defaultCenter: [48.85837, 2.294481]
+    center: "[48.85837, 2.294481]"
     defaultZoom: 11
     minZoom: 2
     maxZoom: 18
-    mapHeight: 480px
+    mapHeight: 480
   - type: map
     name: Formula Map
     coordinates: formula.coords

@@ -4,7 +4,7 @@ description: Example place note using the fallback location property.
 publish: true
 location: "40.785091, -73.968285"
 icon: trees
-color: "var(--secondary)"
+color: "#284b63"
 tags:
   - places
 ---
