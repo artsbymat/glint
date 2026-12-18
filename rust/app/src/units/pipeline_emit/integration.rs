@@ -669,4 +669,13 @@ fn glint_builds_bases_map_view_standalone_and_embed() {
         css.contains("background-color:var(--bases-marker-color,var(--secondary)) !important"),
         "map pins must override the transparent internal-link background"
     );
+    let marker_css = css
+        .split(".glint-bases .bases-map-pin-link.is-marker{")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .unwrap();
+    assert!(
+        !marker_css.contains("transition:transform"),
+        "map pins must not animate the transform MapLibre uses to track coordinates"
+    );
 }

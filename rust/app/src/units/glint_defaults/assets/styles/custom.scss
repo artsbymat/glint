@@ -800,11 +800,11 @@ pre > .clipboard-button:hover {
     box-shadow: 0 2px 8px rgb(0 0 0 / 28%);
     text-decoration: none;
     cursor: pointer;
-    transition: transform 0.12s ease, box-shadow 0.12s ease;
+    transition: box-shadow 0.12s ease;
 
     &:hover,
     &:focus-visible {
-      transform: scale(1.14);
+      scale: 1.14;
       z-index: 5;
       box-shadow: 0 4px 12px rgb(0 0 0 / 35%);
     }
