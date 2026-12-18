@@ -33,7 +33,7 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Generate assets from pinned Quartz revision
-        run: bash rust/setup-quartz.sh
+        run: bash parity/quartz/setup-quartz.sh
       - name: Package inputs for the Rust builds
         run: |
           tar -czf glint-build-inputs.tar.gz \

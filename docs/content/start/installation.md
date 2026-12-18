@@ -45,7 +45,7 @@ To compile Glint from source on a fresh checkout, make sure you have:
 Clone the repository, prepare the embedded asset pack, and build the binary:
 
 ```sh
-bash rust/setup-quartz.sh
+bash parity/quartz/setup-quartz.sh
 cargo build --locked --manifest-path rust/app/Cargo.toml --bin glint
 ```
 

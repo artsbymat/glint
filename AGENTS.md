@@ -2,7 +2,8 @@
 
 The primary target is the original Quartz public documentation site built with
 the default configuration. The `docs` preset is the secondary baseline. Use the
-revision in `rust/quartz.env` and follow [the parity workflow](rust/DOCS-PARITY.md).
+revision in `parity/quartz/quartz.env` and follow the
+[parity workflow](parity/quartz/README.md).
 
 ## Rust changes
 

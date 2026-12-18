@@ -1,3 +1,1 @@
-beautifulsoup4
-numpy
-Pillow
+../parity/quartz/requirements.txt

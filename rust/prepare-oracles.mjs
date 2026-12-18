@@ -12,4 +12,5 @@ writeFileSync(
   `${output}/cname.ts`,
   `export ${cname.replace("(baseUrl)", "(baseUrl: string): string")}\n`,
 );
-copyFileSync("rust/oracle/adapters/paths.ts", `${output}/paths.ts`);
+// The adapter's relative Quartz import resolves from the generated directory.
+copyFileSync("parity/quartz/oracle/adapters/paths.ts", `${output}/paths.ts`);
