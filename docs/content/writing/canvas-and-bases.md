@@ -58,7 +58,10 @@ Cards, Gallery, or Board in the embed below, or
 Guide Cards and Guide Gallery both use the Obsidian Cards layout with
 different cover proportions. Guide Board uses the Kanban layout, available
 in Obsidian 1.14 and later, to group the guides into Basics, Presentation,
-and Connections.
+and Connections. The Base uses `properties.<property>.displayName` to
+set labels such as **Page** for `file.name`. In Obsidian, renaming a
+property in a Base changes its display label while keeping the note's
+frontmatter key.
 
 ![[writing-guides.base]]
 

@@ -2303,13 +2303,19 @@ fn qualified_col(col: &str) -> String {
 }
 
 fn get_column_label(col: &str, data: &BasesData) -> String {
-    if let Some(cfg) = data
+    // Obsidian writes renamed note properties under note.* even when the view uses a bare key.
+    let qualified = qualified_col(col);
+    let bare = qualified.strip_prefix("note.");
+    let display_name = data
         .properties
-        .get(col)
-        .or_else(|| data.properties.get(&qualified_col(col)))
-        && let Some(dn) = &cfg.display_name
-    {
-        return dn.clone();
+        .get(&qualified)
+        .and_then(|cfg| cfg.display_name.as_ref())
+        .or_else(|| {
+            bare.and_then(|key| data.properties.get(key))
+                .and_then(|cfg| cfg.display_name.as_ref())
+        });
+    if let Some(name) = display_name {
+        return name.clone();
     }
     if let Some(rest) = col.strip_prefix("file.") {
         return format!("file {rest}");
@@ -3731,6 +3737,31 @@ fn render_views(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prefers_obsidian_display_names_for_note_property_aliases() {
+        let data = parse_bases_yaml(
+            r#"
+properties:
+  description:
+    displayName: Description
+  note.description:
+    displayName: Summary
+  topic:
+    displayName: Subject
+  note.topic: {}
+  file.name:
+    displayName: Page
+views: []
+"#,
+        )
+        .unwrap();
+        assert_eq!(get_column_label("description", &data), "Summary");
+        assert_eq!(get_column_label("note.description", &data), "Summary");
+        assert_eq!(get_column_label("topic", &data), "Subject");
+        assert_eq!(get_column_label("note.topic", &data), "Subject");
+        assert_eq!(get_column_label("file.name", &data), "Page");
+    }
 
     const DOCS_BASE: &str = include_str!("../../../../packages/quartz/docs/Base.base");
 
