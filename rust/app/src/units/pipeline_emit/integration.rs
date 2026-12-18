@@ -665,9 +665,14 @@ fn glint_builds_bases_map_view_standalone_and_embed() {
         })
         .unwrap();
     let css = fs::read_to_string(index_css).unwrap();
+    let badge_css = css
+        .split(".glint-bases .bases-map-pin-badge{")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .unwrap();
     assert!(
-        css.contains("background-color:var(--bases-marker-color,var(--secondary)) !important"),
-        "map pins must override the transparent internal-link background"
+        badge_css.contains("background-color:var(--bases-marker-color,var(--secondary))"),
+        "map pins must show their configured marker color"
     );
     let marker_css = css
         .split(".glint-bases .bases-map-pin-link.is-marker{")
@@ -675,7 +680,11 @@ fn glint_builds_bases_map_view_standalone_and_embed() {
         .and_then(|rest| rest.split('}').next())
         .unwrap();
     assert!(
-        !marker_css.contains("transition:transform"),
-        "map pins must not animate the transform MapLibre uses to track coordinates"
+        !marker_css.contains("transform"),
+        "MapLibre owns marker transforms; pin animations must stay on the inner badge"
+    );
+    assert!(
+        css.contains(".glint-bases .bases-map-pin-link.is-marker:hover .bases-map-pin-badge"),
+        "hover scaling must target the inner badge without moving the marker anchor"
     );
 }
