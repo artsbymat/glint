@@ -1156,3 +1156,53 @@ fn build_uses_the_selected_public_url_for_subpaths_and_metadata() {
         assert!(String::from_utf8_lossy(&output.stderr).contains("GLINT_BASE_URL"));
     }
 }
+
+#[test]
+fn resolves_slug_links_under_a_subpath() {
+    let project = Project::new("slug-links");
+    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let output = Command::new(env!("CARGO_BIN_EXE_glint"))
+        .current_dir(&project.0)
+        .args([
+            "build",
+            "--no-og",
+            "--check-links",
+            "--base-url",
+            "example.test/subpath",
+            "-c",
+        ])
+        .arg(repo.join("packages/quartz/quartz.config.default.yaml"))
+        .arg("-d")
+        .arg(repo.join("fixtures/slug-links/content"))
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{log}");
+    assert!(
+        log.contains("Broken links (1)") && log.contains("area/source -> missing"),
+        "{log}"
+    );
+    let source = project.read("public/area/source.html");
+    let base = url::Url::parse("https://example.test/subpath/area/source").unwrap();
+    assert!(source.contains(&format!(r#"rel="canonical" href="{base}""#)));
+    for (label, href, slug) in [
+        ("heading", "../area/topic#example-heading", "area/topic"),
+        ("block", "../area/topic#^sample", "area/topic"),
+        ("exact root", "../rooted", "rooted"),
+        ("folder", "../area/guide/", "area/guide/index"),
+        ("alias", "../destination", "destination"),
+        ("permalink", "../destination", "destination"),
+        ("missing", "../missing", "missing"),
+        ("asset", "../area/diagram.svg", "area/diagram.svg"),
+    ] {
+        let (before, _) = source.split_once(&format!(">{label}</a>")).unwrap();
+        let (_, link) = before.rsplit_once("<a ").unwrap();
+        assert!(link.contains(&format!(r#"href="{href}""#)), "{link}");
+        assert!(link.contains(&format!(r#"data-slug="{slug}""#)), "{link}");
+        assert_eq!(link.contains("broken"), label == "missing");
+        assert!(base.join(href).unwrap().path().starts_with("/subpath/"));
+    }
+    let topic = project.read("public/area/topic.html");
+    let backlinks = topic.split_once(r#"class="backlinks"#).unwrap().1;
+    assert_eq!(backlinks.matches(r#"href="../area/source""#).count(), 1);
+}

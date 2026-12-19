@@ -94,7 +94,7 @@ jobs:
           rustup toolchain install "stable-$TARGET" --profile minimal
           cargo "+stable-$TARGET" build --release --locked --manifest-path rust/app/Cargo.toml --bin glint --target "$TARGET"
           cp "rust/app/target/$TARGET/release/glint" stage/glint
-      - name: Compile and test the Windows archive
+      - name: Compile for Windows
         if: matrix.os == 'windows'
         shell: pwsh
         run: |
@@ -103,23 +103,19 @@ jobs:
           cargo "+stable-$env:TARGET" build --release --locked --manifest-path rust/app/Cargo.toml --bin glint --target $env:TARGET
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item "rust/app/target/$env:TARGET/release/glint.exe" stage
-          Compress-Archive -Path stage/* -DestinationPath "dist/$env:ARCHIVE_STEM.zip"
-          Expand-Archive "dist/$env:ARCHIVE_STEM.zip" extracted
-          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, OSArchitecture
-          bash rust/smoke-release.sh extracted/glint.exe $env:GLINT_VERSION
-          exit $LASTEXITCODE
-      - name: Package and test on the host
-        if: matrix.os != 'windows'
-        run: |
-          tar -czf "dist/$ARCHIVE_STEM.tar.gz" -C stage glint LICENSE
-          tar -xzf "dist/$ARCHIVE_STEM.tar.gz" -C extracted
-          uname -sm
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            cat /etc/os-release
-          else
-            sw_vers
-          fi
-          sh rust/smoke-release.sh extracted/glint "$GLINT_VERSION"
+          rustup component add llvm-tools-preview --toolchain "stable-$env:TARGET"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sysroot = rustc "+stable-$env:TARGET" --print sysroot
+          "STRIP_TOOL=$sysroot/lib/rustlib/$env:TARGET/bin/llvm-objcopy.exe" >> $env:GITHUB_ENV
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unstripped-${{ matrix.target }}
+          path: |
+            stage/glint*
+            rust/app/target/${{ matrix.target }}/release/glint.pdb
+          if-no-files-found: error
+      - name: Measure, package and test on the host
+        run: ${{ matrix.os == 'windows' && 'python' || 'python3' }} rust/package-release.py
       - name: Test the Linux archive on Alpine
         if: matrix.os == 'linux'
         run: |

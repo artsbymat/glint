@@ -10,7 +10,7 @@ use ast_rs::port::{
     wiki_value,
 };
 use hast_rs::port::{
-    ResolveCtx, external_value, link_value, text_value, text_value_with_raw, toc_value,
+    ResolveCtx, SlugIndex, external_value, text_value, text_value_with_raw, toc_value,
 };
 use markdown_rs::port::{callout, heading_ids, outline, wiki_display, wiki_parts};
 use metadata_rs::port::describe;
@@ -103,7 +103,7 @@ fn set_heading_toc_attr(node: &mut Value, path: &[usize], entry_idx: usize) {
     cur["data"]["hProperties"]["dataTocEntry"] = json!(entry_idx.to_string());
 }
 
-fn has_attachment(url: &str, all_slugs: &[String]) -> bool {
+fn has_attachment(url: &str, all_slugs: &SlugIndex) -> bool {
     if all_slugs.is_empty() {
         return true;
     }
@@ -113,11 +113,7 @@ fn has_attachment(url: &str, all_slugs: &[String]) -> bool {
     }
     let slugified =
         slugify_file_path(target.to_string(), false).unwrap_or_else(|_| target.to_string());
-    let suffix_raw = format!("/{target}");
-    let suffix_slug = format!("/{slugified}");
-    all_slugs.iter().any(|s| {
-        s == target || s.ends_with(&suffix_raw) || s == &slugified || s.ends_with(&suffix_slug)
-    })
+    all_slugs.has_suffix(target) || all_slugs.has_suffix(&slugified)
 }
 
 fn html_escape_attr_simple(text: &str) -> String {
@@ -132,7 +128,7 @@ fn transform_mdast(
     node: Value,
     base_url_prefix: &str,
     known_tags: &HashSet<String>,
-    all_slugs: &[String],
+    all_slugs: &SlugIndex,
     collected_tags: &mut Vec<String>,
     has_math: &mut bool,
     latex_cfg: &LatexConfig,
@@ -493,7 +489,7 @@ fn transform_children(
     children: &Value,
     base_url_prefix: &str,
     known_tags: &HashSet<String>,
-    all_slugs: &[String],
+    all_slugs: &SlugIndex,
     collected_tags: &mut Vec<String>,
     has_math: &mut bool,
     latex_cfg: &LatexConfig,
@@ -685,16 +681,9 @@ fn resolve_links_in_hast(
                     "lazyLoad": links["lazyLoad"] == true,
                     "markdownLinkResolution": ctx.strategy,
                 });
-                if let Some(outgoing_links) = link_value(
-                    node,
-                    &options,
-                    external,
-                    &decoded_val,
-                    &resolved.0,
-                    &resolved.1,
-                    &resolved.2,
-                    &graph.all_slugs,
-                ) {
+                if let Some(outgoing_links) =
+                    ctx.link_value(node, &options, external, &decoded_val, &resolved)
+                {
                     if tag == "img"
                         && !external
                         && !raw_val.starts_with("//")
@@ -2609,7 +2598,7 @@ pub fn transform_markdown_document_with_options(
         mdast,
         &base_url_prefix,
         known_tags,
-        &slug_graph.all_slugs,
+        &slug_graph.slugs,
         &mut collected_tags,
         &mut has_math,
         latex_cfg,
@@ -2628,7 +2617,7 @@ pub fn transform_markdown_document_with_options(
         mdast_before_math,
         &base_url_prefix,
         known_tags,
-        &slug_graph.all_slugs,
+        &slug_graph.slugs,
         &mut dummy_tags,
         &mut dummy_math,
         latex_cfg,
@@ -2673,22 +2662,17 @@ pub fn transform_markdown_document_with_options(
         }
     }
 
-    let page_only_slugs: Vec<String> = slug_graph
-        .all_slugs
-        .iter()
-        .filter(|s| !slug_graph.aliases.contains_key(*s))
-        .cloned()
-        .collect();
-    let resolve_value = json!({
-        "fileSlug": doc.slug,
-        "pathSlug": doc.path_slug,
-        "strategy": links["markdownLinkResolution"].as_str().unwrap_or("shortest"),
-        "aliases": slug_graph.aliases,
-        "permalinks": slug_graph.permalinks,
-        "pages": page_only_slugs,
-        "slugs": slug_graph.all_slugs,
-    });
-    let resolve_ctx = ResolveCtx::new(&resolve_value).ok_or(io::ErrorKind::InvalidData)?;
+    let resolve_ctx = ResolveCtx::indexed(
+        &doc.slug,
+        &doc.path_slug,
+        links["markdownLinkResolution"]
+            .as_str()
+            .unwrap_or("shortest"),
+        &slug_graph.aliases,
+        &slug_graph.permalinks,
+        &slug_graph.pages,
+        &slug_graph.slugs,
+    );
     let mut outgoing: Vec<String> = Vec::new();
     let apply_hast = |tree: &mut Value, outgoing: &mut Vec<String>| {
         apply_obsidian_and_gfm_hast(tree, &resolve_ctx, links, ofm, gfm, slug_graph, outgoing);

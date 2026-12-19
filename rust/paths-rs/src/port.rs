@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use unicode_normalization::UnicodeNormalization;
 
 fn strip(s: &str) -> &str {
@@ -216,43 +218,147 @@ fn internal(s: &str) -> Result<String, String> {
 pub fn transform_internal_link(target: String) -> Result<String, String> {
     internal(&decode(&target).unwrap_or(target))
 }
-fn shortest<'a, S: AsRef<str>>(
+/// Immutable lookup tables for a single build's slug set.
+#[derive(Clone, Debug, Default)]
+pub struct SlugIndex {
+    exact: HashSet<Arc<str>>,
+    names: HashMap<String, Vec<Arc<str>>>,
+    indexes: HashMap<String, Vec<Arc<str>>>,
+    folders: HashSet<String>,
+}
+
+fn name(slug: &str) -> &str {
+    slug.rsplit_once('/').map_or(slug, |(_, last)| last)
+}
+
+impl SlugIndex {
+    pub fn new<'a>(slugs: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut index = Self::default();
+        for slug in slugs {
+            let value = Arc::<str>::from(slug);
+            index.exact.insert(value.clone());
+            index
+                .names
+                .entry(name(slug).into())
+                .or_default()
+                .push(value.clone());
+            if let Some(folder) = slug.strip_suffix("/index") {
+                index
+                    .indexes
+                    .entry(name(folder).into())
+                    .or_default()
+                    .push(value);
+            }
+            for (pos, _) in slug.match_indices('/') {
+                index.folders.insert(slug[..pos].into());
+            }
+        }
+        index
+    }
+
+    pub fn contains(&self, slug: &str) -> bool {
+        self.exact.contains(slug)
+    }
+
+    pub fn has_folder(&self, folder: &str) -> bool {
+        self.folders.contains(folder)
+    }
+
+    pub fn has_suffix(&self, target: &str) -> bool {
+        self.candidates(target, false)
+            .any(|s| matches_path(s, target))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.exact.is_empty()
+    }
+
+    pub fn transform_link(
+        &self,
+        src: &str,
+        target: &str,
+        strategy: &str,
+    ) -> Result<String, String> {
+        transform(src, target, strategy, self)
+    }
+}
+
+// One-shot port callers can still resolve a slice without constructing a site index.
+trait Lookup {
+    fn exact(&self, target: &str) -> Option<&str>;
+    fn candidates(&self, target: &str, indexes: bool) -> impl Iterator<Item = &str>;
+}
+
+impl Lookup for SlugIndex {
+    fn exact(&self, target: &str) -> Option<&str> {
+        self.exact.get(target).map(AsRef::as_ref)
+    }
+
+    fn candidates(&self, target: &str, indexes: bool) -> impl Iterator<Item = &str> {
+        let table = if indexes { &self.indexes } else { &self.names };
+        table
+            .get(name(target))
+            .into_iter()
+            .flatten()
+            .map(AsRef::as_ref)
+    }
+}
+
+impl<S: AsRef<str>> Lookup for [S] {
+    fn exact(&self, target: &str) -> Option<&str> {
+        self.iter().map(AsRef::as_ref).find(|s| *s == target)
+    }
+
+    fn candidates(&self, _: &str, _: bool) -> impl Iterator<Item = &str> {
+        self.iter().map(AsRef::as_ref)
+    }
+}
+
+fn matches_path(slug: &str, target: &str) -> bool {
+    slug.strip_suffix(target)
+        .is_some_and(|prefix| prefix.is_empty() || prefix.ends_with('/'))
+}
+
+fn shortest<'a>(
     folder: &str,
     target: &str,
     is_folder: bool,
-    slugs: &'a [S],
+    slugs: &'a (impl Lookup + ?Sized),
 ) -> Option<&'a str> {
-    let multi = target.contains('/');
-    let under = format!("{folder}/");
-    let tail = format!("/{target}");
-    let ix = format!("{target}/index");
-    let ix_tail = format!("/{ix}");
-    let mut hits = slugs
-        .iter()
-        .map(AsRef::as_ref)
-        .filter(|s| {
-            *s == target
-                || s.ends_with(&tail)
-                || (multi && is_folder && (*s == ix || s.ends_with(&ix_tail)))
-        })
-        .collect::<Vec<_>>();
-    if hits.is_empty() && !multi {
-        hits.extend(
-            slugs
-                .iter()
-                .map(AsRef::as_ref)
-                .filter(|s| s.strip_suffix("/index").is_some_and(|p| ends(p, target))),
-        );
+    if let Some(exact) = slugs.exact(target) {
+        return Some(exact);
     }
+    let multi = target.contains('/');
+    let ordinary = slugs
+        .candidates(target, false)
+        .filter(|s| matches_path(s, target));
+    let indexes = || {
+        slugs.candidates(target, true).filter(|s| {
+            s.strip_suffix("/index")
+                .is_some_and(|p| matches_path(p, target))
+        })
+    };
     // JS compares string length and lexical ties as UTF-16 units.
-    hits.into_iter().min_by_key(|s| {
-        (
-            *s != target,
-            !folder.is_empty() && !s.starts_with(&under),
-            s.encode_utf16().count(),
-            s.encode_utf16().collect::<Vec<_>>(),
-        )
-    })
+    let compare = |a: &&str, b: &&str| {
+        let nearby = |s: &str| {
+            !folder.is_empty() && s.strip_prefix(folder).is_some_and(|p| p.starts_with('/'))
+        };
+        nearby(b)
+            .cmp(&nearby(a))
+            .then_with(|| a.encode_utf16().count().cmp(&b.encode_utf16().count()))
+            .then_with(|| a.encode_utf16().cmp(b.encode_utf16()))
+    };
+    if multi && is_folder {
+        ordinary.chain(indexes()).min_by(compare)
+    } else {
+        ordinary.min_by(compare).or_else(|| {
+            if multi {
+                None
+            } else {
+                indexes().min_by(compare)
+            }
+        })
+    }
 }
 fn folder_note(src: &str, decoded: &str) -> Option<String> {
     let file = decoded.split('#').next()?;
@@ -322,11 +428,20 @@ pub fn transform_link_slice<S: AsRef<str>>(
     strategy: &str,
     slugs: &[S],
 ) -> Result<String, String> {
+    transform(src, target, strategy, slugs)
+}
+
+fn transform(
+    src: &str,
+    target: &str,
+    strategy: &str,
+    slugs: &(impl Lookup + ?Sized),
+) -> Result<String, String> {
     let decoded = decode(target);
     let raw = decoded.as_deref().unwrap_or(target);
     let rel = internal(raw)?;
     let index = format!("{src}/index");
-    let effective = if !ends(src, "index") && slugs.iter().any(|s| s.as_ref() == index) {
+    let effective = if !ends(src, "index") && slugs.exact(&index).is_some() {
         index
     } else {
         src.to_owned()
@@ -344,7 +459,8 @@ pub fn transform_link_slice<S: AsRef<str>>(
         let (slug, hash) = anchor(&joined);
         let slug = strip(slug);
         let ix = join_segments(vec![slug.into(), "index".into()])?;
-        if !slugs.iter().any(|s| s.as_ref() == slug || s.as_ref() == ix)
+        if slugs.exact(slug).is_none()
+            && slugs.exact(&ix).is_none()
             && let Some(found) = shortest(&base, slug, folder, slugs)
         {
             return Ok(resolve_relative(effective, found.into())? + &hash);
@@ -362,4 +478,90 @@ pub fn transform_link_slice<S: AsRef<str>>(
     }
     let path = join_segments(vec![path_to_root(effective)?, canonical.into()])?;
     Ok(if folder { path + "/" } else { path })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn indexed_resolution_matches_slice_for_all_strategies() {
+        let slugs = [
+            "area/source",
+            "area/current",
+            "x/current",
+            "rooted",
+            "area/rooted",
+            "area/partial/choice",
+            "x/partial/choice",
+            "area/group/index",
+            "x/area/fallback",
+            "other/guide/index",
+            "area/note.svg",
+            "area/index",
+        ];
+        let index = SlugIndex::new(slugs);
+        for src in ["area/source", "area", "area/index", "index"] {
+            for strategy in ["shortest", "relative", "absolute"] {
+                for target in [
+                    "rooted",
+                    "current",
+                    "current#Example heading",
+                    "current#^Block",
+                    "partial/choice",
+                    "group/",
+                    "other/guide/",
+                    "./current",
+                    "./index",
+                    "../current",
+                    "/current",
+                    "./fallback",
+                    "../missing",
+                    "note.svg",
+                    "area",
+                ] {
+                    assert_eq!(
+                        index.transform_link(src, target, strategy),
+                        transform_link_slice(src, target, strategy, &slugs),
+                        "{src} {target} {strategy}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn shortest_preserves_folder_precedence_and_utf16_ties() {
+        let index = SlugIndex::new([
+            "b/note",
+            "a/note",
+            "long/sub/note",
+            "long/index",
+            "x/group/index",
+            "long/group/index",
+            "z/group",
+            "x/part/guide",
+            "long/part/guide/index",
+            "\u{e000}x/tie",
+            "😀/tie",
+        ]);
+        assert_eq!(shortest("", "note", false, &index), Some("a/note"));
+        assert_eq!(
+            shortest("long", "note", false, &index),
+            Some("long/sub/note")
+        );
+        assert_eq!(shortest("long", "group", true, &index), Some("z/group"));
+        assert_eq!(
+            shortest("long", "part/guide", true, &index),
+            Some("long/part/guide/index")
+        );
+        assert_eq!(
+            shortest("long", "part/guide", false, &index),
+            Some("x/part/guide")
+        );
+        assert_eq!(shortest("", "tie", false, &index), Some("😀/tie"));
+        assert!(index.has_folder("long/sub"));
+        assert!(!index.has_folder("lon"));
+        assert!(!index.has_suffix("ub/note"));
+    }
 }

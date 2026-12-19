@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
+pub use quartz_path_core::SlugIndex;
 use serde_json::{Value as V, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 fn s(v: &V) -> &str {
     v.as_str().unwrap_or_default()
 }
@@ -131,12 +132,48 @@ fn push_text(out: &mut String, after: &mut bool, v: String, block: bool) {
         *after = block
     }
 }
-fn missing<'a>(mut slugs: impl Iterator<Item = &'a str>, full: &str) -> bool {
+enum Targets<'a> {
+    List(Vec<&'a str>),
+    Indexed(&'a SlugIndex),
+}
+
+impl Targets<'_> {
+    fn transform_link(&self, src: &str, raw: &str, strategy: &str) -> Result<String, String> {
+        match self {
+            Self::List(values) => {
+                quartz_path_core::transform_link_slice(src, raw, strategy, values)
+            }
+            Self::Indexed(index) => index.transform_link(src, raw, strategy),
+        }
+    }
+
+    fn contains(&self, slug: &str) -> bool {
+        match self {
+            Self::List(values) => values.contains(&slug),
+            Self::Indexed(index) => index.contains(slug),
+        }
+    }
+
+    fn has_folder(&self, folder: &str) -> bool {
+        match self {
+            Self::List(values) => values.iter().any(|s| {
+                s.strip_prefix(folder)
+                    .is_some_and(|tail| tail.starts_with('/'))
+            }),
+            Self::Indexed(index) => index.has_folder(folder),
+        }
+    }
+}
+
+fn missing(slugs: &Targets<'_>, full: &str) -> bool {
     if matches!(full, "index" | "404") || full.starts_with("tags/") || full.starts_with("static/") {
         return false;
     }
-    let dir = full.strip_suffix("/index").map(|p| format!("{p}/"));
-    if slugs.any(|v| v == full || dir.as_ref().is_some_and(|p| v.starts_with(p.as_str()))) {
+    if slugs.contains(full)
+        || full
+            .strip_suffix("/index")
+            .is_some_and(|p| slugs.has_folder(p))
+    {
         return false;
     }
     let Some((_, ext)) = full.rsplit_once('.') else {
@@ -144,52 +181,101 @@ fn missing<'a>(mut slugs: impl Iterator<Item = &'a str>, full: &str) -> bool {
     };
     !(1..=10).contains(&ext.len())||!ext.as_bytes()[0].is_ascii_alphabetic()||!ext.bytes().all(|b|b.is_ascii_alphanumeric())||"avif bmp gif jpeg jpg png svg webp flac m4a mp3 ogg wav 3gp mkv mov mp4 ogv webm pdf canvas base".split_whitespace().any(|x|x.eq_ignore_ascii_case(ext))
 }
-/// The link-resolution context, borrowed once per document. Building it per link made the
-/// build serialize and re-clone every slug in the site for each link it resolved.
+enum Redirects<'a> {
+    Json(&'a serde_json::Map<String, V>),
+    Site(&'a HashMap<String, String>),
+}
+
+impl Redirects<'_> {
+    fn get(&self, slug: &str) -> Option<&str> {
+        match self {
+            Self::Json(map) => map.get(slug)?.as_str(),
+            Self::Site(map) => map.get(slug).map(String::as_str),
+        }
+    }
+
+    fn contains(&self, slug: &str) -> bool {
+        match self {
+            Self::Json(map) => map.contains_key(slug),
+            Self::Site(map) => map.contains_key(slug),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        match self {
+            Self::Json(map) => map.is_empty(),
+            Self::Site(map) => map.is_empty(),
+        }
+    }
+}
+
 pub struct ResolveCtx<'a> {
     pub file_slug: &'a str,
     pub path_slug: &'a str,
     pub strategy: &'a str,
-    aliases: &'a serde_json::Map<String, V>,
-    permalinks: &'a serde_json::Map<String, V>,
-    pages: Vec<&'a str>,
-    slugs: Vec<&'a str>,
+    aliases: Redirects<'a>,
+    permalinks: Redirects<'a>,
+    pages: Targets<'a>,
+    slugs: Targets<'a>,
 }
 impl<'a> ResolveCtx<'a> {
     pub fn new(ctx: &'a V) -> Option<Self> {
         let list = |key: &str| {
-            ctx[key]
+            let values = ctx[key]
                 .as_array()?
                 .iter()
-                .map(|v| v.as_str())
-                .collect::<Option<Vec<_>>>()
+                .map(V::as_str)
+                .collect::<Option<Vec<_>>>()?;
+            Some(Targets::List(values))
         };
         Some(Self {
             file_slug: ctx["fileSlug"].as_str()?,
             path_slug: ctx["pathSlug"].as_str()?,
             strategy: ctx["strategy"].as_str()?,
-            aliases: ctx["aliases"].as_object()?,
-            permalinks: ctx["permalinks"].as_object()?,
+            aliases: Redirects::Json(ctx["aliases"].as_object()?),
+            permalinks: Redirects::Json(ctx["permalinks"].as_object()?),
             pages: list("pages")?,
             slugs: list("slugs")?,
         })
     }
+
+    pub fn indexed(
+        file_slug: &'a str,
+        path_slug: &'a str,
+        strategy: &'a str,
+        aliases: &'a HashMap<String, String>,
+        permalinks: &'a HashMap<String, String>,
+        pages: &'a SlugIndex,
+        slugs: &'a SlugIndex,
+    ) -> Self {
+        Self {
+            file_slug,
+            path_slug,
+            strategy,
+            aliases: Redirects::Site(aliases),
+            permalinks: Redirects::Site(permalinks),
+            pages: Targets::Indexed(pages),
+            slugs: Targets::Indexed(slugs),
+        }
+    }
     /// `[relative, full, simple]` for `raw`, matching `resolve` in `hast.ts`.
     pub fn resolve(&self, raw: &str) -> Option<(String, String, String)> {
-        use quartz_path_core::{resolve_relative, simplify_slug, transform_link_slice};
+        use quartz_path_core::{resolve_relative, simplify_slug};
         let (src, file, strategy) = (self.path_slug, self.file_slug, self.strategy);
-        let mut rel = transform_link_slice(src, raw, strategy, &self.pages).ok()?;
+        let mut rel = self.pages.transform_link(src, raw, strategy).ok()?;
         let mut target = canonical(&rel, src)?;
-        if !self.aliases.contains_key(&target) && missing(self.pages.iter().copied(), &target) {
-            rel = transform_link_slice(src, raw, strategy, &self.slugs).ok()?;
+        if !self.aliases.contains(&target) && missing(&self.pages, &target) {
+            rel = self.slugs.transform_link(src, raw, strategy).ok()?;
             target = canonical(&rel, src)?;
         }
-        let alias = self.aliases.get(&target);
-        if alias.is_some() || !self.permalinks.is_empty() || src != file {
-            let page = alias
-                .or_else(|| self.permalinks.get(&target))
-                .and_then(V::as_str)
-                .unwrap_or(&target);
+        let alias = self.aliases.contains(&target);
+        if alias || !self.permalinks.is_empty() || src != file {
+            let page = if alias {
+                self.aliases.get(&target)
+            } else {
+                self.permalinks.get(&target)
+            }
+            .unwrap_or(&target);
             let hash = rel.find('#').map_or("", |i| &rel[i..]);
             rel = resolve_relative(file.into(), page.into()).ok()? + hash;
         }
@@ -197,15 +283,35 @@ impl<'a> ResolveCtx<'a> {
         let simple = simplify_slug(full.clone()).ok()?;
         Some((rel, full, simple))
     }
+
+    pub fn link_value(
+        &self,
+        node: &mut V,
+        options: &V,
+        external: bool,
+        decoded: &str,
+        resolved: &(String, String, String),
+    ) -> Option<Vec<V>> {
+        rewrite_link(
+            node,
+            options,
+            external,
+            decoded,
+            &resolved.0,
+            &resolved.1,
+            &resolved.2,
+            &self.slugs,
+        )
+    }
 }
 fn link(n: V, o: &V, x: &V) -> Option<V> {
-    let known: Vec<String> = x["known"]
+    let known: Vec<&str> = x["known"]
         .as_array()?
         .iter()
-        .map(|v| v.as_str().map(str::to_owned))
+        .map(V::as_str)
         .collect::<Option<_>>()?;
     let mut node = n;
-    let outgoing = link_value(
+    let outgoing = rewrite_link(
         &mut node,
         o,
         yes(&x["external"]),
@@ -213,7 +319,7 @@ fn link(n: V, o: &V, x: &V) -> Option<V> {
         x["rel"].as_str()?,
         x["full"].as_str()?,
         x["simple"].as_str()?,
-        &known,
+        &Targets::List(known),
     )?;
     Some(json!([node, outgoing]))
 }
@@ -229,6 +335,29 @@ pub fn link_value(
     full: &str,
     simple: &str,
     known: &[String],
+) -> Option<Vec<V>> {
+    rewrite_link(
+        n,
+        o,
+        external,
+        decoded,
+        rel,
+        full,
+        simple,
+        &Targets::List(known.iter().map(String::as_str).collect()),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn rewrite_link(
+    n: &mut V,
+    o: &V,
+    external: bool,
+    decoded: &str,
+    rel: &str,
+    full: &str,
+    simple: &str,
+    known: &Targets<'_>,
 ) -> Option<Vec<V>> {
     let tag = s(&n["tagName"]).to_owned();
     n["properties"].as_object()?;
@@ -246,7 +375,7 @@ pub fn link_value(
             && !hash
             && !full.is_empty()
             && !full.starts_with("static/")
-            && !known.iter().any(|k| k == full)
+            && !known.contains(full)
         {
             Some(
                 percent_encoding::percent_decode_str(r.split('#').next().unwrap_or(""))
@@ -292,7 +421,7 @@ pub fn link_value(
                     p["href"] = json!(rel);
                     p["data-slug"] = json!(full);
                     outgoing.push(json!(simple));
-                    if yes(&o["disableBrokenWikilinks"]) && missing_value(known, full) {
+                    if yes(&o["disableBrokenWikilinks"]) && missing(known, full) {
                         p["className"].as_array_mut()?.push(json!("broken"))
                     }
                     if single
@@ -458,7 +587,7 @@ pub fn apply_value(mut a: V) -> Option<V> {
         "text" => Some(json!(text(&n, true, &mut vec![]))),
         "heading" => Some(json!(text(&n, false, &mut arg.as_array()?.clone()))),
         "missing" => Some(json!(missing(
-            n.as_array().into_iter().flatten().map(s),
+            &Targets::List(n.as_array().into_iter().flatten().map(s).collect()),
             arg.as_str()?
         ))),
         "link" => link(n, arg, x),
@@ -597,5 +726,47 @@ fn mark(props: &mut V, live: bool, reason: &V, generated: bool) -> Option<(usize
 }
 /// `missing`: whether a resolved slug points at a page that does not exist.
 pub fn missing_value(known: &[String], full: &str) -> bool {
-    missing(known.iter().map(String::as_str), full)
+    missing(
+        &Targets::List(known.iter().map(String::as_str).collect()),
+        full,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pages_win_before_falling_back_to_aliases() {
+        let value = json!({
+            "fileSlug":"area/source", "pathSlug":"area/source", "strategy":"shortest",
+            "aliases":{"area/topic":"redirect", "area/nickname":"redirect"},
+            "permalinks":{}, "pages":["x/topic", "redirect"],
+            "slugs":["x/topic", "redirect", "area/topic", "area/nickname"]
+        });
+        let legacy = ResolveCtx::new(&value).unwrap();
+        let aliases = serde_json::from_value(value["aliases"].clone()).unwrap();
+        let permalinks = HashMap::new();
+        let pages = SlugIndex::new(["x/topic", "redirect"]);
+        let all = SlugIndex::new(["x/topic", "redirect", "area/topic", "area/nickname"]);
+        let indexed = ResolveCtx::indexed(
+            "area/source",
+            "area/source",
+            "shortest",
+            &aliases,
+            &permalinks,
+            &pages,
+            &all,
+        );
+        for (raw, full) in [
+            ("topic", "x/topic"),
+            ("nickname", "redirect"),
+            ("area/topic", "redirect"),
+        ] {
+            assert_eq!(indexed.resolve(raw), legacy.resolve(raw));
+            assert_eq!(indexed.resolve(raw).unwrap().1, full);
+        }
+        assert!(!missing(&indexed.slugs, "x/index"));
+        assert!(missing(&indexed.slugs, "unknown/index"));
+    }
 }

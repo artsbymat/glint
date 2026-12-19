@@ -172,6 +172,30 @@ fn incremental_matches_clean_build() {
     assert_eq!(check(), (1, 1, 1));
     note("folder/tagged.md", "title: Example 2\ntags: [c]", "updated");
     check();
+    note("folder/source.md", "title: Source", "[[Choice]]");
+    note("tags/Choice.md", "title: Far", "Far");
+    let target = |slug: &str| {
+        let html = fs::read_to_string(output.join("folder/source.html")).unwrap();
+        assert!(html.contains(&format!(r#"data-slug="{slug}""#)));
+    };
+    check();
+    target("tags/choice");
+    note("folder/Choice.md", "title: Near", "Near");
+    check();
+    target("folder/choice");
+    fs::rename(
+        content.join("folder/Choice.md"),
+        content.join("folder/Other.md"),
+    )
+    .unwrap();
+    check();
+    target("tags/choice");
+    note("Choice.md", "title: Root", "Root");
+    check();
+    target("choice");
+    fs::remove_file(content.join("Choice.md")).unwrap();
+    check();
+    target("tags/choice");
     note("D.md", "title: New", "[[C]]");
     check();
     fs::rename(content.join("D.md"), content.join("E.md")).unwrap();

@@ -1,4 +1,5 @@
 use super::dates::{DateSource, FileDates, GitRepoCache, resolve_file_dates};
+use hast_rs::port::SlugIndex;
 use markdown_rs::port::{front_links, normalize_lists};
 use metadata_rs::port::{metadata_fields, read_properties};
 use paths_rs::port::slugify_file_path;
@@ -6,6 +7,7 @@ use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[derive(Clone, Debug)]
 pub struct ParsedDocMeta {
@@ -186,6 +188,8 @@ pub struct SlugGraph {
     pub permalinks: HashMap<String, String>,
     pub aliases: HashMap<String, String>,
     pub all_slugs: Vec<String>,
+    pub pages: Arc<SlugIndex>,
+    pub slugs: Arc<SlugIndex>,
     pub image_variants: HashMap<String, String>,
 }
 
@@ -382,7 +386,21 @@ pub fn build_slug_graph(all_files: &[String], docs: &mut [ParsedDocMeta]) -> io:
         }
     }
 
+    // Preview builds create a new graph before selecting documents to transform.
+    let slugs = Arc::new(SlugIndex::new(all_slugs.iter().map(String::as_str)));
+    let pages = if aliases.is_empty() {
+        Arc::clone(&slugs)
+    } else {
+        Arc::new(SlugIndex::new(
+            all_slugs
+                .iter()
+                .filter(|s| !aliases.contains_key(*s))
+                .map(String::as_str),
+        ))
+    };
     Ok(SlugGraph {
+        pages,
+        slugs,
         permalinks,
         aliases,
         all_slugs,
