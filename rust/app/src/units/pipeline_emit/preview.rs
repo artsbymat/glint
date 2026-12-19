@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 type Edges = HashMap<String, HashSet<String>>;
 type Hash = [u8; 32];
 
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 struct Dependencies {
     reverse_links: Edges,
     reverse_embeds: Edges,
@@ -26,16 +26,24 @@ fn dependents<'a>(edges: &'a Edges, slug: &'a str) -> impl Iterator<Item = Strin
     keys(slug).filter_map(|k| edges.get(k)).flatten().cloned()
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct Page {
     key: Hash,
     body: Hash,
     range: Option<std::ops::Range<usize>>,
 }
 
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Preview {
+    #[serde(skip)]
+    pub(super) persistent: bool,
+    #[serde(skip)]
+    pub(super) refresh_bases: bool,
+    #[serde(skip)]
     pub root: PathBuf,
+    #[serde(skip)]
     pub changes: ChangedPaths,
+    #[serde(skip)]
     pub keep: HashSet<PathBuf>,
     pub assets: HashSet<PathBuf>,
     pub resources: Option<HashedResources>,
@@ -43,9 +51,13 @@ pub(crate) struct Preview {
     pub(super) image_cache: HashMap<String, Option<String>>,
     pub metadata: HashMap<String, ParsedDocMeta>,
     pub summaries: HashMap<String, SiteDoc>,
+    #[serde(skip)]
     pub dirty: HashSet<String>,
+    #[serde(skip)]
     pub parsed: usize,
+    #[serde(skip)]
     pub transformed: usize,
+    #[serde(skip)]
     pub rendered: usize,
     pub(super) shadows: HashMap<String, Value>,
     tags: HashSet<String>,
@@ -84,9 +96,26 @@ impl Preview {
 
     pub(super) fn remember(&mut self, meta: &ParsedDocMeta) {
         self.parsed += 1;
+        self.update_metadata(meta);
+    }
+
+    pub(super) fn update_metadata(&mut self, meta: &ParsedDocMeta) {
         let mut copy = meta.clone();
         copy.body = String::new();
         self.metadata.insert(meta.relative_path.clone(), copy);
+    }
+
+    pub(super) fn refresh_dates(&mut self, meta: &ParsedDocMeta, summary_slug: Option<&String>) {
+        self.refresh_bases = true;
+        self.update_metadata(meta);
+        if let Some(summary) = summary_slug.and_then(|slug| self.summaries.get_mut(slug)) {
+            summary.created_ms = meta.dates.created_ms;
+            summary.modified_ms = meta.dates.modified_ms;
+            summary.published_ms = meta.dates.published_ms;
+            summary
+                .fallback_dates
+                .clone_from(&meta.dates.fallback_dates);
+        }
     }
 
     pub(super) fn plan(
@@ -176,7 +205,7 @@ impl Preview {
             affected.extend(dependents(&self.deps.reverse_links, slug));
         }
         affected.extend(identity);
-        if !self.changes.content.is_empty() {
+        if self.refresh_bases || !self.changes.content.is_empty() {
             for d in self.summaries.values() {
                 if !d.bases_blocks.is_empty() {
                     affected.insert(d.slug.clone());
@@ -406,6 +435,11 @@ impl Preview {
             .iter()
             .map(|t| tag_page_for(&index.pages, t, ""))
             .collect();
+        let dates_enabled = cfg.plugin_options("created-modified-date").is_some();
+        let modified = (dates_enabled && !doc.is_folder_or_tag_virtual)
+            .then(|| format_short_date(doc.modified_ms, &cfg.locale));
+        let published = (dates_enabled && !doc.fallback_dates.contains(&"published"))
+            .then(|| format_short_date(doc.published_ms, &cfg.locale).0);
         let key = Sha256::digest(serde_json::to_vec(&(
             idx,
             body,
@@ -427,8 +461,8 @@ impl Preview {
             ),
             doc.frontmatter.contains_key("socialImage").then_some(all),
             &doc.frontmatter,
-            doc.modified_ms,
-            doc.published_ms,
+            modified,
+            published,
             &doc.description,
             &doc.fallback_dates,
         ))?)

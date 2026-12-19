@@ -4,6 +4,7 @@ mod image_assets;
 mod parallel;
 mod preview;
 pub(crate) use preview::Preview;
+pub(crate) mod cache;
 mod short;
 mod standalone;
 mod translations;
@@ -62,7 +63,7 @@ pub struct ProjectSpec {
     pub repo_root: Option<PathBuf>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct SiteDoc {
     pub slug: String,
     pub relative_path: Option<String>,
@@ -81,6 +82,7 @@ pub struct SiteDoc {
     pub created_ms: i64,
     pub modified_ms: i64,
     pub published_ms: i64,
+    #[serde(deserialize_with = "super::dates::deserialize_fallback_dates")]
     pub fallback_dates: Vec<&'static str>,
     pub default_date_type: String,
     pub is_folder_or_tag_virtual: bool,
@@ -2420,13 +2422,7 @@ fn render_site_doc_html(
         )
     };
 
-    let footer_year = std::env::var("QUARTZ_FIXED_NOW")
-        .ok()
-        .and_then(|s| s.parse::<i64>().ok())
-        .and_then(DateTime::from_timestamp_millis)
-        .map(|dt| dt.with_timezone(&chrono::Local).year())
-        .unwrap_or_else(|| chrono::Local::now().year());
-    let footer = cfg.footer_vnodes(footer_year, page_type);
+    let footer = cfg.footer_vnodes(footer_year(), page_type);
     let sidebar = |side: &str| {
         page_type_layout["sidebars"][side]
             .as_str()
@@ -2627,6 +2623,15 @@ impl Drop for TrimHeap {
     }
 }
 
+fn footer_year() -> i32 {
+    std::env::var("QUARTZ_FIXED_NOW")
+        .ok()
+        .and_then(|s| s.parse::<i64>().ok())
+        .and_then(DateTime::from_timestamp_millis)
+        .map(|dt| dt.with_timezone(&chrono::Local).year())
+        .unwrap_or_else(|| chrono::Local::now().year())
+}
+
 fn resolve_now_ms() -> i64 {
     std::env::var("QUARTZ_FIXED_NOW")
         .ok()
@@ -2776,6 +2781,26 @@ pub(crate) fn build_with_phases(
     } else {
         serde_json::from_value(discover(content_dir, &cfg.raw_config)?["all"].take())?
     };
+    if let Some(state) = session.as_deref().filter(|state| state.persistent) {
+        let mut destinations = HashSet::new();
+        for rel in all_files.iter().filter(|rel| {
+            ![".md", ".canvas", ".base"]
+                .iter()
+                .any(|ext| rel.ends_with(ext))
+        }) {
+            let target = slugify_file_path(rel.clone(), false).map_err(io::Error::other)?;
+            // A retained file cannot stand in for two emitters with the same destination.
+            if target.ends_with(".html")
+                || target.ends_with("-og-image.webp")
+                || state.assets.contains(Path::new(&target))
+                || !destinations.insert(target)
+            {
+                return Err(io::Error::other(cache::CleanBuildRequired(
+                    "overlapping output paths require a clean build",
+                )));
+            }
+        }
+    }
     let mut copy = Vec::new();
     for rel in &all_files {
         if rel.ends_with(".md") || rel.ends_with(".canvas") || rel.ends_with(".base") {
@@ -2817,12 +2842,36 @@ pub(crate) fn build_with_phases(
         .collect();
     let mut git_cache = GitRepoCache::default();
     let mut parsed_metas = Vec::with_capacity(md_files.len());
+    let summary_slugs: HashMap<_, _> = session
+        .as_deref()
+        .filter(|state| state.persistent)
+        .into_iter()
+        .flat_map(|state| state.summaries.values())
+        .filter_map(|doc| Some((doc.relative_path.clone()?, doc.slug.clone())))
+        .collect();
     for rel in &md_files {
         if let Some(state) = session.as_deref()
             && !state.changes.content.contains(rel)
             && let Some(meta) = state.metadata.get(rel)
         {
-            parsed_metas.push(meta.clone());
+            let mut meta = meta.clone();
+            if state.persistent {
+                let dates = super::dates::resolve_file_dates(
+                    &meta.file_path,
+                    Some(&Value::Object(meta.frontmatter.clone())),
+                    &priority,
+                    "modified",
+                    now_ms,
+                    &mut git_cache,
+                );
+                if meta.dates != dates {
+                    meta.dates = dates;
+                    if let Some(state) = session.as_deref_mut() {
+                        state.refresh_dates(&meta, summary_slugs.get(rel));
+                    }
+                }
+            }
+            parsed_metas.push(meta);
             continue;
         }
         let meta = parse_doc_metadata(
@@ -2848,6 +2897,24 @@ pub(crate) fn build_with_phases(
 
     // Apply publication filters before transforming Markdown.
     let mut encryption = encrypted::Encryption::load(&cfg)?;
+    if session.as_deref().is_some_and(|state| state.persistent)
+        && let Some(opts) = cfg.plugin_options("encrypted-pages")
+    {
+        let field = opts["passwordField"].as_str().unwrap_or("password");
+        if parsed_metas.iter().any(|meta| {
+            [&meta.frontmatter, &meta.raw_frontmatter]
+                .into_iter()
+                .any(|props| {
+                    props
+                        .get(field)
+                        .is_some_and(|value| !value.is_null() && value.as_str() != Some(""))
+                })
+        }) {
+            return Err(io::Error::other(cache::CleanBuildRequired(
+                "password-protected content requires a clean build",
+            )));
+        }
+    }
     let mut kept_metas = Vec::new();
     let mut removed: HashMap<String, String> = HashMap::new();
     for mut meta in parsed_metas {
@@ -3238,17 +3305,28 @@ pub(crate) fn build_with_phases(
     let mut index = RenderIndex::new(&docs, Some(&cfg));
     index.translations = Translations::new(&docs, &cfg, &index.listings)?;
     // Preserve last-write order when two pages claim the same destination.
-    let writers = if docs
+    let unique_slugs = docs
         .iter()
         .map(|d| Path::new(&d.slug))
         .collect::<HashSet<_>>()
         .len()
-        == docs.len()
+        == docs.len();
+    let writers = if unique_slugs { jobs } else { 1 };
+    if let Some(state) = session.as_deref().filter(|state| state.persistent)
+        && (!unique_slugs
+            || docs.iter().any(|doc| {
+                state
+                    .assets
+                    .contains(Path::new(&format!("{}.html", doc.slug)))
+                    || state
+                        .assets
+                        .contains(Path::new(&format!("{}-og-image.webp", doc.slug)))
+            }))
     {
-        jobs
-    } else {
-        1
-    };
+        return Err(io::Error::other(cache::CleanBuildRequired(
+            "overlapping output paths require a clean build",
+        )));
+    }
     let content_enabled = cfg.plugin_options("content-page").is_some();
     let pages = parallel::map(
         docs.iter().collect(),
@@ -3270,8 +3348,13 @@ pub(crate) fn build_with_phases(
         },
     )?;
     if let Some(state) = session.as_deref_mut() {
-        for (doc, page) in docs.iter().zip(pages) {
-            state.rendered(&doc.slug, page);
+        for (idx, (doc, page)) in docs.iter().zip(pages).enumerate() {
+            if content_enabled
+                || idx >= markdown_count
+                || index.listings.contains_key(doc.slug.as_str())
+            {
+                state.rendered(&doc.slug, page);
+            }
         }
     }
     emitted_count += docs.len()

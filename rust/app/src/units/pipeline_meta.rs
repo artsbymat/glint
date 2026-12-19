@@ -9,9 +9,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ParsedDocMeta {
     pub relative_path: String,
+    #[serde(skip)]
     pub file_path: PathBuf,
     pub body: String,
     pub frontmatter: Map<String, Value>,
@@ -183,14 +184,17 @@ fn extract_bases_tags(
     (file_tags, raw_note)
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct SlugGraph {
     pub permalinks: HashMap<String, String>,
     pub aliases: HashMap<String, String>,
     pub all_slugs: Vec<String>,
+    #[serde(skip)]
     pub pages: Arc<SlugIndex>,
+    #[serde(skip)]
     pub slugs: Arc<SlugIndex>,
     pub image_variants: HashMap<String, String>,
+    #[serde(skip)]
     pub(super) language_links: Option<LanguageLinks>,
 }
 

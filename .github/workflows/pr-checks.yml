@@ -48,6 +48,10 @@ jobs:
       - run: bash parity/quartz/setup-quartz.sh
       - run: cargo fmt --manifest-path rust/app/Cargo.toml --all -- --check
       - run: cargo test --locked --manifest-path rust/app/Cargo.toml
+      - name: Check incremental builds across workspaces
+        run: |
+          cargo build --locked --manifest-path rust/app/Cargo.toml --bin glint
+          python3 parity/quartz/test-incremental-cache.py rust/app/target/debug/glint --og
       - name: Test changed port crates
         env:
           UNITS: ${{ needs.plan.outputs.units }}

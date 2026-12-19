@@ -16,13 +16,32 @@ pub enum DateSource {
     Filesystem,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FileDates {
     pub created_ms: i64,
     pub modified_ms: i64,
     pub published_ms: i64,
+    #[serde(deserialize_with = "deserialize_fallback_dates")]
     pub fallback_dates: Vec<&'static str>,
     pub default_date_type: String,
+}
+
+pub(super) fn deserialize_fallback_dates<'de, D>(
+    deserializer: D,
+) -> Result<Vec<&'static str>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::{Deserialize, de::Error};
+    Vec::<String>::deserialize(deserializer)?
+        .iter()
+        .map(|date| match date.as_str() {
+            "created" => Ok("created"),
+            "modified" => Ok("modified"),
+            "published" => Ok("published"),
+            _ => Err(D::Error::custom("unknown fallback date")),
+        })
+        .collect()
 }
 
 pub fn parse_date_value(value: &Value) -> Option<i64> {

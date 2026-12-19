@@ -73,6 +73,15 @@ pub fn command() -> Command {
                         .help("Output folder for generated site"),
                 )
                 .arg(
+                    Arg::new("cache-dir")
+                        .long("cache-dir")
+                        .value_name("DIR")
+                        .value_hint(ValueHint::DirPath)
+                        .value_parser(clap::builder::NonEmptyStringValueParser::new())
+                        .conflicts_with_all(["watch", "serve"])
+                        .help("Restore and save an incremental build cache"),
+                )
+                .arg(
                     Arg::new("overrides")
                         .long("overrides")
                         .value_name("DIR")
@@ -393,6 +402,47 @@ pub fn run_build(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
             eprintln!("Warning: {warning}");
         }
     }
+    let report = |out: &Path, stats: &crate::units::pipeline_emit::BuildStats, count: usize| {
+        println!("Parsed {} Markdown", stats.parsed_markdown);
+        println!("Filtered out {} files", stats.filtered_out);
+        println!("Emitted {count} files");
+        if spec.check_links {
+            if stats.broken_links.is_empty() {
+                eprintln!("Broken links: 0");
+            } else {
+                eprintln!("Broken links ({}):", stats.broken_links.len());
+                for item in &stats.broken_links {
+                    match &item.reason {
+                        Some(reason) => {
+                            eprintln!("  {} -> {} ({reason})", item.source_slug, item.target_slug)
+                        }
+                        None => eprintln!("  {} -> {}", item.source_slug, item.target_slug),
+                    }
+                }
+                if strict_links {
+                    return Err(io::Error::other(format!(
+                        "Found {} broken internal link(s)",
+                        stats.broken_links.len()
+                    )));
+                }
+            }
+        }
+        if verbose {
+            println!("Config: {}", spec.config_path.display());
+            println!("Input: {}", spec.content_dir.display());
+            println!("Output: {}", out.display());
+            if let Some(pack) = &spec.pack_dir {
+                println!("Assets pack: {}", pack.display());
+            }
+        }
+        Ok(())
+    };
+    if let Some(path) = m.get_one::<String>("cache-dir") {
+        let path = absolutize(cwd, path);
+        return crate::progress::timed(false, || {
+            crate::units::pipeline_emit::cache::run(&spec, &output, &path, report)
+        });
+    }
     let mut cache = (!spec.no_og).then(|| OgCache::new(&output));
     let mut session = watching.then(|| Preview::new(&output));
     let mut emit = |out: &Path, reload_script: Option<String>, changes: serve::ChangedPaths| {
@@ -425,42 +475,11 @@ pub fn run_build(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
                 result
             }
         })?;
-        println!("Parsed {} Markdown", stats.parsed_markdown);
-        println!("Filtered out {} files", stats.filtered_out);
         let keep = session
             .as_mut()
             .map(|s| std::mem::take(&mut s.keep))
             .unwrap_or_default();
-        println!("Emitted {} files", count_files(out)? + keep.len());
-        if spec.check_links {
-            if stats.broken_links.is_empty() {
-                eprintln!("Broken links: 0");
-            } else {
-                eprintln!("Broken links ({}):", stats.broken_links.len());
-                for item in &stats.broken_links {
-                    match &item.reason {
-                        Some(reason) => {
-                            eprintln!("  {} -> {} ({reason})", item.source_slug, item.target_slug)
-                        }
-                        None => eprintln!("  {} -> {}", item.source_slug, item.target_slug),
-                    }
-                }
-                if strict_links {
-                    return Err(io::Error::other(format!(
-                        "Found {} broken internal link(s)",
-                        stats.broken_links.len()
-                    )));
-                }
-            }
-        }
-        if verbose {
-            println!("Config: {}", spec.config_path.display());
-            println!("Input: {}", spec.content_dir.display());
-            println!("Output: {}", out.display());
-            if let Some(pack) = &spec.pack_dir {
-                println!("Assets pack: {}", pack.display());
-            }
-        }
+        report(out, &stats, count_files(out)? + keep.len())?;
         Ok(keep)
     };
     if watching {

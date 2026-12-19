@@ -43,6 +43,13 @@ folder in place. Use `glint create --no-interactive` to skip the prompts.
 See [the parity guide](parity/quartz/README.md) for comparison commands, browser
 checks, and how to update the upstream pin.
 
+## Incremental builds
+
+Run `glint build --cache-dir .glint-cache` to reuse a prior build across CLI
+invocations. The output is a complete deploy directory. See the
+[incremental builds guide](docs/incremental-builds.md) for GitHub Actions,
+Vercel, Netlify, and Cloudflare Pages setup.
+
 ## Publish translations
 
 Enable multilingual publishing in `glint.config.yaml` under `configuration`:

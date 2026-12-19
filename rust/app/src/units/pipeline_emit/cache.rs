@@ -1,0 +1,384 @@
+use super::*;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+
+type Hash = [u8; 32];
+type Inventory = BTreeMap<PathBuf, Hash>;
+
+#[derive(Debug)]
+pub(super) struct CleanBuildRequired(pub(super) &'static str);
+
+impl std::fmt::Display for CleanBuildRequired {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl std::error::Error for CleanBuildRequired {}
+
+fn clean_build_required(err: &io::Error) -> bool {
+    err.get_ref()
+        .is_some_and(|err| err.is::<CleanBuildRequired>())
+}
+
+#[derive(Deserialize, Serialize)]
+struct Snapshot {
+    build: Hash,
+    now_ms: i64,
+    inputs: BTreeMap<String, Hash>,
+    outputs: Inventory,
+    preview: Preview,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Current {
+    slot: bool,
+    state: Hash,
+}
+
+fn hash_file(path: &Path) -> io::Result<Hash> {
+    let mut digest = Sha256::new();
+    io::copy(&mut fs::File::open(path)?, &mut digest)?;
+    Ok(digest.finalize().into())
+}
+
+fn inventory(root: &Path, rel: &Path, files: &mut Inventory) -> io::Result<()> {
+    for entry in fs::read_dir(root.join(rel))? {
+        let entry = entry?;
+        let path = rel.join(entry.file_name());
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            inventory(root, &path, files)?;
+        } else if kind.is_file() {
+            files.insert(path, hash_file(&entry.path())?);
+        } else {
+            return Err(io::Error::other(
+                "Cache inventory contains a non-regular file",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn asset_inputs(path: Option<&Path>) -> io::Result<Option<Inventory>> {
+    let Some(path) = path else { return Ok(None) };
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => {
+            let mut files = Inventory::new();
+            inventory(path, Path::new(""), &mut files)?;
+            Ok(Some(files))
+        }
+        Ok(meta) if meta.is_file() => {
+            Ok(Some(BTreeMap::from([(PathBuf::new(), hash_file(path)?)])))
+        }
+        Ok(_) => Err(io::Error::other(
+            "Cannot fingerprint a non-regular asset input",
+        )),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err),
+    }
+}
+
+fn build_key(spec: &ProjectSpec) -> io::Result<Hash> {
+    let project = spec
+        .config_path
+        .parent()
+        .ok_or(io::ErrorKind::InvalidInput)?;
+    let local: Vec<_> = super::super::assets::local::DIRS
+        .iter()
+        .map(|name| project.join(name))
+        .collect();
+    let assets = [
+        spec.overrides_dir.as_deref(),
+        spec.static_dir.as_deref(),
+        spec.pack_dir.as_deref(),
+        spec.icon_path.as_deref(),
+        spec.pele_dir.as_deref(),
+    ]
+    .into_iter()
+    .chain(local.iter().map(|p| Some(p.as_path())))
+    .map(asset_inputs)
+    .collect::<io::Result<Vec<_>>>()?;
+    let timezone = std::env::var("TZ").ok();
+    let footer_year = footer_year();
+    let mut digest = Sha256::new();
+    serde_json::to_writer(
+        &mut digest,
+        &(
+            hash_file(&std::env::current_exe()?)?,
+            std::env::consts::OS,
+            hash_file(&spec.config_path)?,
+            &spec.base_url_override,
+            &spec.preview_base_path,
+            spec.no_og,
+            footer_year,
+            timezone,
+            hash_file(Path::new("/etc/localtime")).ok(),
+            assets,
+        ),
+    )?;
+    Ok(digest.finalize().into())
+}
+
+fn slot(root: &Path, second: bool) -> PathBuf {
+    root.join(if second { "snapshot-b" } else { "snapshot-a" })
+}
+
+fn read_snapshot(root: &Path, current: &Current, build: Hash) -> io::Result<Snapshot> {
+    let slot = slot(root, current.slot);
+    let data = fs::read(slot.join("state.json"))?;
+    if Hash::from(Sha256::digest(&data)) != current.state {
+        return Err(io::Error::other("Cache state checksum differs"));
+    }
+    let snapshot: Snapshot = serde_json::from_slice(&data)?;
+    if snapshot.build != build || snapshot.preview.resources.is_none() {
+        return Err(io::Error::other("Cache build inputs differ"));
+    }
+    let mut actual = Inventory::new();
+    inventory(&slot.join("site"), Path::new(""), &mut actual)?;
+    if snapshot.outputs != actual {
+        return Err(io::Error::other("Cached output inventory differs"));
+    }
+    Ok(snapshot)
+}
+
+fn copy_file(from: &Path, to: &Path, rel: &Path) -> io::Result<()> {
+    if rel
+        .components()
+        .any(|part| !matches!(part, std::path::Component::Normal(_)))
+    {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let dest = to.join(rel);
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::copy(from.join(rel), dest)?;
+    Ok(())
+}
+
+fn overlap(a: &Path, b: &Path) -> bool {
+    a.starts_with(b) || b.starts_with(a)
+}
+
+fn resolved(path: &Path) -> io::Result<PathBuf> {
+    match path.canonicalize() {
+        Ok(path) => Ok(path),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+            let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+            Ok(resolved(parent)?.join(name))
+        }
+        Err(err) => Err(err),
+    }
+}
+
+fn validate_paths(spec: &ProjectSpec, root: &Path, output: &Path) -> io::Result<()> {
+    let root = resolved(root)?;
+    let output = resolved(output)?;
+    let project = spec
+        .config_path
+        .parent()
+        .ok_or(io::ErrorKind::InvalidInput)?;
+    let local = super::super::assets::local::DIRS.map(|dir| project.join(dir));
+    for source in [
+        Some(&spec.content_dir),
+        Some(&spec.config_path),
+        spec.overrides_dir.as_ref(),
+        spec.static_dir.as_ref(),
+        spec.pack_dir.as_ref(),
+        spec.icon_path.as_ref(),
+        spec.pele_dir.as_ref(),
+    ]
+    .into_iter()
+    .flatten()
+    .chain(local.iter())
+    {
+        let source = resolved(source)?;
+        if overlap(&root, &source) || overlap(&output, &source) {
+            return Err(io::Error::other("Cache or output overlaps a project input"));
+        }
+    }
+    if overlap(&root, &output) {
+        return Err(io::Error::other("Cache and output directories overlap"));
+    }
+    Ok(())
+}
+
+fn clean_build(
+    spec: &ProjectSpec,
+    output: &Path,
+    report: impl Fn(&Path, &BuildStats, usize) -> io::Result<()>,
+    reason: impl std::fmt::Display,
+) -> io::Result<()> {
+    println!("Build cache fallback: {reason}");
+    let mut og = (!spec.no_og).then(|| OgCache::new(output));
+    let stats = crate::progress::phases(|phase| {
+        build_with_phases(spec, output, None, phase, og.as_mut(), None)
+    })?;
+    let mut files = HashSet::new();
+    super::super::serve::collect(output, Path::new(""), &mut files)?;
+    report(output, &stats, files.len())
+}
+
+pub(crate) fn run(
+    spec: &ProjectSpec,
+    output: &Path,
+    root: &Path,
+    report: impl Fn(&Path, &BuildStats, usize) -> io::Result<()>,
+) -> io::Result<()> {
+    validate_paths(spec, root, output)?;
+    let now_ms = spec.fixed_now_ms.unwrap_or_else(resolve_now_ms);
+    let spec = &ProjectSpec {
+        fixed_now_ms: Some(now_ms),
+        ..spec.clone()
+    };
+    let cfg = PipelineConfig::load_for_build(
+        &spec.config_path,
+        spec.pack_dir.as_deref(),
+        spec.repo_root.as_deref(),
+        spec.base_url_override.as_ref(),
+        spec.preview_base_path.as_deref(),
+    )?;
+    if cfg.multilingual.is_some() || spec.check_links || cfg!(feature = "quartz-html-parity") {
+        return clean_build(spec, output, report, "configuration requires a clean build");
+    }
+    let build = match build_key(spec) {
+        Ok(key) => key,
+        Err(err) => return clean_build(spec, output, report, err),
+    };
+    fs::create_dir_all(root)?;
+    let root = root.canonicalize()?;
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(root.join("lock"))?;
+    lock.lock()?;
+    let current = match fs::read(root.join("current.json"))
+        .and_then(|data| serde_json::from_slice::<Current>(&data).map_err(io::Error::from))
+    {
+        Ok(current) => Some(current),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => None,
+        Err(err) => {
+            println!("Build cache fallback: cannot read snapshot pointer: {err}");
+            None
+        }
+    };
+    let previous =
+        current
+            .as_ref()
+            .and_then(|current| match read_snapshot(&root, current, build) {
+                Ok(snapshot) => Some(snapshot),
+                Err(err) => {
+                    println!("Build cache fallback: {err}");
+                    None
+                }
+            });
+    println!(
+        "Build cache {}",
+        if previous.is_some() { "hit" } else { "miss" }
+    );
+
+    let next_slot = current.as_ref().is_none_or(|current| !current.slot);
+    let next = slot(&root, next_slot);
+    prepare_clean_output_dir(spec, &next)?;
+    let stage = next.join("site");
+    let files: Vec<String> =
+        serde_json::from_value(discover(&spec.content_dir, &cfg.raw_config)?["all"].take())?;
+    let inputs: BTreeMap<_, _> = files
+        .iter()
+        .map(|rel| Ok((rel.clone(), hash_file(&spec.content_dir.join(rel))?)))
+        .collect::<io::Result<_>>()?;
+    let mut changes = super::super::serve::ChangedPaths::default();
+    let restored = previous.is_some();
+    let previous_site = slot(&root, !next_slot).join("site");
+    let mut state = if let Some(previous) = previous {
+        changes.content.extend(
+            inputs
+                .keys()
+                .chain(previous.inputs.keys())
+                .filter(|rel| inputs.get(*rel) != previous.inputs.get(*rel))
+                .cloned(),
+        );
+        let mut preview = previous.preview;
+        preview.refresh_bases = previous.now_ms != now_ms;
+        for (rel, metadata) in &mut preview.metadata {
+            metadata.file_path = spec.content_dir.join(rel);
+        }
+        preview
+    } else {
+        Preview::new(&previous_site)
+    };
+    state.root = previous_site.clone();
+    state.persistent = true;
+    changes.files = Some(files.clone());
+    state.begin(changes);
+
+    let mut og = (!spec.no_og).then(|| OgCache::new(output));
+    let result = crate::progress::phases(|phase| {
+        let result = build_with_phases(spec, &stage, None, phase, og.as_mut(), Some(&mut state))
+            .and_then(|stats| {
+                for rel in &state.keep {
+                    if !stage.join(rel).is_file() {
+                        copy_file(&previous_site, &stage, rel)?;
+                    }
+                }
+                Ok(stats)
+            });
+        if let Err(err) = &result
+            && restored
+            && !clean_build_required(err)
+        {
+            println!("Build cache fallback: {err}");
+            state = Preview::new(&previous_site);
+            state.persistent = true;
+            state.changes.files = Some(files);
+            build_with_phases(spec, &stage, None, phase, og.as_mut(), Some(&mut state))
+        } else {
+            result
+        }
+    });
+    if let Err(err) = &result
+        && clean_build_required(err)
+    {
+        return clean_build(spec, output, report, err);
+    }
+    let stats = result?;
+    println!(
+        "Build cache work: parsed {}, transformed {}, rendered {}",
+        state.parsed, state.transformed, state.rendered
+    );
+    let mut outputs = Inventory::new();
+    inventory(&stage, Path::new(""), &mut outputs)?;
+    prepare_clean_output_dir(spec, output)?;
+    for rel in outputs.keys() {
+        copy_file(&stage, output, rel)?;
+    }
+
+    report(output, &stats, outputs.len())?;
+
+    let snapshot = Snapshot {
+        build,
+        now_ms,
+        inputs,
+        outputs,
+        preview: state,
+    };
+    let data = serde_json::to_vec(&snapshot)?;
+    let state = Sha256::digest(&data).into();
+    fs::write(next.join("state.json"), data)?;
+    let pending = root.join("pending.json");
+    fs::write(
+        &pending,
+        serde_json::to_vec(&Current {
+            slot: next_slot,
+            state,
+        })?,
+    )?;
+    fs::rename(pending, root.join("current.json"))?;
+    // Readers take the same lock, so the previous slot is now safe to discard.
+    let _ = fs::remove_dir_all(slot(&root, !next_slot));
+    Ok(())
+}
