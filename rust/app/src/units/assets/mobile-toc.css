@@ -1,0 +1,119 @@
+
+.mobile-toc-toggle,
+.mobile-toc-panel {
+  display: none;
+}
+
+@media (max-width: 800px) {
+  .toc.mobile-toc-replaced {
+    display: none;
+  }
+
+  .mobile-toc-toolbar :is(.search-button, .darkmode, .readermode, .mobile-toc-toggle) {
+    box-sizing: border-box;
+    block-size: 44px;
+    min-inline-size: 44px;
+  }
+
+  .mobile-toc-toolbar :is(.darkmode, .readermode, .mobile-toc-toggle):not([hidden]) {
+    align-self: center;
+    flex: none;
+    display: grid;
+    place-items: center;
+    inline-size: 44px;
+    padding: 0;
+  }
+
+  .mobile-toc-toolbar :is(.darkmode, .readermode) > svg {
+    position: static;
+  }
+
+  .mobile-toc-toggle {
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--darkgray);
+    cursor: pointer;
+  }
+
+  .mobile-toc-toggle[aria-expanded="true"] {
+    background: var(--highlight);
+    color: var(--secondary);
+  }
+
+  .mobile-toc-toggle:focus-visible,
+  .mobile-toc-panel a:focus-visible {
+    outline: 2px solid var(--secondary);
+    outline-offset: 2px;
+  }
+
+  .mobile-toc-icon {
+    position: relative;
+    inline-size: 20px;
+    block-size: 18px;
+  }
+
+  .mobile-toc-icon::before,
+  .mobile-toc-icon::after {
+    position: absolute;
+    inset-block-start: 2px;
+    content: "";
+    background: currentColor;
+    box-shadow: 0 6px currentColor, 0 12px currentColor;
+  }
+
+  .mobile-toc-icon::before {
+    inset-inline-start: 1px;
+    inline-size: 3px;
+    block-size: 3px;
+    border-radius: 50%;
+  }
+
+  .mobile-toc-icon::after {
+    inset-inline-start: 7px;
+    inline-size: 12px;
+    block-size: 2px;
+    margin-block-start: 1px;
+  }
+
+  .mobile-toc-panel:not([hidden]) {
+    display: block;
+    margin-block: 0.75rem;
+  }
+
+  .mobile-toc-panel h3 {
+    margin: 0;
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--gray);
+  }
+
+  .mobile-toc-panel .toc-content.overflow > li > a {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    min-block-size: 44px;
+  }
+
+  .mobile-toc-panel a:focus-visible {
+    outline-offset: -2px;
+  }
+}
+
+@media (max-width: 400px) {
+  .mobile-toc-toolbar .search > .search-button {
+    inline-size: 44px;
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .mobile-toc-toolbar .search > .search-button > :is(p, .search-shortcut) {
+    display: none;
+  }
+
+  .mobile-toc-toolbar .search > .search-button > svg {
+    margin-inline: 0;
+  }
+}

@@ -2519,10 +2519,18 @@ pub fn transform_markdown_document_with_options(
     .map_err(io::Error::other)?;
     let toc_json: Value = serde_json::from_str(&toc_raw)?;
     let mut toc_entries = Vec::new();
-    if let (Some(indices), Some(entries)) = (
-        toc_json["indices"].as_array(),
-        toc_json["entries"].as_array(),
-    ) {
+    let show_toc = doc
+        .frontmatter
+        .get("enableToc")
+        .and_then(Value::as_bool)
+        .or_else(|| toc["showByDefault"].as_bool())
+        .unwrap_or(true);
+    if show_toc
+        && let (Some(indices), Some(entries)) = (
+            toc_json["indices"].as_array(),
+            toc_json["entries"].as_array(),
+        )
+    {
         let emit_toc = !entries.is_empty();
         for (entry_i, (idx_val, ent)) in indices.iter().zip(entries.iter()).enumerate() {
             let pos_opt = idx_val.as_u64().and_then(|v| usize::try_from(v).ok());

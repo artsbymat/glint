@@ -30,6 +30,7 @@ plugins:
   obsidian-flavored-markdown: true
   github-flavored-markdown: true
   table-of-contents:
+    mobile: true
     layout:
       position: right
       priority: 10

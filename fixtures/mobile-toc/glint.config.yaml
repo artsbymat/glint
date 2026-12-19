@@ -1,0 +1,16 @@
+configuration:
+  pageTitle: Outline fixture
+  enableSPA: true
+  locale: en-US
+plugins:
+  article-title: true
+  page-title: true
+  search: true
+  darkmode: true
+  reader-mode: true
+  explorer: true
+  obsidian-flavored-markdown: true
+  content-page: true
+  table-of-contents:
+    mobile: true
+    minEntries: 1

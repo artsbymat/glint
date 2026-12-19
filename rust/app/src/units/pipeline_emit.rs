@@ -1977,6 +1977,30 @@ fn render_site_doc_html(
     let page_layout = &cfg.raw_config["layout"];
     let page_type_layout = &page_layout["byPageType"][page_type];
 
+    let toc_layout = cfg.plugin_layout("table-of-contents");
+    let toc_slot = match toc_layout["position"].as_str() {
+        Some(slot @ ("left" | "beforeBody" | "afterBody")) => slot,
+        _ => "right",
+    };
+    let show_toc = !doc.toc.is_empty()
+        && cfg.plugin_options("table-of-contents").is_some()
+        && !page_type_layout["exclude"].as_array().is_some_and(|items| {
+            items.iter().any(|item| {
+                matches!(
+                    item.as_str(),
+                    Some("table-of-contents" | "@quartz-community/table-of-contents")
+                )
+            })
+        })
+        && !page_type_layout["positions"][toc_slot]
+            .as_array()
+            .is_some_and(Vec::is_empty);
+    let mobile_toc = show_toc
+        && cfg
+            .plugin_options("table-of-contents")
+            .is_some_and(|options| options["mobile"] == true)
+        && toc_layout["display"] != "desktop-only";
+
     let mut left = {
         let mut items = Vec::new();
         if cfg.plugin_options("page-title").is_some() {
@@ -2031,10 +2055,32 @@ fn render_site_doc_html(
             )?;
             toolbar_children.push(flex_slot(0, reader_w));
         }
+        let mobile_only_toolbar = toolbar_children.is_empty() && mobile_toc;
+        if mobile_toc {
+            toolbar_children.push(json!({
+                "t": "button",
+                "p": {
+                    "type": "button",
+                    "className": "mobile-toc-toggle",
+                    "aria-label": label(locale, "toc"),
+                    "aria-controls": "mobile-toc-panel",
+                    "aria-expanded": "false",
+                    "hidden": doc.encrypted,
+                },
+                "c": {"t": "span", "p": {"className": "mobile-toc-icon", "aria-hidden": "true"}}
+            }));
+        }
+        let toolbar_class = if mobile_only_toolbar {
+            "flex-component mobile-only mobile-toc-toolbar"
+        } else if mobile_toc {
+            "flex-component mobile-toc-toolbar"
+        } else {
+            "flex-component"
+        };
         let toolbar = json!({
             "t": "div",
             "p": {
-                "className": "flex-component",
+                "className": toolbar_class,
                 "style": "flex-direction: row; flex-wrap: nowrap; gap: 0.5rem;"
             },
             "c": toolbar_children
@@ -2091,6 +2137,11 @@ fn render_site_doc_html(
         }
     }
 
+    let toc_html = if show_toc && !doc.encrypted {
+        toc_items(&doc.toc)
+    } else {
+        String::new()
+    };
     let mut before_body = Vec::new();
     let tag_index_crumb = index.tag_index_crumb(doc, &scope);
     if is_not_index
@@ -2193,6 +2244,24 @@ fn render_site_doc_html(
         if !article_w.is_null() {
             before_body.push(article_w);
         }
+    }
+    if mobile_toc {
+        before_body.push(json!({
+            "t": "nav",
+            "p": {
+                "id": "mobile-toc-panel",
+                "className": "mobile-toc-panel",
+                "aria-label": label(locale, "toc"),
+                "hidden": true,
+            },
+            "c": [
+                {"t": "h3", "c": label(locale, "toc")},
+                {"t": "ul", "p": {
+                    "className": "toc-content overflow",
+                    "dangerouslySetInnerHTML": {"__html": toc_html}
+                }}
+            ],
+        }));
     }
     if !is_folder_or_tag
         && !bases
@@ -2362,31 +2431,8 @@ fn render_site_doc_html(
             .unwrap_or("fit")
     };
 
-    let toc_layout = cfg.plugin_layout("table-of-contents");
-    let toc_slot = match toc_layout["position"].as_str() {
-        Some(slot @ ("left" | "beforeBody" | "afterBody")) => slot,
-        _ => "right",
-    };
-    if !doc.toc.is_empty()
-        && cfg.plugin_options("table-of-contents").is_some()
-        && !page_type_layout["exclude"].as_array().is_some_and(|items| {
-            items.iter().any(|item| {
-                matches!(
-                    item.as_str(),
-                    Some("table-of-contents" | "@quartz-community/table-of-contents")
-                )
-            })
-        })
-        && !page_type_layout["positions"][toc_slot]
-            .as_array()
-            .is_some_and(Vec::is_empty)
-    {
+    if show_toc {
         let toc_title = label(locale, "toc");
-        let items_html = if doc.encrypted {
-            String::new()
-        } else {
-            toc_items(&doc.toc)
-        };
         let btn_inner = format!(
             r#"<h3>{}</h3><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="fold"><polyline points="6 9 12 15 18 9"></polyline></svg>"#,
             html_escape(toc_title)
@@ -2394,10 +2440,10 @@ fn render_site_doc_html(
         let mut node = with_attr(
             json!({
                 "t": "div",
-                "p": {"className": "toc"},
+                "p": {"className": if mobile_toc { "toc mobile-toc-replaced" } else { "toc" }},
                 "c": [
                     {"t": "button", "p": {"type": "button", "className": "toc-header", "aria-controls": "toc-list-0", "aria-expanded": "true", "dangerouslySetInnerHTML": {"__html": btn_inner}}},
-                    {"t": "ul", "p": {"className": "toc-content overflow", "id": "toc-list-0", "dangerouslySetInnerHTML": {"__html": items_html}}}
+                    {"t": "ul", "p": {"className": "toc-content overflow", "id": "toc-list-0", "dangerouslySetInnerHTML": {"__html": toc_html}}}
                 ]
             }),
             "table-of-contents",

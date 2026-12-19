@@ -755,6 +755,22 @@ pub fn emit_component_resources_portable(
     if !config["configuration"]["multilingual"].is_null() {
         dynamic::multilingual_scripts(&mut files, &res)?;
     }
+    if config["plugins"].as_array().is_some_and(|plugins| {
+        plugins.iter().any(|plugin| {
+            is_community_plugin_source(&plugin["source"], "table-of-contents")
+                && plugin["enabled"] == true
+                && plugin["options"]["mobile"] == true
+        })
+    }) {
+        files
+            .get_mut(&res.component_css)
+            .ok_or(io::ErrorKind::InvalidData)?
+            .extend_from_slice(include_bytes!("assets/mobile-toc.css"));
+        files
+            .get_mut(&res.postscript_js)
+            .ok_or(io::ErrorKind::InvalidData)?
+            .extend_from_slice(include_bytes!("assets/mobile-toc.js"));
+    }
     // SPA navigation keeps the initial postscript, even when the first page has no Tweets.
     #[cfg(not(feature = "quartz-html-parity"))]
     files
