@@ -146,6 +146,18 @@ fn main() {
     println!("cargo:rerun-if-changed={}", default_tpl.display());
     let template = fs::read_to_string(default_tpl).expect("read Quartz template");
     let mut cfg: serde_yaml::Value = serde_yaml::from_str(&template).expect("Quartz template");
+    // Keep authored outlines in Glint's defaults while the reference pin
+    // still clears the right sidebar on folder and tag pages.
+    for page_type in ["folder", "tag"] {
+        let layout = cfg["layout"]["byPageType"][page_type]
+            .as_mapping_mut()
+            .expect("page layout");
+        layout.remove("positions");
+        layout.insert(
+            "exclude".into(),
+            serde_yaml::to_value(["reader-mode", "graph", "backlinks"]).unwrap(),
+        );
+    }
     let theme = cfg["configuration"]["theme"]
         .as_mapping_mut()
         .expect("theme");

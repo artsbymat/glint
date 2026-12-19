@@ -1835,6 +1835,20 @@ fn render_site_doc_html(
     let listing = index.listings.get(doc.slug.as_str());
     let is_folder_or_tag = doc.is_folder_or_tag_virtual || listing.is_some();
     let is_not_index = doc.slug != "index";
+    let is_tag_page = doc.slug == "tags" || doc.slug.starts_with("tags/");
+    let page_type = if bases {
+        "bases"
+    } else if canvas {
+        "canvas"
+    } else if is_tag_page {
+        "tag"
+    } else if is_folder_or_tag {
+        "folder"
+    } else {
+        "content"
+    };
+    let page_layout = &cfg.raw_config["layout"];
+    let page_type_layout = &page_layout["byPageType"][page_type];
 
     let mut left = {
         let mut items = Vec::new();
@@ -1904,36 +1918,10 @@ fn render_site_doc_html(
     };
 
     let mut right_items = Vec::new();
-    let mut toc_node = None;
     if !is_folder_or_tag {
         if cfg.plugin_options("graph").is_some() {
             right_items.push(panel_vnode("graph", "Graph", &cfg.locale, page_idx, 0)?);
         }
-        if !doc.toc.is_empty() && cfg.plugin_options("table-of-contents").is_some() {
-            let toc_title = label(&cfg.locale, "toc");
-            let items_html = if doc.encrypted {
-                String::new()
-            } else {
-                toc_items(&doc.toc)
-            };
-            let btn_inner = format!(
-                r#"<h3>{}</h3><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="fold"><polyline points="6 9 12 15 18 9"></polyline></svg>"#,
-                html_escape(toc_title)
-            );
-            toc_node = Some(with_attr(
-                json!({
-                    "t": "div",
-                    "p": {"className": "toc"},
-                    "c": [
-                        {"t": "button", "p": {"type": "button", "className": "toc-header", "aria-controls": "toc-list-0", "aria-expanded": "true", "dangerouslySetInnerHTML": {"__html": btn_inner}}},
-                        {"t": "ul", "p": {"className": "toc-content overflow", "id": "toc-list-0", "dangerouslySetInnerHTML": {"__html": items_html}}}
-                    ]
-                }),
-                "table-of-contents",
-                "TableOfContents",
-            ));
-        }
-
         if cfg.plugin_options("backlinks").is_some() {
             let simple_cur = simplify_slug(doc.slug.clone()).unwrap_or_else(|_| doc.slug.clone());
             if let Some(arr) = index.backlinks.get(simple_cur.as_str()) {
@@ -1970,7 +1958,6 @@ fn render_site_doc_html(
     }
 
     let mut before_body = Vec::new();
-    let is_tag_page = doc.slug == "tags" || doc.slug.starts_with("tags/");
     let tag_index_crumb = index.tag_index_crumb(doc);
     if is_not_index
         && (!is_tag_page || listing.is_some() || tag_index_crumb)
@@ -2210,48 +2197,75 @@ fn render_site_doc_html(
         )
     };
 
-    let footer_page_type = if bases {
-        "bases"
-    } else if canvas {
-        "canvas"
-    } else if doc.slug.starts_with("tags/") {
-        "tag"
-    } else if is_folder_or_tag {
-        "folder"
-    } else {
-        "content"
-    };
     let footer_year = std::env::var("QUARTZ_FIXED_NOW")
         .ok()
         .and_then(|s| s.parse::<i64>().ok())
         .and_then(DateTime::from_timestamp_millis)
         .map(|dt| dt.with_timezone(&chrono::Local).year())
         .unwrap_or_else(|| chrono::Local::now().year());
-    let footer = cfg.footer_vnodes(footer_year, footer_page_type);
-    let page_layout = &cfg.raw_config["layout"];
+    let footer = cfg.footer_vnodes(footer_year, page_type);
     let sidebar = |side: &str| {
-        page_layout["byPageType"][footer_page_type]["sidebars"][side]
+        page_type_layout["sidebars"][side]
             .as_str()
             .or_else(|| page_layout["sidebars"][side].as_str())
             .filter(|mode| matches!(*mode, "fit" | "scroll" | "static"))
             .unwrap_or("fit")
     };
 
-    if let Some(mut node) = toc_node {
+    let toc_layout = cfg.plugin_layout("table-of-contents");
+    let toc_slot = match toc_layout["position"].as_str() {
+        Some(slot @ ("left" | "beforeBody" | "afterBody")) => slot,
+        _ => "right",
+    };
+    if !doc.toc.is_empty()
+        && cfg.plugin_options("table-of-contents").is_some()
+        && !page_type_layout["exclude"].as_array().is_some_and(|items| {
+            items.iter().any(|item| {
+                matches!(
+                    item.as_str(),
+                    Some("table-of-contents" | "@quartz-community/table-of-contents")
+                )
+            })
+        })
+        && !page_type_layout["positions"][toc_slot]
+            .as_array()
+            .is_some_and(Vec::is_empty)
+    {
+        let toc_title = label(&cfg.locale, "toc");
+        let items_html = if doc.encrypted {
+            String::new()
+        } else {
+            toc_items(&doc.toc)
+        };
+        let btn_inner = format!(
+            r#"<h3>{}</h3><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="fold"><polyline points="6 9 12 15 18 9"></polyline></svg>"#,
+            html_escape(toc_title)
+        );
+        let mut node = with_attr(
+            json!({
+                "t": "div",
+                "p": {"className": "toc"},
+                "c": [
+                    {"t": "button", "p": {"type": "button", "className": "toc-header", "aria-controls": "toc-list-0", "aria-expanded": "true", "dangerouslySetInnerHTML": {"__html": btn_inner}}},
+                    {"t": "ul", "p": {"className": "toc-content overflow", "id": "toc-list-0", "dangerouslySetInnerHTML": {"__html": items_html}}}
+                ]
+            }),
+            "table-of-contents",
+            "TableOfContents",
+        );
         if doc.encrypted {
             node = json!({"t":"template","p":{"data-locked-toc":"true"},"c":node});
         }
-        let layout = cfg.plugin_layout("table-of-contents");
-        if let Some(display @ ("desktop-only" | "mobile-only")) = layout["display"].as_str() {
+        if let Some(display @ ("desktop-only" | "mobile-only")) = toc_layout["display"].as_str() {
             node = json!({"t":"div","p":{"className":display},"c":node});
         }
-        let slot = match layout["position"].as_str() {
-            Some("left") => &mut left,
-            Some("beforeBody") => &mut before_body,
-            Some("afterBody") => &mut after_body,
+        let slot = match toc_slot {
+            "left" => &mut left,
+            "beforeBody" => &mut before_body,
+            "afterBody" => &mut after_body,
             _ => &mut right_items,
         };
-        let priority = layout["priority"].as_i64().unwrap_or(30);
+        let priority = toc_layout["priority"].as_i64().unwrap_or(30);
         let pos = slot
             .iter()
             .position(|item| {

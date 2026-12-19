@@ -10,6 +10,8 @@ Glint builds a searchable static site from a folder of Markdown notes. It suppor
 
 Follow the [[quick-start|Quick Start]] to create and preview a site.
 
+Read [[whats-new|What's New]] for recent changes and live examples.
+
 ## Explore the Docs
 
 ### [[start/index|Start Here]]
@@ -29,7 +31,7 @@ Follow the [[quick-start|Quick Start]] to create and preview a site.
 - [[math-and-diagrams|Math & Diagrams]]
 - [[canvas-and-bases|Canvas & Bases]]
 
-### [[features/index|Site Features]]
+### [Site Features](./features/index.md)
 
 - [[search-explorer-graph|Search, Explorer & Graph]]
 - [[navigation-and-reading|Navigation & Reading]]

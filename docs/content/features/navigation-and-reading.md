@@ -15,6 +15,8 @@ tags:
 - `tag-list` shows the current page’s tags below the metadata.
 - `table-of-contents` builds an outline from the page’s headings. Set `enableToc` or `collapseToc` in [[frontmatter|frontmatter]] to hide or collapse it on a note.
 
+Folder and tag pages can also show an outline alongside their note listings. See the examples and setup in [[whats-new#Tables of contents on folder and tag pages|What's New]].
+
 ## Note properties panel (`note-properties`)
 
 `note-properties` displays custom frontmatter fields above the note. It supports links, tags, dates, lists, booleans, and numbers.

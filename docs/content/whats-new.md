@@ -1,0 +1,22 @@
+---
+title: What's New
+description: Recent Glint changes and live examples from the documentation.
+publish: true
+---
+
+## Tables of contents on folder and tag pages
+
+Glint now shows the headings from a folder or tag's introductory note in the right sidebar. Click a heading to jump to that section. The page still lists the notes in the folder or under the tag.
+
+- Open the [Site Features folder](./features/index.md) to see an outline built from `features/index.md`.
+- Open the [[tags/features|Features tag]] to see an outline built from `tags/features.md`.
+
+### Set up an introductory note
+
+For a folder, create an `index.md` inside the folder, such as `guides/index.md`. For a tag, create a note under `tags/` with the same name as the tag, such as `tags/guides.md` for notes tagged `guides`. Add headings such as `## Getting started` and `## Examples` to the introductory note.
+
+Glint's default layout shows the outline when the table of contents plugin is enabled and the introductory note has eligible headings. A generated listing without an introductory note has no outline.
+
+### Update an existing layout
+
+If your configuration has `positions: { right: [] }` under `layout.byPageType.folder` or `layout.byPageType.tag`, remove the `right: []` override to show the outline. Keep `graph` and `backlinks` in the page type's `exclude` list if your configuration mirrors the default layout.

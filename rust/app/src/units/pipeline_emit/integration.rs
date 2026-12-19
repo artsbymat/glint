@@ -31,6 +31,56 @@ fn repo() -> PathBuf {
 }
 
 #[test]
+fn listing_pages_keep_their_authored_table_of_contents() {
+    let temp = Temp::new("listing-toc");
+    let repo = repo();
+    let mut spec = fixture_spec(&repo, &repo.join("fixtures/listing-toc"));
+    spec.no_og = true;
+    spec.config_path = temp.0.join("glint.config.yaml");
+    let mut config: Value =
+        serde_yaml::from_str(&fs::read_to_string(repo.join("docs/glint.config.yaml")).unwrap())
+            .unwrap();
+    fs::write(&spec.config_path, serde_yaml::to_string(&config).unwrap()).unwrap();
+
+    let out = temp.0.join("public");
+    build_project_end_to_end(&spec, &out, None).unwrap();
+    let examples = [
+        ("guide/index.html", ["install", "configure"]),
+        ("tags/topic.html", ["overview", "examples"]),
+    ];
+    for (page, anchors) in examples {
+        let html = fs::read_to_string(out.join(page)).unwrap();
+        let (_, toc) = html.split_once("id=\"toc-list-0\"").unwrap();
+        let (toc, _) = toc.split_once("</ul>").unwrap();
+        for anchor in anchors {
+            assert!(toc.contains(&format!("href=\"#{anchor}\"")), "{page}");
+            assert!(html.contains(&format!("id=\"{anchor}\"")), "{page}");
+        }
+        assert!(html.contains("page-listing"), "{page}");
+        for plugin in ["graph", "backlinks", "reader-mode"] {
+            assert!(
+                !html.contains(&format!("data-quartz-plugin=\"{plugin}\"")),
+                "{page}"
+            );
+        }
+    }
+    let generated = fs::read_to_string(out.join("tags/generated.html")).unwrap();
+    assert!(!generated.contains("toc-list-0"));
+
+    config["layout"]["byPageType"] = json!({
+        "folder": { "positions": { "right": [] } },
+        "tag": { "exclude": ["table-of-contents"] }
+    });
+    fs::write(&spec.config_path, serde_yaml::to_string(&config).unwrap()).unwrap();
+    build_project_end_to_end(&spec, &out, None).unwrap();
+    for (page, _) in examples {
+        let html = fs::read_to_string(out.join(page)).unwrap();
+        assert!(!html.contains("toc-list-0"), "{page}");
+        assert!(html.contains("page-listing"), "{page}");
+    }
+}
+
+#[test]
 fn docs_pages() {
     let temp = Temp::new("docs-pages");
     let content = temp.0.join("content");
