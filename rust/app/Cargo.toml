@@ -18,6 +18,10 @@ path = "src/bin/glint.rs"
 name = "quartz-fixture"
 path = "src/main.rs"
 
+[features]
+# Only the upstream HTML comparison needs build-time Tweet oEmbed.
+quartz-html-parity = []
+
 [dependencies]
 roxmltree = "0.20"
 simplecss = "0.2"

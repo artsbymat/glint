@@ -61,6 +61,18 @@ Glint supports embedding:
 - **Audio, video, and PDFs** rendered with native browser players/viewers.
 - **`.canvas` boards and `.base` views** (see [[canvas-and-bases|Canvas & Bases]]).
 
+## Posts from X and Twitter
+
+Use a post URL in Markdown image syntax.
+
+```markdown
+![](https://x.com/example/status/1234567890123456789)
+```
+
+Glint writes a link to the original post without contacting X during the build. The browser requests the X widget when a post approaches the viewport. If JavaScript is disabled or the widget is blocked, readers can still follow the link. Site search indexes the fallback label, such as `Tweet by @example`. The text inside the widget is unavailable to site search.
+
+![](https://twitter.com/obsdmd/status/1580548874246443010)
+
 ## Checking for broken links
 
 Before publishing, ask Glint to report or fail on missing internal wikilinks and embeds:

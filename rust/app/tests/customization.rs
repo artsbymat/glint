@@ -1206,3 +1206,119 @@ fn resolves_slug_links_under_a_subpath() {
     let backlinks = topic.split_once(r#"class="backlinks"#).unwrap().1;
     assert_eq!(backlinks.matches(r#"href="../area/source""#).count(), 1);
 }
+
+#[test]
+fn tweet_html_distinguishes_glint_from_quartz_parity() {
+    let p = Project::new("tweet-html");
+    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let result = Command::new(env!("CARGO_BIN_EXE_glint"))
+        .current_dir(&p.0)
+        .env("QUARTZ_OFFLINE", "1")
+        .args(["build", "--no-og", "-c"])
+        .arg(repo.join("packages/quartz/quartz.config.default.yaml"))
+        .arg("-d")
+        .arg(repo.join("fixtures/tweets/content"))
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let parity = cfg!(feature = "quartz-html-parity");
+    for file in ["public/posts.html", "public/copy.html"] {
+        let html = p.read(file);
+        assert!(html.contains(r#"href="https://x.com/example/status/1234567890123456789""#));
+        assert!(html.contains("Tweet by @example"));
+        assert_eq!(
+            html.matches("<glint-tweet ").count(),
+            if parity { 0 } else { 2 }
+        );
+        assert_eq!(
+            html.contains(r#"<blockquote class="external-embed twitter""#),
+            parity
+        );
+        assert_eq!(html.contains(r#"data-id="9876543210987654321""#), !parity);
+    }
+    assert_eq!(
+        p.asset("postscript-")
+            .contains("platform.twitter.com/widgets.js"),
+        !parity
+    );
+    assert!(
+        p.read("public/static/contentIndex.json")
+            .contains("Tweet by @example")
+    );
+}
+
+#[cfg(all(unix, not(feature = "quartz-html-parity")))]
+#[test]
+fn only_explicit_self_hosting_downloads_custom_fonts() {
+    use std::os::unix::fs::PermissionsExt;
+    let p = Project::new("offline");
+    create_legacy_site(&p);
+    p.write(
+        "content/index.md",
+        "![](https://twitter.com/example/status/12345)",
+    );
+    p.write("bin/curl", r#"#!/bin/sh
+for url do :; done
+echo "$url" >> "$CURL_LOG"
+case "$url" in
+  https://fonts.googleapis.com/*) echo '@font-face{src:url(https://fonts.gstatic.com/example.woff2)}' ;;
+  https://fonts.gstatic.com/example.woff2) echo 'synthetic font' ;;
+  *) exit 1 ;;
+esac
+"#);
+    fs::set_permissions(p.0.join("bin/curl"), fs::Permissions::from_mode(0o755)).unwrap();
+    let base = p.read("glint.config.yaml");
+    let log = p.0.join("requests");
+    let build = |config: &str| {
+        p.write("glint.config.yaml", config);
+        Command::new(env!("CARGO_BIN_EXE_glint"))
+            .current_dir(&p.0)
+            .env_remove("QUARTZ_OFFLINE")
+            .env("PATH", p.0.join("bin"))
+            .env("CURL_LOG", &log)
+            .args(["build", "--no-og"])
+            .output()
+            .unwrap()
+    };
+    let custom = base.replace("Schibsted Grotesk", "Example Sans");
+    for config in [
+        &base,
+        &custom,
+        &base.replace("cdnCaching: true", "cdnCaching: false"),
+    ] {
+        let result = build(config);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert!(p.read("public/index.html").contains("<glint-tweet "));
+        assert!(!log.exists());
+    }
+    let implicit = custom.replace(
+        "configuration:",
+        "configuration:\n  fonts: {fontOrigin: selfHosted}",
+    );
+    let result = build(&implicit);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("cdnCaching: false"));
+    assert!(!log.exists());
+    let result = build(&custom.replace("cdnCaching: true", "cdnCaching: false"));
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let requests = p.read("requests");
+    assert_eq!(requests.lines().count(), 2);
+    assert!(requests.starts_with("https://fonts.googleapis.com/"));
+    assert!(requests.ends_with("https://fonts.gstatic.com/example.woff2\n"));
+    assert!(
+        !p.read("public/static/fonts/quartz-fonts.css")
+            .contains("https:")
+    );
+}

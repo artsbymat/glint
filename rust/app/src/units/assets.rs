@@ -466,7 +466,11 @@ fn download_font_asset(url: &str) -> io::Result<Vec<u8>> {
     Ok(output.stdout)
 }
 
-fn self_host_fonts(url: &str, files: &mut HashMap<String, Vec<u8>>) -> io::Result<()> {
+fn self_host_fonts(
+    url: &str,
+    allow_download: bool,
+    files: &mut HashMap<String, Vec<u8>>,
+) -> io::Result<()> {
     let defaults =
         serde_yaml::from_str(super::embedded::DEFAULT_CONFIG_YAML).map_err(io::Error::other)?;
     if font_url(&defaults).as_deref() == Some(url) {
@@ -474,6 +478,11 @@ fn self_host_fonts(url: &str, files: &mut HashMap<String, Vec<u8>>) -> io::Resul
             files.insert(format!("static/fonts/{name}"), bytes.to_vec());
         }
         return Ok(());
+    }
+    if !allow_download {
+        return Err(io::Error::other(
+            "Self-hosting custom Google Fonts requires configuration.theme.cdnCaching: false",
+        ));
     }
     let css = String::from_utf8(download_font_asset(url)?).map_err(io::Error::other)?;
     let mut local = String::new();
@@ -698,7 +707,8 @@ pub fn emit_component_resources_portable(
             if font_origin(&config) == "selfHosted"
                 && let Some(url) = font_url(&config)
             {
-                self_host_fonts(&url, &mut files)?;
+                let allow_download = config["configuration"]["theme"]["cdnCaching"] == false;
+                self_host_fonts(&url, allow_download, &mut files)?;
                 res.resource_styles
                     .push("static/fonts/quartz-fonts.css".into());
             }
@@ -741,18 +751,25 @@ pub fn emit_component_resources_portable(
         if dynamic::plugin_enabled(&config, "short-permalinks") {
             dynamic::short_assets(&mut files, &res)?;
         }
-        for (stem, name, ext) in [
-            ("index", &mut res.index_css, "css"),
-            ("component", &mut res.component_css, "css"),
-            ("prescript", &mut res.prescript_js, "js"),
-            ("postscript", &mut res.postscript_js, "js"),
-        ] {
-            let hash = sha256_hex(files.get(name).ok_or(io::ErrorKind::InvalidData)?);
-            if hash != manifest.files[name] {
-                let data = files.remove(name).unwrap();
-                *name = format!("{stem}-{}.{ext}", &hash[..8]);
-                files.insert(name.clone(), data);
-            }
+    }
+    // SPA navigation keeps the initial postscript, even when the first page has no Tweets.
+    #[cfg(not(feature = "quartz-html-parity"))]
+    files
+        .get_mut(&res.postscript_js)
+        .ok_or(io::ErrorKind::InvalidData)?
+        .extend_from_slice(include_bytes!("assets/tweets.js"));
+
+    for (stem, name, ext) in [
+        ("index", &mut res.index_css, "css"),
+        ("component", &mut res.component_css, "css"),
+        ("prescript", &mut res.prescript_js, "js"),
+        ("postscript", &mut res.postscript_js, "js"),
+    ] {
+        let hash = sha256_hex(files.get(name).ok_or(io::ErrorKind::InvalidData)?);
+        if hash != manifest.files[name] {
+            let data = files.remove(name).unwrap();
+            *name = format!("{stem}-{}.{ext}", &hash[..8]);
+            files.insert(name.clone(), data);
         }
     }
     res.file_count = files.len() + extra;

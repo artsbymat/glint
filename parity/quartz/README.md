@@ -24,6 +24,12 @@ from Search 1.1.6. These backports change the hashed CSS and SPA script
 filenames relative to the pinned reference. Build and serve
 `fixtures/layout-and-spa/` to run `node rust/layout-and-spa-test.mjs <base-url>`.
 
+## Tweet embeds
+
+A normal Glint build emits a `glint-tweet` element with a link and indexes the fallback label. The browser loads the X widget on demand. To test lazy loading, SPA navigation, transclusion and blocked widgets, serve `fixtures/tweets/content` with the default configuration and run `node rust/tweets-test.mjs <base-url>`. The browser test supplies a local widget stub.
+
+`compare-docs.sh` enables the Cargo feature `quartz-html-parity` for the comparison build only. It keeps the pinned Quartz behavior of fetching oEmbed HTML before extracting text and omits the Glint widget loader. The comparison includes the resulting HTML and content index. Set `QUARTZ_OFFLINE=1` to exercise the fallback blockquote in the Rust comparison build. The upstream reference controls its own network requests.
+
 ## Compare the sites
 
 The entry points under `rust/` also work during the migration. Assets,
