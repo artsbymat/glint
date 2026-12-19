@@ -10,6 +10,13 @@
 Setup fetches Quartz and its locked dependencies into ignored paths, then
 generates the browser assets, locale data, and reference adapters.
 
+Glint's asset build backports the [popover event](https://github.com/jackyzha0/quartz/commit/200a13b0)
+and [nested previews](https://github.com/jackyzha0/quartz/commit/1d7e5fac).
+The pinned Quartz reference still uses its original popover script. The
+backport changes the hashed filenames of Glint's popover module and postscript.
+To check the new behavior, build and serve `fixtures/nested-popovers/` and run
+`node rust/nested-popovers-test.mjs <base-url>`.
+
 ## Compare the sites
 
 The entry points under `rust/` also work during the migration. Assets,

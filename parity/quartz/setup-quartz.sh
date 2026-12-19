@@ -32,7 +32,7 @@ cd "$root"
 npm ci --ignore-scripts --no-audit --no-fund
 mkdir -p rust/.parity/default-assets
 assets=$(mktemp -d "$root/rust/.parity/asset-build.XXXXXXXX")
-bash parity/quartz/build-reference.sh default "$assets"
+bash parity/quartz/build-reference.sh default "$assets" --glint-assets
 node rust/prepare-assets.mjs "$assets/js"
 mkdir -p rust/assets-pack/fonts
 cp node_modules/@expo-google-fonts/inter/400Regular/Inter_400Regular.ttf rust/assets-pack/fonts/Inter-400.ttf

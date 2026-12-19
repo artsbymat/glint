@@ -15,6 +15,16 @@ mv "$work/original/docs" "$work/content"
 cp "$config" "$work/original/quartz.config.yaml"
 ln -s "$core/node_modules" "$work/original/node_modules"
 git init -q "$work"
+if [[ ${3:-} == --glint-assets ]]; then
+  popover="$work/original/quartz/components/scripts/popover.inline.ts"
+  # Backport only when building Glint's asset pack. Reference builds use Quartz as pinned.
+  if ! grep -qF 'new CustomEvent("popover"' "$popover"; then
+    git -C "$work" apply --directory=original "$root/parity/quartz/patches/popover-event.patch"
+  fi
+  if ! grep -qF 'popoverChain' "$popover"; then
+    git -C "$work" apply --directory=original "$root/parity/quartz/patches/nested-popovers.patch"
+  fi
+fi
 cd "$work/original"
 export TZ=UTC QUARTZ_FIXED_NOW=1797120000000
 export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require=$root/parity/quartz/reference-clock.cjs"

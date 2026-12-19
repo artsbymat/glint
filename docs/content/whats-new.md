@@ -4,6 +4,12 @@ description: Recent Glint changes and live examples from the documentation.
 publish: true
 ---
 
+## Nested link previews
+
+Hover over [[navigation-and-reading|Navigation & Reading]], then hover over the **frontmatter** link inside its preview. The second preview opens while the first stays visible. Move back to the first preview to close the second, or move away from both to close the entire chain.
+
+The same `enablePopovers` setting controls both levels. Plugins can listen for the `popover` event on `document` and use `event.detail.element` to initialize content when a preview is added.
+
 ## Tables of contents on folder and tag pages
 
 Glint now shows the headings from a folder or tag's introductory note in the right sidebar. Click a heading to jump to that section. The page still lists the notes in the folder or under the tag.
