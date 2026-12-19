@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import {
-  copyFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -108,12 +107,23 @@ const named = {};
 const scriptOwners = {};
 const resourceAfterOwners = {};
 const resourceStyleOwners = {};
-for (const rel of files) {
-  const src = path.join(outDir, rel);
+for (let rel of files) {
+  let raw = readFileSync(path.join(outDir, rel));
+  if (/^component-[0-9a-f]{8}\.css$/.test(rel)) {
+    // Backport Search 1.1.6's tablet dialog width to the pinned plugin.
+    const original = raw.toString("utf8");
+    const css = original.replace(
+      "@media not (min-width:1200px){.search>.search-container>.search-space{width:90%",
+      "@media (max-width:1200px){.search>.search-container>.search-space{width:90%",
+    );
+    if (css !== original) {
+      raw = Buffer.from(css);
+      rel = `component-${sha256(raw).slice(0, 8)}.css`;
+    }
+  }
   const dst = path.join(packDir, rel);
   mkdirSync(path.dirname(dst), { recursive: true });
-  copyFileSync(src, dst);
-  const raw = readFileSync(src);
+  writeFileSync(dst, raw);
   manifestFiles[rel] = sha256(raw);
   if (/^index-[0-9a-f]{8}\.css$/.test(rel)) named["index.css"] = rel;
   if (/^component-[0-9a-f]{8}\.css$/.test(rel)) named["component.css"] = rel;

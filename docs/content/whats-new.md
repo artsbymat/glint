@@ -4,6 +4,14 @@ description: Recent Glint changes and live examples from the documentation.
 publish: true
 ---
 
+## Layout and Search at breakpoint widths
+
+At 800 pixels, Glint uses the mobile layout. At 1200 pixels, the page and Search dialog still use the tablet layout. The desktop layout starts above 1200 pixels.
+
+## SPA navigation preserves external head elements
+
+Elements that a browser extension or script adds to the page head after the SPA router starts stay in place during navigation. Glint still updates page metadata such as the title and canonical link.
+
 ## Nested link previews
 
 Hover over [[navigation-and-reading|Navigation & Reading]], then hover over the **frontmatter** link inside its preview. The second preview opens while the first stays visible. Move back to the first preview to close the second, or move away from both to close the entire chain.

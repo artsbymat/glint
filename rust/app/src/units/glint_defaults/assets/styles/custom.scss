@@ -6,7 +6,7 @@ html {
   scroll-behavior: smooth;
 }
 
-@media (min-width: 1200px) {
+@media (width > 1200px) {
   html {
     font-size: 18px;
   }
@@ -45,7 +45,7 @@ body {
   margin: 0 auto;
 }
 
-@media (min-width: 1200px) {
+@media (width > 1200px) {
   .page[data-frame="default"] > #quartz-body {
     grid-template-columns: 280px minmax(0, 1fr) 270px;
     column-gap: 2.5rem;
@@ -87,7 +87,7 @@ body {
   }
 }
 
-@media (min-width: 800px) and (max-width: 1199px) {
+@media (800px < width <= 1200px) {
   .page[data-frame="default"] > #quartz-body {
     grid-template-columns: 260px minmax(0, 1fr);
     column-gap: 0;

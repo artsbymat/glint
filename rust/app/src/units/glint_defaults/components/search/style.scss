@@ -117,7 +117,7 @@
   grid-template-areas: "input input" "results preview";
 }
 
-@media not (min-width: 1200px) {
+@media (max-width: 1200px) {
   .search > .search-container > .search-space {
     width: 92%;
   }

@@ -17,12 +17,20 @@ ln -s "$core/node_modules" "$work/original/node_modules"
 git init -q "$work"
 if [[ ${3:-} == --glint-assets ]]; then
   popover="$work/original/quartz/components/scripts/popover.inline.ts"
+  spa="$work/original/quartz/components/scripts/spa.inline.ts"
+  variables="$work/original/quartz/styles/variables.scss"
   # Backport only when building Glint's asset pack. Reference builds use Quartz as pinned.
   if ! grep -qF 'new CustomEvent("popover"' "$popover"; then
     git -C "$work" apply --directory=original "$root/parity/quartz/patches/popover-event.patch"
   fi
   if ! grep -qF 'popoverChain' "$popover"; then
     git -C "$work" apply --directory=original "$root/parity/quartz/patches/nested-popovers.patch"
+  fi
+  if ! grep -qF 'ownHeadElements' "$spa"; then
+    git -C "$work" apply --directory=original "$root/parity/quartz/patches/spa-head-elements.patch"
+  fi
+  if ! grep -qF '< width <=' "$variables"; then
+    git -C "$work" apply --directory=original "$root/parity/quartz/patches/layout-breakpoints.patch"
   fi
 fi
 cd "$work/original"

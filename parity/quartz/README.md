@@ -17,6 +17,13 @@ backport changes the hashed filenames of Glint's popover module and postscript.
 To check the new behavior, build and serve `fixtures/nested-popovers/` and run
 `node rust/nested-popovers-test.mjs <base-url>`.
 
+Glint also backports Quartz's [layout breakpoints](https://github.com/jackyzha0/quartz/commit/92c48e9f)
+and [SPA head preservation](https://github.com/jackyzha0/quartz/commit/833b423b),
+plus the [Search dialog breakpoint](https://github.com/quartz-community/search/blob/main/CHANGELOG.md)
+from Search 1.1.6. These backports change the hashed CSS and SPA script
+filenames relative to the pinned reference. Build and serve
+`fixtures/layout-and-spa/` to run `node rust/layout-and-spa-test.mjs <base-url>`.
+
 ## Compare the sites
 
 The entry points under `rust/` also work during the migration. Assets,
