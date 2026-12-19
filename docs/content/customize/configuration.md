@@ -26,6 +26,8 @@ configuration:
     - .obsidian
   drafts: true
   fonts: true
+  assets:
+    webp: false
   links:
     markdownLinkResolution: shortest
   contentIndex:
@@ -49,9 +51,20 @@ configuration:
 | `ignorePatterns`               | Folders or glob patterns to skip completely when scanning `content/`.                                         |
 | `drafts`                       | Controls draft filtering (`true`/`false` or `{ enabled, publish }`).                                          |
 | `fonts`                        | Enables typography font loading (`false` to disable).                                                         |
+| `assets.webp`                  | Publishes smaller WebP versions of JPEG and static PNG content images (`false` by default).                  |
 | `links.markdownLinkResolution` | How wikilinks match files: `shortest`, `relative`, or `absolute`.                                             |
 | `contentIndex`                 | Toggles `enableSiteMap` (`sitemap.xml`) and `enableRSS` (`index.xml`).                                        |
 | `analytics`                    | Configures `plausible` (`host` optional) or `google` (`tagId` required).                                      |
+
+### WebP image optimization
+
+Set `configuration.assets.webp: true` to optimize images during build. Glint encodes JPEG as WebP at quality 82 and uses lossless WebP for static PNG with up to 8 bits per channel, preserving transparency. Animated PNG and higher-bit-depth PNG use their original format.
+
+Enabling WebP optimization can substantially increase build time, especially on sites with many or large images. Each fresh build encodes eligible images again, even when the WebP output turns out to be larger. Watch mode reuses results for unchanged images during the session.
+
+Markdown images and Obsidian image embeds use the WebP version when it is smaller. Glint keeps the original published URL available for Canvas, custom HTML, and CSS. The source files stay in the vault, and `public/` can grow because it contains both versions.
+
+Generated names include the source extension, such as `photo.jpg.webp`. Glint uses a numbered suffix if that name is taken. If conversion fails, the build reports a warning and uses the original. Watch mode reuses successful conversions of unchanged images and removes obsolete WebP files when the source is removed or the setting is turned off.
 
 ## Configuring `plugins`
 

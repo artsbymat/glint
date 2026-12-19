@@ -15,7 +15,7 @@ use hast_rs::port::{
 use markdown_rs::port::{callout, heading_ids, outline, wiki_display, wiki_parts};
 use metadata_rs::port::describe;
 use ofm_rs::port::parse_markdown_value;
-use paths_rs::port::{path_to_root, slugify_file_path, slugify_path};
+use paths_rs::port::{path_to_root, resolve_relative, slugify_file_path, slugify_path};
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -621,7 +621,7 @@ fn resolve_links_in_hast(
     node: &mut Value,
     ctx: &ResolveCtx<'_>,
     links: &Value,
-    known_slugs: &[String],
+    graph: &SlugGraph,
     outgoing: &mut Vec<String>,
 ) {
     if node["type"] == "raw"
@@ -693,8 +693,20 @@ fn resolve_links_in_hast(
                     &resolved.0,
                     &resolved.1,
                     &resolved.2,
-                    known_slugs,
+                    &graph.all_slugs,
                 ) {
+                    if tag == "img"
+                        && !external
+                        && !raw_val.starts_with("//")
+                        && let Some(target) = graph.image_variants.get(&resolved.1)
+                        && let Ok(mut href) =
+                            resolve_relative(ctx.file_slug.to_owned(), target.clone())
+                    {
+                        if let Some(fragment) = resolved.0.find('#') {
+                            href.push_str(&resolved.0[fragment..]);
+                        }
+                        node["properties"]["src"] = json!(href);
+                    }
                     if tag == "a"
                         && raw_val.starts_with('#')
                         && let Some(p) = node["properties"].as_object_mut()
@@ -713,7 +725,7 @@ fn resolve_links_in_hast(
     }
     if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
         for ch in children {
-            resolve_links_in_hast(ch, ctx, links, known_slugs, outgoing);
+            resolve_links_in_hast(ch, ctx, links, graph, outgoing);
         }
     }
 }
@@ -2418,7 +2430,7 @@ fn apply_obsidian_and_gfm_hast(
     links: &Value,
     ofm: bool,
     gfm: bool,
-    known_slugs: &[String],
+    graph: &SlugGraph,
     outgoing: &mut Vec<String>,
 ) {
     if ofm {
@@ -2442,7 +2454,7 @@ fn apply_obsidian_and_gfm_hast(
     if gfm {
         apply_autolink_headings(hast);
     }
-    resolve_links_in_hast(hast, resolve_ctx, links, known_slugs, outgoing);
+    resolve_links_in_hast(hast, resolve_ctx, links, graph, outgoing);
 }
 
 pub fn transform_markdown_document(
@@ -2679,15 +2691,7 @@ pub fn transform_markdown_document_with_options(
     let resolve_ctx = ResolveCtx::new(&resolve_value).ok_or(io::ErrorKind::InvalidData)?;
     let mut outgoing: Vec<String> = Vec::new();
     let apply_hast = |tree: &mut Value, outgoing: &mut Vec<String>| {
-        apply_obsidian_and_gfm_hast(
-            tree,
-            &resolve_ctx,
-            links,
-            ofm,
-            gfm,
-            &slug_graph.all_slugs,
-            outgoing,
-        );
+        apply_obsidian_and_gfm_hast(tree, &resolve_ctx, links, ofm, gfm, slug_graph, outgoing);
     };
     apply_hast(&mut hast, &mut outgoing);
     for fm_link in &doc.front_links {

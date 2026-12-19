@@ -186,6 +186,7 @@ pub struct SlugGraph {
     pub permalinks: HashMap<String, String>,
     pub aliases: HashMap<String, String>,
     pub all_slugs: Vec<String>,
+    pub image_variants: HashMap<String, String>,
 }
 
 /// Splits leading YAML frontmatter (`---` ... `---`) from Markdown body.
@@ -385,6 +386,7 @@ pub fn build_slug_graph(all_files: &[String], docs: &mut [ParsedDocMeta]) -> io:
         permalinks,
         aliases,
         all_slugs,
+        image_variants: HashMap::new(),
     })
 }
 

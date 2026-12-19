@@ -1,5 +1,6 @@
 use super::locales::{counted, label};
 mod encrypted;
+mod image_assets;
 mod parallel;
 mod preview;
 pub(crate) use preview::Preview;
@@ -2592,6 +2593,12 @@ pub(crate) fn build_with_phases(
     }
     emitted_count +=
         emit_content_assets(content_dir, &copy, &[".base", ".canvas"], output_dir)?.len();
+    let image_variants = if cfg.raw_config["configuration"]["assets"]["webp"] == true {
+        image_assets::emit(content_dir, &all_files, output_dir, session.as_deref_mut())?
+    } else {
+        HashMap::new()
+    };
+    emitted_count += image_variants.len();
     if let Some(state) = session.as_deref_mut() {
         state
             .metadata
@@ -2631,6 +2638,7 @@ pub(crate) fn build_with_phases(
     drop(git_cache);
     let short_links = short::assign(&cfg, &mut parsed_metas)?;
     let mut graph: SlugGraph = build_slug_graph(&all_files, &mut parsed_metas)?;
+    graph.image_variants = image_variants;
     let parsed_markdown = parsed_metas.len();
 
     // Apply publication filters before transforming Markdown.

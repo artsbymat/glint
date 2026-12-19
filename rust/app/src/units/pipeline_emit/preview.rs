@@ -40,6 +40,7 @@ pub(crate) struct Preview {
     pub assets: HashSet<PathBuf>,
     pub resources: Option<HashedResources>,
     pub files: Vec<String>,
+    pub(super) image_cache: HashMap<String, Option<String>>,
     pub metadata: HashMap<String, ParsedDocMeta>,
     pub summaries: HashMap<String, SiteDoc>,
     pub dirty: HashSet<String>,
@@ -165,6 +166,9 @@ impl Preview {
         }
         if !identity.is_empty() || self.tags != *known {
             affected.extend(self.boards.keys().cloned());
+        }
+        if self.graph.image_variants != graph.image_variants {
+            affected.extend(self.summaries.keys().cloned());
         }
         self.tags = known.clone();
         self.graph = graph.clone();

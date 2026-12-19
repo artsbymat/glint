@@ -266,3 +266,141 @@ views:
     note("C.md", "title: Other", "Another edit");
     assert!(locked == rebuild());
 }
+
+#[test]
+fn optional_webp_assets_publish_and_refresh() {
+    let temp = Temp::new("webp-assets");
+    let content = temp.0.join("content");
+    let output = temp.0.join("public");
+    let stage = temp.0.join("stage");
+    fs::create_dir(&content).unwrap();
+    fs::create_dir(&output).unwrap();
+    let config = temp.0.join("glint.config.yaml");
+    let configure = |setting: &str| {
+        fs::write(
+            &config,
+            format!("configuration:\n  baseUrl: example.test/blog\n  ignorePatterns: []\n{setting}plugins: {{}}\n"),
+        )
+        .unwrap();
+    };
+    let source = "![Photo](photo.jpg)\n\n![[image.png|120]]\n\n<img src=\"./image.png\" alt=\"Raw HTML\">\n\n![Corrupt](broken.png)\n\n![Already small](small.jpg)";
+    fs::write(content.join("index.md"), source).unwrap();
+    let photo = content.join("photo.jpg");
+    image::RgbImage::from_pixel(256, 256, image::Rgb([20, 100, 180]))
+        .save(&photo)
+        .unwrap();
+    let png = content.join("image.png");
+    let write_png = |color| {
+        image::RgbaImage::from_pixel(256, 256, image::Rgba(color))
+            .save(&png)
+            .unwrap();
+    };
+    write_png([120, 60, 32, 127]);
+    fs::write(content.join("broken.png"), b"synthetic corrupt image").unwrap();
+    let small = image::RgbImage::from_fn(128, 128, |x, y| {
+        let level = ((x.wrapping_mul(41) ^ y.wrapping_mul(73)) % 256) as u8;
+        image::Rgb([level; 3])
+    });
+    image::codecs::jpeg::JpegEncoder::new_with_quality(
+        fs::File::create(content.join("small.jpg")).unwrap(),
+        1,
+    )
+    .encode_image(&small)
+    .unwrap();
+    configure("");
+    let spec = ProjectSpec {
+        base_url_override: None,
+        preview_base_path: None,
+        jobs: Some(1),
+        no_og: true,
+        check_links: false,
+        fixed_now_ms: Some(1_797_118_715_803),
+        config_path: config.clone(),
+        content_dir: content.clone(),
+        overrides_dir: None,
+        pack_dir: None,
+        static_dir: None,
+        icon_path: None,
+        pele_dir: None,
+        repo_root: None,
+    };
+    let site = RwLock::new(Site {
+        root: output.clone(),
+        files: HashSet::new(),
+        prefix: String::new(),
+    });
+    let mut preview = Preview::new(&output);
+    let mut watcher = snapshot(&config, None, &content).unwrap();
+    let mut rebuild = || {
+        preview.begin(watcher.poll(&config, None, &content).unwrap());
+        build_with_phases(&spec, &stage, None, &|_| {}, None, Some(&mut preview)).unwrap();
+        let retained = std::mem::take(&mut preview.keep);
+        publish(&site, &stage, None, retained.clone()).unwrap();
+        (
+            fs::read_to_string(output.join("index.html")).unwrap(),
+            retained,
+        )
+    };
+
+    let (html, _) = rebuild();
+    assert!(html.contains("src=\"./photo.jpg\""));
+    assert!(!output.join("photo.jpg.webp").exists());
+
+    configure("  assets: {webp: true}\n");
+    let (html, _) = rebuild();
+    assert!(html.contains("src=\"./photo.jpg.webp\""), "{html}");
+    assert!(html.contains("src=\"./image.png.webp\""), "{html}");
+    assert!(html.contains("src=\"./image.png\" alt=\"Raw HTML\""));
+    assert!(html.contains("src=\"./broken.png\""));
+    assert!(!output.join("broken.png.webp").exists());
+    assert!(html.contains("src=\"./small.jpg\""));
+    assert!(!output.join("small.jpg.webp").exists());
+    for (path, file) in [(&photo, "photo.jpg"), (&png, "image.png")] {
+        assert_eq!(
+            fs::read(path).unwrap(),
+            fs::read(output.join(file)).unwrap()
+        );
+        assert!(
+            fs::metadata(output.join(format!("{file}.webp")))
+                .unwrap()
+                .len()
+                < fs::metadata(path).unwrap().len()
+        );
+    }
+    let derivative = output.join("image.png.webp");
+    let pixels = image::open(&derivative).unwrap().into_rgba8();
+    assert_eq!(pixels.get_pixel(0, 0).0, [120, 60, 32, 127]);
+
+    fs::write(content.join("image.png.webp"), b"existing asset").unwrap();
+    let (html, retained) = rebuild();
+    assert!(retained.contains(Path::new("photo.jpg.webp")));
+    assert!(html.contains("src=\"./image.png-2.webp\""));
+    assert_eq!(fs::read(&derivative).unwrap(), b"existing asset");
+    let renamed = output.join("image.png-2.webp");
+    assert_eq!(image::open(&renamed).unwrap().into_rgba8(), pixels);
+
+    write_png([17, 30, 89, 141]);
+    let (_, retained) = rebuild();
+    assert!(retained.contains(Path::new("photo.jpg.webp")));
+    assert_eq!(
+        image::open(&renamed)
+            .unwrap()
+            .into_rgba8()
+            .get_pixel(0, 0)
+            .0,
+        [17, 30, 89, 141]
+    );
+    fs::remove_file(png).unwrap();
+    let (html, _) = rebuild();
+    assert!(!html.contains("image.png-2.webp"));
+    assert!(!renamed.exists());
+
+    configure("  assets: {webp: false}\n");
+    let (html, _) = rebuild();
+    assert!(html.contains("src=\"./photo.jpg\""));
+    assert!(!output.join("photo.jpg.webp").exists());
+    assert_eq!(
+        fs::read_to_string(content.join("index.md")).unwrap(),
+        source
+    );
+}

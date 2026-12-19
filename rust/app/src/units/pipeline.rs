@@ -332,6 +332,17 @@ impl PipelineConfig {
         preview_base_path: Option<&str>,
     ) -> io::Result<Self> {
         let mut config = parse_config(&std::fs::read(config_path)?)?;
+        if let Some(value) = config["configuration"]["assets"].get("webp")
+            && !value.is_boolean()
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "configuration.assets.webp in {} must be true or false",
+                    config_path.display()
+                ),
+            ));
+        }
         let configured = &config["configuration"]["baseUrl"];
         let (base_url, source) = match base_url_override {
             Some((url, source)) => (url.as_str(), (*source).to_string()),

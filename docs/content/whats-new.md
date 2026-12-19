@@ -4,6 +4,10 @@ description: Recent Glint changes and live examples from the documentation.
 publish: true
 ---
 
+## Optional WebP image optimization
+
+Enable `configuration.assets.webp` to serve smaller WebP versions of JPEG and PNG images in Markdown and Obsidian embeds. Glint keeps the original files available at their published URLs. Encoding can substantially increase build time on sites with many or large images. See [[configuration#WebP image optimization|WebP image optimization]] for configuration and format details.
+
 ## Layout and Search at breakpoint widths
 
 At 800 pixels, Glint uses the mobile layout. At 1200 pixels, the page and Search dialog still use the tablet layout. The desktop layout starts above 1200 pixels.
