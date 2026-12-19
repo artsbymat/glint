@@ -12,8 +12,15 @@ pub(crate) fn discover_with_dirs(
     config: &Value,
     mut visit: impl FnMut(&Path),
 ) -> io::Result<Value> {
-    let ignored: Vec<String> =
-        serde_json::from_value(config["configuration"]["ignorePatterns"].clone())?;
+    let ignored: Vec<String> = match config["configuration"].get("ignorePatterns") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(value) => serde_json::from_value(value.clone()).map_err(|e| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("configuration.ignorePatterns: {e}"),
+            )
+        })?,
+    };
     let mut patterns = GlobSetBuilder::new();
     let mut exclude = Vec::new();
     for raw in &ignored {
@@ -153,5 +160,20 @@ fn relative_globs_and_negation() {
             "notes/c.md"
         ])
     );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn missing_ignore_patterns_is_an_empty_list() {
+    let root = std::env::temp_dir().join(format!("quartz-nopatterns-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    for name in ["a.md", ".secret.md"] {
+        let file = root.join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "").unwrap();
+    }
+    // A config without ignorePatterns must not fail the build.
+    let got = discover(&root, &serde_json::json!({"configuration": {}})).unwrap();
+    assert_eq!(got["all"], serde_json::json!(["a.md"]));
     std::fs::remove_dir_all(root).unwrap();
 }
