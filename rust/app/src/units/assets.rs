@@ -752,6 +752,9 @@ pub fn emit_component_resources_portable(
             dynamic::short_assets(&mut files, &res)?;
         }
     }
+    if !config["configuration"]["multilingual"].is_null() {
+        dynamic::multilingual_scripts(&mut files, &res)?;
+    }
     // SPA navigation keeps the initial postscript, even when the first page has no Tweets.
     #[cfg(not(feature = "quartz-html-parity"))]
     files

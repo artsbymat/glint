@@ -35,6 +35,7 @@ pub struct PipelineConfig {
     pub page_title: String,
     pub page_title_suffix: String,
     pub locale: String,
+    pub(crate) multilingual: Option<super::multilingual::Multilingual>,
     pub lang: String,
     pub dir: String,
     pub resources: HashedResources,
@@ -404,8 +405,22 @@ impl PipelineConfig {
         }
 
         let cfg = &config["configuration"];
-        let locale = cfg["locale"].as_str().unwrap_or("en-US").to_string();
-        let lang = locale.split('-').next().unwrap_or("en").to_string();
+        let multilingual =
+            super::multilingual::Multilingual::load(&cfg["multilingual"]).map_err(|err| {
+                io::Error::new(err.kind(), format!("{}: {err}", config_path.display()))
+            })?;
+        let locale = multilingual
+            .as_ref()
+            .map_or_else(
+                || cfg["locale"].as_str().unwrap_or("en-US"),
+                |settings| settings.default_language().locale.as_str(),
+            )
+            .to_owned();
+        let lang = if multilingual.is_some() {
+            locale.clone()
+        } else {
+            locale.split('-').next().unwrap_or("en").to_owned()
+        };
         let resources = load_hashed_resources_portable(pack_dir)?;
         let latex_res: Value = serde_json::from_str(
             &latex_crate(json!(["resources", {}]).to_string()).map_err(io::Error::other)?,
@@ -428,6 +443,7 @@ impl PipelineConfig {
             page_title_suffix: cfg["pageTitleSuffix"].as_str().unwrap_or("").to_string(),
             dir: label(&locale, "dir").into(),
             locale,
+            multilingual,
             lang,
             generate_og: config["plugins"].as_array().is_some_and(|entries| {
                 entries.iter().any(|entry| {
@@ -584,13 +600,35 @@ impl PipelineConfig {
             join_segments(vec![self.public_url(), simple]).map_err(io::Error::other)?
         };
 
-        let content_index_script = format!(
+        let mut content_index_script = format!(
             "const fetchData = fetch({}).then(r => {{ if (!r.ok) throw new Error(\"HTTP \" + r.status); return r.json() }}).catch(e => {{ console.warn({} + e.message + \"); is configuration.contentIndex disabled?\"); return {{}} }});window.quartzStaticUrl = new URL({}, location.href).href",
             serde_json::to_string(&content_index_href)?.replace('<', "\\u003c"),
             serde_json::to_string(&format!("[Quartz] Could not load {content_index_href} ("))?
                 .replace('<', "\\u003c"),
             serde_json::to_string(&static_url_prefix)?.replace('<', "\\u003c")
         );
+
+        if let Some(settings) = &self.multilingual {
+            let codes: Vec<_> = settings
+                .languages()
+                .iter()
+                .map(|language| settings.prefix(language))
+                .filter(|prefix| !prefix.is_empty())
+                .collect();
+            let prefix = settings.prefix(settings.for_path(slug));
+            let codes = serde_json::to_string(&codes)?;
+            let prefix = serde_json::to_string(prefix)?;
+            content_index_script.push_str(&format!(
+                r#";
+const glintLocalizedData = fetchData.then(index => {{
+    const codes = new Set({codes});
+    return Object.fromEntries(Object.entries(index).filter(([slug]) => {{
+        const segment = slug.includes("/") ? slug.split("/", 1)[0] : "";
+        return (codes.has(segment) ? segment : "") === {prefix};
+    }}));
+}});"#
+            ));
+        }
 
         let og_meta: Value = serde_json::from_str(
             &og(json!([
@@ -643,6 +681,12 @@ impl PipelineConfig {
 
         if slug != "404" {
             children.push(json!({"t": "link", "p": {"rel": "canonical", "href": page_url}}));
+        }
+        if let Some(settings) = &self.multilingual {
+            let language = settings.for_path(slug);
+            children.push(
+                json!({"t": "meta", "p": {"name": "glint-language", "content": language.code}}),
+            );
         }
 
         children.push(json!({"t": "link", "p": {"rel": "icon", "href": icon_href}}));

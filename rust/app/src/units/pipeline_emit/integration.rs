@@ -738,3 +738,40 @@ fn glint_builds_bases_map_view_standalone_and_embed() {
         "hover scaling must target the inner badge without moving the marker anchor"
     );
 }
+
+#[test]
+fn multilingual_fixture_emits_scoped_pages_and_translation_metadata() {
+    let temp = Temp::new("multilingual");
+    let fixture = repo().join("fixtures/multilingual");
+    let mut spec = fixture_spec(&repo(), &fixture.join("content"));
+    spec.config_path = fixture.join("glint.config.yaml");
+    spec.no_og = true;
+    spec.check_links = true;
+    let out = temp.0.join("public");
+    let stats = build_project_end_to_end(&spec, &out, None).unwrap();
+    assert!(stats.broken_links.is_empty());
+
+    let read = |path| fs::read_to_string(out.join(path)).unwrap();
+    let default = read("guide/install.html");
+    let translated = read("en/manual/setup.html");
+    assert!(default.contains(r#"<html lang="id-ID""#));
+    assert!(translated.contains(r#"<html lang="en-US""#));
+    assert!(
+        default.contains(r#"hreflang="en-US" href="https://example.com/garden/en/manual/setup""#)
+    );
+    assert!(
+        translated.contains(r#"hreflang="id-ID" href="https://example.com/garden/guide/install""#)
+    );
+    assert!(translated.contains("English transclusion body."));
+    assert!(!translated.contains("Default transclusion body."));
+    assert!(!read("en/guide/topic.html").contains("class=\"language-switcher\""));
+    assert!(
+        read("index.html").contains(r#"hreflang="en-US" href="https://example.com/garden/en/""#)
+    );
+    assert!(read("tags/setup.html").contains("Default installation"));
+    assert!(!read("tags/setup.html").contains("English setup"));
+    assert!(read("en/tags/setup.html").contains("English setup"));
+    assert!(!read("en/tags/setup.html").contains("Default installation"));
+    assert!(read("guide/index.html").contains("Default topic"));
+    assert!(!read("guide/index.html").contains("English topic"));
+}

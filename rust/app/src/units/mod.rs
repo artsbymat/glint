@@ -21,6 +21,7 @@ mod layout;
 mod locales;
 mod markdown;
 mod metadata;
+mod multilingual;
 mod navigation;
 mod ofm;
 mod og;

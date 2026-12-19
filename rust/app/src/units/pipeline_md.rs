@@ -611,6 +611,35 @@ fn extract_raw_attr(raw: &str, name: &str) -> Option<String> {
     )
 }
 
+fn resolve_wikilink(
+    ctx: &ResolveCtx<'_>,
+    graph: &SlugGraph,
+    raw: &str,
+) -> Option<(String, String, String)> {
+    let path = percent_decode_str(raw.split('#').next().unwrap_or(""));
+    if !path.is_empty()
+        && !path.contains('/')
+        && let Some(languages) = &graph.language_links
+        && let Some(notes) = languages.notes.get(languages.prefix(ctx.file_slug))
+    {
+        let localized = ResolveCtx::indexed(
+            ctx.file_slug,
+            ctx.path_slug,
+            "shortest",
+            &graph.aliases,
+            &graph.permalinks,
+            notes,
+            notes,
+        );
+        if let Some(result) = localized.resolve(raw)
+            && notes.contains(&result.1)
+        {
+            return Some(result);
+        }
+    }
+    ctx.resolve(raw)
+}
+
 fn resolve_links_in_hast(
     node: &mut Value,
     ctx: &ResolveCtx<'_>,
@@ -630,7 +659,7 @@ fn resolve_links_in_hast(
         } else {
             format!("{url}{block}")
         };
-        if let Some((rel, full, simple)) = ctx.resolve(&target_input) {
+        if let Some((rel, full, simple)) = resolve_wikilink(ctx, graph, &target_input) {
             if !url.is_empty() && !simple.is_empty() && !full.ends_with(".base") {
                 push_unique_link(outgoing, simple);
             }
@@ -667,7 +696,13 @@ fn resolve_links_in_hast(
                     && (!(is_resource || tag == "a") || !raw_val.starts_with('#'));
 
                 let resolved = should_resolve
-                    .then(|| ctx.resolve(&raw_val))
+                    .then(|| {
+                        if tag == "a" && wiki_label(node) {
+                            resolve_wikilink(ctx, graph, &raw_val)
+                        } else {
+                            ctx.resolve(&raw_val)
+                        }
+                    })
                     .flatten()
                     .unwrap_or_else(|| (raw_val.clone(), String::new(), String::new()));
                 let decoded_val = percent_decode_str(&raw_val);
@@ -2422,7 +2457,17 @@ pub fn transform_markdown_document_with_options(
     syntax_cfg: &SyntaxHighlightConfig,
     latex_cfg: &LatexConfig,
 ) -> io::Result<TransformedDoc> {
-    let base_url_prefix = path_to_root(doc.slug.clone()).unwrap_or_else(|_| ".".into());
+    let mut base_url_prefix = path_to_root(doc.slug.clone()).unwrap_or_else(|_| ".".into());
+    let known_tags = if let Some(languages) = &slug_graph.language_links {
+        let prefix = languages.prefix(&doc.slug);
+        if !prefix.is_empty() {
+            base_url_prefix.push('/');
+            base_url_prefix.push_str(prefix);
+        }
+        languages.tags.get(prefix).unwrap_or(known_tags)
+    } else {
+        known_tags
+    };
     let active = |name: &str| {
         config["plugins"].as_array().is_none_or(|entries| {
             let source = format!("@quartz-community/{name}");

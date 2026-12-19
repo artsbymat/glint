@@ -404,7 +404,7 @@ impl Preview {
         let tags: Vec<_> = doc
             .tags
             .iter()
-            .map(|t| tag_page_for(&index.pages, t))
+            .map(|t| tag_page_for(&index.pages, t, ""))
             .collect();
         let key = Sha256::digest(serde_json::to_vec(&(
             idx,
@@ -415,7 +415,7 @@ impl Preview {
             &index.recent,
             (
                 index.listings.get(doc.slug.as_str()),
-                index.tag_index_crumb(doc),
+                index.tag_index_crumb(doc, &ListingScope::new(None, "", "")),
             ),
             (
                 cfg.encrypted_toc,

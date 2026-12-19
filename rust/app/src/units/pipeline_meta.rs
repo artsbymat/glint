@@ -191,6 +191,26 @@ pub struct SlugGraph {
     pub pages: Arc<SlugIndex>,
     pub slugs: Arc<SlugIndex>,
     pub image_variants: HashMap<String, String>,
+    pub(super) language_links: Option<LanguageLinks>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct LanguageLinks {
+    pub prefixes: HashSet<String>,
+    pub notes: HashMap<String, Arc<SlugIndex>>,
+    pub tags: HashMap<String, HashSet<String>>,
+}
+
+impl LanguageLinks {
+    pub fn prefix<'a>(&self, slug: &'a str) -> &'a str {
+        slug.split_once('/').map_or("", |(first, _)| {
+            if self.prefixes.contains(first) {
+                first
+            } else {
+                ""
+            }
+        })
+    }
 }
 
 /// Splits leading YAML frontmatter (`---` ... `---`) from Markdown body.
@@ -318,6 +338,41 @@ pub fn parse_doc_metadata(
 }
 
 pub fn build_slug_graph(all_files: &[String], docs: &mut [ParsedDocMeta]) -> io::Result<SlugGraph> {
+    build_slug_graph_with_languages(all_files, docs, None)
+}
+
+pub(super) fn build_slug_graph_with_languages(
+    all_files: &[String],
+    docs: &mut [ParsedDocMeta],
+    languages: Option<&super::multilingual::Multilingual>,
+) -> io::Result<SlugGraph> {
+    let local_route = |doc: &ParsedDocMeta, slug: String| {
+        let Some(settings) = languages else {
+            return Ok(slug);
+        };
+        let language = settings.for_path(&doc.path_slug);
+        let prefix = settings.prefix(language);
+        if !prefix.is_empty() && !slug.starts_with(&format!("{prefix}/")) {
+            return Ok(super::multilingual::route(prefix, &slug));
+        }
+        if settings.for_path(&slug).code != language.code {
+            return Err(super::multilingual::invalid(format!(
+                "{}: route {slug:?} belongs to a different language",
+                doc.relative_path
+            )));
+        }
+        Ok(slug)
+    };
+    if languages.is_some() {
+        for doc in docs.iter_mut() {
+            doc.alias_slugs = doc
+                .alias_slugs
+                .iter()
+                .map(|alias| local_route(doc, alias.clone()))
+                .collect::<io::Result<_>>()?;
+        }
+    }
+
     let mut path_slug_owners: HashMap<String, String> = HashMap::new();
     let mut path_slugs = Vec::with_capacity(all_files.len());
     for file in all_files {
@@ -339,10 +394,11 @@ pub fn build_slug_graph(all_files: &[String], docs: &mut [ParsedDocMeta]) -> io:
         let Some(slug) = normalize_permalink(raw_perm) else {
             continue;
         };
-        if slug.split('/').any(|seg| seg == "." || seg == "..") || slug == doc.path_slug {
+        if slug.split('/').any(|seg| seg == "." || seg == "..") {
             continue;
         }
-        if path_slug_owners.contains_key(&slug) || taken.contains(&slug) {
+        let slug = local_route(doc, slug)?;
+        if slug == doc.path_slug || path_slug_owners.contains_key(&slug) || taken.contains(&slug) {
             continue;
         }
         taken.insert(slug.clone());
@@ -405,6 +461,7 @@ pub fn build_slug_graph(all_files: &[String], docs: &mut [ParsedDocMeta]) -> io:
         aliases,
         all_slugs,
         image_variants: HashMap::new(),
+        language_links: None,
     })
 }
 

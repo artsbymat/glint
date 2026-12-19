@@ -1,0 +1,30 @@
+configuration:
+  pageTitle: Multilingual fixture
+  baseUrl: https://example.com/garden
+  enableSPA: true
+  multilingual:
+    defaultLanguage: id
+    languages:
+      - { code: id, locale: id-ID, label: Bahasa Indonesia }
+      - { code: en, locale: en-US, label: English }
+plugins:
+  created-modified-date: true
+  obsidian-flavored-markdown: true
+  github-flavored-markdown: true
+  content-page: true
+  folder-page: true
+  tag-page: true
+  tag-list: true
+  note-properties: true
+  table-of-contents: true
+  explorer: true
+  search: true
+  darkmode: true
+  reader-mode: true
+  graph: true
+  backlinks: true
+  page-title: true
+  article-title: true
+  content-meta: true
+  alias-redirects: true
+  breadcrumbs: true

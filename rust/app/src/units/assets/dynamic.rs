@@ -997,6 +997,92 @@ fn patch_and_rehash_script(
     }
 }
 
+// Search builds its index once per document. Reload on language changes so the
+// localized index, HTML language, and direction all come from the destination.
+fn multilingual_spa(mut js: String) -> io::Result<String> {
+    let unsupported = || io::Error::other("Unsupported SPA script for multilingual sites");
+    let parse = js.find(".parseFromString(").ok_or_else(unsupported)?;
+    let (_, assignment) = js[..parse].rsplit_once("let ").ok_or_else(unsupported)?;
+    let (document, _) = assignment.split_once('=').ok_or_else(unsupported)?;
+    let insert = parse + js[parse..].find(';').ok_or_else(unsupported)? + 1;
+    // The normalization call immediately after parsing receives the final URL,
+    // including the static host's redirects and the original fragment.
+    let call = js[insert..].split(';').next().ok_or_else(unsupported)?;
+    let (_, url) = call
+        .trim_end_matches(')')
+        .split_once(',')
+        .ok_or_else(unsupported)?;
+    let identifier = |value: &str| {
+        !value.is_empty()
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_$".contains(&b))
+    };
+    if !identifier(document) || !identifier(url) {
+        return Err(unsupported());
+    }
+    let selector = r#"meta[name="glint-language"]"#;
+    let selector = serde_json::to_string(selector)?;
+    js.insert_str(insert, &format!(
+        "if({document}.querySelector({selector})?.content!==window.document.querySelector({selector})?.content){{window.location.assign({url});return;}}"
+    ));
+    Ok(js)
+}
+
+pub(super) fn multilingual_scripts(
+    files: &mut HashMap<String, Vec<u8>>,
+    res: &HashedResources,
+) -> io::Result<()> {
+    let invalid = || io::Error::new(io::ErrorKind::InvalidData, "missing postscript");
+    let mut post = String::from_utf8(files.get(&res.postscript_js).ok_or_else(invalid)?.clone())
+        .map_err(io::Error::other)?;
+    let mut scripts: Vec<_> = files
+        .iter()
+        .filter_map(|(path, bytes)| {
+            if !path.starts_with("static/scripts/") || !post.contains(path) {
+                return None;
+            }
+            let js = std::str::from_utf8(bytes).ok()?;
+            let explorer = js.contains("explorer-content");
+            let scoped =
+                js.contains("await fetchData") && (js.contains("search-container") || explorer);
+            let spa = js.contains("route-announcer") && js.contains(".parseFromString(");
+            (scoped || spa).then(|| (path.clone(), spa, explorer))
+        })
+        .collect();
+    scripts.sort();
+    for (path, spa, explorer) in scripts {
+        if let Some((old, new)) = patch_and_rehash_script(files, &path, |js| {
+            if spa {
+                multilingual_spa(js)
+            } else {
+                let data = if explorer {
+                    "({content: await glintLocalizedData})"
+                } else {
+                    "await glintLocalizedData"
+                };
+                Ok(js.replace("await fetchData", data))
+            }
+        })? {
+            post = post.replace(&old, &new);
+        }
+    }
+    post.push_str(
+        r#"
+document.addEventListener("change", (event) => {
+    const select = event.target;
+    if (!(select instanceof HTMLSelectElement) || !select.matches(".language-switcher")) return;
+    const destination = select.value;
+    if (!destination) return;
+    select.value = "";
+    window.location.assign(destination);
+});
+"#,
+    );
+    files.insert(res.postscript_js.clone(), post.into_bytes());
+    Ok(())
+}
+
 pub(super) fn scripts(
     files: &mut HashMap<String, Vec<u8>>,
     res: &mut HashedResources,
@@ -1147,6 +1233,7 @@ pub(super) fn scripts(
     }
 
     let mut renames: Vec<(String, String)> = Vec::new();
+
     if let Some(old_pf) = prefetch_file
         && (!enable_spa || prefetch_mode.is_some_and(|m| m != "viewport"))
         && let Some(pair) = patch_and_rehash_script(&mut *files, &old_pf, |mut updated| {

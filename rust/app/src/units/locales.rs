@@ -6,6 +6,10 @@ static LABELS: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../.parity/default-assets/locales.json")).unwrap()
 });
 
+pub(super) fn supports(locale: &str) -> bool {
+    LABELS.get(locale).is_some()
+}
+
 fn labels(locale: &str) -> &'static Value {
     LABELS.get(locale).unwrap_or(&LABELS["en-US"])
 }

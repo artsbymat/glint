@@ -43,6 +43,35 @@ folder in place. Use `glint create --no-interactive` to skip the prompts.
 See [the parity guide](parity/quartz/README.md) for comparison commands, browser
 checks, and how to update the upstream pin.
 
+## Publish translations
+
+Enable multilingual publishing in `glint.config.yaml` under `configuration`:
+
+```yaml
+configuration:
+  multilingual:
+    defaultLanguage: id
+    languages:
+      - { code: id, locale: id-ID, label: Bahasa Indonesia }
+      - { code: en, locale: en-US, label: English }
+```
+
+Keep default-language notes at their existing paths. Put additional languages
+in top-level folders named by their codes, such as `content/en/`. Use
+`content/index.md` for the default home and `content/en/index.md` for the
+English home.
+
+Give translations the same `translationKey` in Markdown frontmatter. For
+example, `content/guide/install.md` and `content/en/manual/setup.md` can both
+use `translationKey: installation`. A translation key can appear once per
+language. Notes without a key still publish.
+
+Glint shows a language switcher when the current note has published
+translations. Search, Explorer, and tag pages follow the current language.
+Set `configuration.baseUrl` to the site's public URL so the canonical and
+alternate links point to the deployed site. See the
+[multilingual fixture](fixtures/multilingual/) for a complete example.
+
 ## License and history
 
 The project uses the [MIT License](LICENSE). Third-party notices are kept with

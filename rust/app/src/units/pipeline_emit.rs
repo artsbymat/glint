@@ -6,6 +6,7 @@ mod preview;
 pub(crate) use preview::Preview;
 mod short;
 mod standalone;
+mod translations;
 use super::assets::{
     emit_component_resources_portable, emit_content_assets, emit_favicon_portable,
     emit_pele_assets_portable, emit_static_with_defaults,
@@ -17,11 +18,14 @@ use super::dates::{DateSource, GitRepoCache};
 use super::latex_render::LatexConfig;
 use super::metadata::cname::write as write_cname;
 use super::metadata::discovery::discover;
+use super::multilingual::{Multilingual, route};
 pub(crate) use super::og_render::OgCache;
 use super::og_render::{OgCardInput, OgFontBank, OgImageFormat, Template};
 use super::pipeline::PipelineConfig;
 use super::pipeline_md::{TocEntry, hast_to_html, transform_markdown_document_with_options};
-use super::pipeline_meta::{ParsedDocMeta, SlugGraph, build_slug_graph, parse_doc_metadata};
+use super::pipeline_meta::{
+    LanguageLinks, ParsedDocMeta, SlugGraph, build_slug_graph_with_languages, parse_doc_metadata,
+};
 use super::syntax_render::SyntaxHighlightConfig;
 use chrono::{DateTime, Datelike, Timelike};
 use layout_rs::port::layout;
@@ -38,6 +42,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use translations::Translations;
 
 #[derive(Clone, Debug)]
 pub struct ProjectSpec {
@@ -1019,12 +1024,54 @@ fn html_escape(s: &str) -> String {
     out
 }
 
-fn page_list_tags_html(current_slug: &str, tags: &[String]) -> String {
+struct ListingScope<'a> {
+    settings: Option<&'a Multilingual>,
+    prefix: &'a str,
+    locale: &'a str,
+}
+
+impl<'a> ListingScope<'a> {
+    fn new(cfg: Option<&'a PipelineConfig>, slug: &str, fallback: &'a str) -> Self {
+        let settings = cfg.and_then(|cfg| cfg.multilingual.as_ref());
+        let Some(settings) = settings else {
+            return Self {
+                settings,
+                prefix: "",
+                locale: fallback,
+            };
+        };
+        let language = settings.for_path(slug);
+        Self {
+            settings: Some(settings),
+            prefix: settings.prefix(language),
+            locale: &language.locale,
+        }
+    }
+
+    fn includes(&self, slug: &str) -> bool {
+        self.settings
+            .is_none_or(|settings| settings.prefix(settings.for_path(slug)) == self.prefix)
+    }
+
+    fn local_slug<'s>(&self, slug: &'s str) -> &'s str {
+        if self.prefix.is_empty() {
+            return slug;
+        }
+        slug.strip_prefix(self.prefix)
+            .and_then(|path| path.strip_prefix('/'))
+            .unwrap_or(slug)
+    }
+}
+
+fn is_tag_route(slug: &str) -> bool {
+    slug == "tags" || slug.starts_with("tags/")
+}
+
+fn page_list_tags_html(current_slug: &str, tags: &[String], prefix: &str) -> String {
     let mut out = String::from(r#"<ul class="tags">"#);
     for tag in tags {
-        let target = simplify_slug(format!("tags/{tag}")).unwrap_or_else(|_| format!("tags/{tag}"));
-        let href = resolve_relative(current_slug.to_string(), target)
-            .unwrap_or_else(|_| format!("tags/{tag}"));
+        let target = route(prefix, &format!("tags/{tag}"));
+        let href = resolve_relative(current_slug.to_string(), target.clone()).unwrap_or(target);
         let _ = write!(
             out,
             r#"<li><a class="internal tag-link" href="{href}">{}</a></li>"#,
@@ -1043,8 +1090,8 @@ struct DocSummary<'a> {
 
 mod widgets;
 
-fn tag_page_for<'a>(pages: &[DocSummary<'a>], tag: &str) -> Option<&'a str> {
-    let slug = format!("tags/{tag}");
+fn tag_page_for<'a>(pages: &[DocSummary<'a>], tag: &str, prefix: &str) -> Option<&'a str> {
+    let slug = route(prefix, &format!("tags/{tag}"));
     let nested = format!("{slug}/index");
     pages
         .iter()
@@ -1054,6 +1101,7 @@ fn tag_page_for<'a>(pages: &[DocSummary<'a>], tag: &str) -> Option<&'a str> {
 }
 
 struct RenderIndex<'a> {
+    translations: Translations<'a>,
     listings: HashMap<&'a str, String>,
     recent: Option<widgets::Recent<'a>>,
     pages: Vec<DocSummary<'a>>,
@@ -1068,11 +1116,18 @@ impl<'a> RenderIndex<'a> {
             .and_then(|p| p.title)
     }
 
+    fn has_page(&self, slug: &str) -> bool {
+        self.pages.iter().any(|page| page.slug == slug)
+    }
+
     // Quartz's navigation trie only contains a tags folder for authored pages.
-    fn tag_index_crumb(&self, doc: &SiteDoc) -> bool {
+    fn tag_index_crumb(&self, doc: &SiteDoc, scope: &ListingScope<'_>) -> bool {
         doc.is_folder_or_tag_virtual
-            && doc.slug == "tags/index"
-            && self.listings.keys().any(|slug| slug.starts_with("tags/"))
+            && scope.local_slug(&doc.slug) == "tags/index"
+            && self
+                .listings
+                .keys()
+                .any(|slug| scope.includes(slug) && scope.local_slug(slug).starts_with("tags/"))
     }
 
     fn new(docs: &'a [SiteDoc], config: Option<&PipelineConfig>) -> Self {
@@ -1086,19 +1141,21 @@ impl<'a> RenderIndex<'a> {
                 && let Some(cfg) = config
             {
                 let dates = cfg.plugin_options("created-modified-date").is_some();
-                let tag = d.slug == "tags" || d.slug.starts_with("tags/");
+                let scope = ListingScope::new(Some(cfg), &d.slug, &cfg.locale);
+                let tag = is_tag_route(scope.local_slug(&d.slug));
                 if tag && cfg.plugin_options("tag-page").is_some() {
                     listings.insert(
                         d.slug.as_str(),
-                        tag_page_list_html(&d.slug, docs, &cfg.locale, dates),
+                        tag_page_list_html(&d.slug, docs, &scope, dates),
                     );
                 } else if !tag
+                    && scope.local_slug(&d.slug) != "index"
                     && d.slug.ends_with("/index")
                     && cfg.plugin_options("folder-page").is_some()
                 {
                     listings.insert(
                         d.slug.as_str(),
-                        folder_page_list_html(&d.slug, docs, &cfg.locale, dates),
+                        folder_page_list_html(&d.slug, docs, &scope, dates),
                     );
                 }
             }
@@ -1117,6 +1174,7 @@ impl<'a> RenderIndex<'a> {
             }
         }
         Self {
+            translations: Translations::default(),
             pages,
             backlinks,
             listings,
@@ -1129,6 +1187,7 @@ fn note_properties_vnode(
     doc: &SiteDoc,
     all_docs: &[DocSummary<'_>],
     glint_design: bool,
+    prefix: &str,
 ) -> Option<Value> {
     if doc.is_folder_or_tag_virtual || doc.relative_path.is_none() {
         return None;
@@ -1210,7 +1269,7 @@ fn note_properties_vnode(
             let mut pills =
                 String::from(r#"<div class="multi-select-container note-properties-list">"#);
             for tag in items {
-                let page_slug = tag_page_for(all_docs, &tag);
+                let page_slug = tag_page_for(all_docs, &tag, prefix);
                 let esc = html_escape(&tag);
                 if let Some(target) = page_slug {
                     let href = resolve_relative(
@@ -1341,7 +1400,7 @@ fn list_time(ms: i64, locale: &str, dates: bool) -> String {
 fn folder_page_list_html(
     current_slug: &str,
     docs: &[SiteDoc],
-    locale: &str,
+    scope: &ListingScope<'_>,
     dates: bool,
 ) -> String {
     let prefix = current_slug.strip_suffix("index").unwrap_or(current_slug);
@@ -1350,7 +1409,7 @@ fn folder_page_list_html(
 
     for d in docs
         .iter()
-        .filter(|d| !d.unlisted && !d.is_folder_or_tag_virtual)
+        .filter(|d| !d.unlisted && !d.is_folder_or_tag_virtual && scope.includes(&d.slug))
     {
         let file_slug = d
             .relative_path
@@ -1407,27 +1466,33 @@ fn folder_page_list_html(
             simplify_slug(slug.to_string()).unwrap_or_else(|_| slug.to_string()),
         )
         .unwrap_or_else(|_| slug.to_string());
-        let time = list_time(modified_ms, locale, dates);
-        let tags_ul = page_list_tags_html(current_slug, &tags);
+        let time = list_time(modified_ms, scope.locale, dates);
+        let tags_ul = page_list_tags_html(current_slug, &tags, scope.prefix);
         let _ = write!(
             list_items,
             r#"<li class="section-li"><div class="section"><p class="meta">{time}</p><div class="desc"><h2><a href="{target}" class="internal">{title}</a></h2></div>{tags_ul}</div></li>"#,
             title = html_escape(&title)
         );
     }
-    let count_msg = counted(locale, "underFolder", count);
+    let count_msg = counted(scope.locale, "underFolder", count);
     format!(
         r#"<div class="page-listing"><p>{count_msg}</p><div><ul class="section-ul">{list_items}</ul></div></div>"#
     )
 }
 
-fn tag_page_list_html(current_slug: &str, docs: &[SiteDoc], locale: &str, dates: bool) -> String {
-    let is_tag_index = current_slug == "tags/index" || current_slug == "tags";
+fn tag_page_list_html(
+    current_slug: &str,
+    docs: &[SiteDoc],
+    scope: &ListingScope<'_>,
+    dates: bool,
+) -> String {
+    let local_slug = scope.local_slug(current_slug);
+    let is_tag_index = matches!(local_slug, "tags/index" | "tags");
     if is_tag_index {
         let mut tag_set: HashSet<String> = HashSet::new();
         for d in docs
             .iter()
-            .filter(|d| !d.unlisted && !d.is_folder_or_tag_virtual)
+            .filter(|d| !d.unlisted && !d.is_folder_or_tag_virtual && scope.includes(&d.slug))
         {
             for tag in &d.tags {
                 let mut acc = String::new();
@@ -1446,7 +1511,7 @@ fn tag_page_list_html(current_slug: &str, docs: &[SiteDoc], locale: &str, dates:
         for t in &tags {
             let mut pages: Vec<&SiteDoc> = docs
                 .iter()
-                .filter(|d| !d.unlisted && !d.is_folder_or_tag_virtual)
+                .filter(|d| !d.unlisted && !d.is_folder_or_tag_virtual && scope.includes(&d.slug))
                 .filter(|d| {
                     d.tags
                         .iter()
@@ -1460,11 +1525,9 @@ fn tag_page_list_html(current_slug: &str, docs: &[SiteDoc], locale: &str, dates:
             } else {
                 format!("tags/{t}")
             };
-            let href = resolve_relative(
-                current_slug.to_string(),
-                simplify_slug(target_slug).unwrap_or_else(|_| format!("tags/{t}")),
-            )
-            .unwrap_or_else(|_| t.to_string());
+            let href =
+                resolve_relative(current_slug.to_string(), route(scope.prefix, &target_slug))
+                    .unwrap_or_else(|_| t.to_string());
             let mut list_items = String::new();
             for page in pages.iter().take(10) {
                 let title = page
@@ -1477,8 +1540,8 @@ fn tag_page_list_html(current_slug: &str, docs: &[SiteDoc], locale: &str, dates:
                     simplify_slug(page.slug.clone()).unwrap_or_else(|_| page.slug.clone()),
                 )
                 .unwrap_or_else(|_| page.slug.clone());
-                let time = list_time(page.modified_ms, locale, dates);
-                let tags_ul = page_list_tags_html(current_slug, &page.tags);
+                let time = list_time(page.modified_ms, scope.locale, dates);
+                let tags_ul = page_list_tags_html(current_slug, &page.tags, scope.prefix);
                 let _ = write!(
                     list_items,
                     r#"<li class="section-li"><div class="section"><p class="meta">{time}</p><div class="desc"><h3><a href="{page_href}" class="internal">{title}</a></h3></div>{tags_ul}</div></li>"#,
@@ -1491,9 +1554,13 @@ fn tag_page_list_html(current_slug: &str, docs: &[SiteDoc], locale: &str, dates:
                     !d.unlisted
                         && !d.encrypted
                         && !d.is_folder_or_tag_virtual
-                        && d.slug.strip_prefix("tags/").is_some_and(|slug| {
-                            slug == t || slug.strip_suffix("/index") == Some(t.as_str())
-                        })
+                        && scope.includes(&d.slug)
+                        && scope
+                            .local_slug(&d.slug)
+                            .strip_prefix("tags/")
+                            .is_some_and(|slug| {
+                                slug == t || slug.strip_suffix("/index") == Some(t.as_str())
+                            })
                 })
                 .map(|d| {
                     d.body_html
@@ -1505,9 +1572,9 @@ fn tag_page_list_html(current_slug: &str, docs: &[SiteDoc], locale: &str, dates:
                 .map(|s| format!("<p>{s}</p>"))
                 .unwrap_or_default();
             let count = pages.len();
-            let mut count_msg = counted(locale, "underTag", count);
+            let mut count_msg = counted(scope.locale, "underTag", count);
             if count > 10 {
-                let _ = write!(count_msg, " <span>{}</span>", label(locale, "first"));
+                let _ = write!(count_msg, " <span>{}</span>", label(scope.locale, "first"));
             }
             let _ = write!(
                 sections,
@@ -1515,19 +1582,19 @@ fn tag_page_list_html(current_slug: &str, docs: &[SiteDoc], locale: &str, dates:
                 t = html_escape(t)
             );
         }
-        let total_msg = counted(locale, "total", tags.len());
+        let total_msg = counted(scope.locale, "total", tags.len());
         return format!(r#"<p>{total_msg}</p><div>{sections}</div>"#);
     }
 
-    let tag_name = current_slug
+    let tag_name = local_slug
         .strip_prefix("tags/")
         .unwrap_or("")
         .strip_suffix("/index")
-        .unwrap_or(current_slug.strip_prefix("tags/").unwrap_or(""));
+        .unwrap_or(local_slug.strip_prefix("tags/").unwrap_or(""));
 
     let mut matched: Vec<&SiteDoc> = docs
         .iter()
-        .filter(|d| !d.unlisted && !d.is_folder_or_tag_virtual)
+        .filter(|d| !d.unlisted && !d.is_folder_or_tag_virtual && scope.includes(&d.slug))
         .filter(|d| {
             d.tags
                 .iter()
@@ -1549,15 +1616,15 @@ fn tag_page_list_html(current_slug: &str, docs: &[SiteDoc], locale: &str, dates:
             simplify_slug(page.slug.clone()).unwrap_or_else(|_| page.slug.clone()),
         )
         .unwrap_or_else(|_| page.slug.clone());
-        let time = list_time(page.modified_ms, locale, dates);
-        let tags_ul = page_list_tags_html(current_slug, &page.tags);
+        let time = list_time(page.modified_ms, scope.locale, dates);
+        let tags_ul = page_list_tags_html(current_slug, &page.tags, scope.prefix);
         let _ = write!(
             list_items,
             r#"<li class="section-li"><div class="section"><p class="meta">{time}</p><div class="desc"><h2><a href="{target}" class="internal">{title}</a></h2></div>{tags_ul}</div></li>"#,
             title = html_escape(title)
         );
     }
-    let summary = counted(locale, "underTag", count);
+    let summary = counted(scope.locale, "underTag", count);
     format!(
         r#"<div class="page-listing"><p>{summary}</p><div><ul class="section-ul">{list_items}</ul></div></div>"#
     )
@@ -1592,8 +1659,6 @@ fn generate_lists(
         .collect();
 
     let folder_label = label(locale, "folder");
-    let tag_label = label(locale, "tag");
-    let index_label = label(locale, "tagIndex");
 
     let folders_res = call_json(layout(
         json!(["folders", {"files": files_json, "count": base_count, "prefix": false, "folderLabel": folder_label}]).to_string(),
@@ -1604,6 +1669,11 @@ fn generate_lists(
     {
         for p in folder_pages {
             let slug = p["slug"].as_str().unwrap_or("").to_string();
+            if cfg.and_then(|cfg| cfg.multilingual.as_ref()).is_some()
+                && is_tag_route(ListingScope::new(cfg, &slug, locale).local_slug(&slug))
+            {
+                continue;
+            }
             let title = p["title"].as_str().unwrap_or("").to_string();
             let mut fm = Map::new();
             fm.insert("title".into(), json!(title));
@@ -1641,23 +1711,67 @@ fn generate_lists(
         if session.is_some_and(|s| s.reuse_list(&docs[idx].slug)) {
             continue;
         }
-        docs[idx].body_html = folder_page_list_html(&docs[idx].slug, docs, locale, dates);
+        let scope = ListingScope::new(cfg, &docs[idx].slug, locale);
+        docs[idx].body_html = folder_page_list_html(&docs[idx].slug, docs, &scope, dates);
     }
 
     if cfg.is_some_and(|c| c.plugin_options("tag-page").is_none()) {
         return Ok(());
     }
+    if let Some(settings) = cfg.and_then(|cfg| cfg.multilingual.as_ref()) {
+        for language in settings.languages() {
+            let scope = ListingScope {
+                settings: Some(settings),
+                prefix: settings.prefix(language),
+                locale: &language.locale,
+            };
+            generate_tag_lists(docs, base_count, &scope, now_ms, session, dates)?;
+        }
+    } else {
+        generate_tag_lists(
+            docs,
+            base_count,
+            &ListingScope::new(None, "", locale),
+            now_ms,
+            session,
+            dates,
+        )?;
+    }
+    Ok(())
+}
+
+fn generate_tag_lists(
+    docs: &mut Vec<SiteDoc>,
+    base_count: usize,
+    scope: &ListingScope<'_>,
+    now_ms: i64,
+    session: Option<&Preview>,
+    dates: bool,
+) -> io::Result<()> {
+    let tag_label = label(scope.locale, "tag");
+    let index_label = label(scope.locale, "tagIndex");
     let tags_input: Vec<Value> = docs
         .iter()
+        .take(if scope.settings.is_some() {
+            base_count
+        } else {
+            docs.len()
+        })
+        .filter(|d| scope.includes(&d.slug))
         .map(|d| {
             json!({
-                "slug": d.slug,
-                "relativePath": d.relative_path,
+                "slug": scope.local_slug(&d.slug),
+                "relativePath": d.relative_path.as_deref().map(|path| scope.local_slug(path)),
                 "unlisted": d.unlisted,
                 "frontmatter": d.frontmatter,
             })
         })
         .collect();
+    let base_count = if scope.settings.is_some() {
+        tags_input.len()
+    } else {
+        base_count
+    };
     let tags_res = call_json(layout(
         json!(["tags", {"files": tags_input, "count": base_count, "prefix": false, "tagLabel": tag_label, "indexLabel": index_label}]).to_string(),
     ))?;
@@ -1666,17 +1780,18 @@ fn generate_lists(
             if !p["note"].is_null() {
                 continue;
             }
-            let slug = p["slug"].as_str().unwrap_or("").to_string();
+            let local_slug = p["slug"].as_str().unwrap_or("");
+            let slug = route(scope.prefix, local_slug);
             let title = p["title"].as_str().unwrap_or("").to_string();
             let mut fm = Map::new();
             fm.insert("title".into(), json!(title));
             docs.push(SiteDoc {
-                body_html: if matches!(slug.as_str(), "tags" | "tags/index")
+                body_html: if matches!(local_slug, "tags" | "tags/index")
                     || session.is_some_and(|s| s.reuse_list(&slug))
                 {
                     String::new()
                 } else {
-                    tag_page_list_html(&slug, docs, locale, dates)
+                    tag_page_list_html(&slug, docs, scope, dates)
                 },
                 slug,
                 relative_path: None,
@@ -1775,6 +1890,16 @@ fn render_site_doc_html(
     all_files: &[String],
     page_idx: usize,
 ) -> io::Result<String> {
+    let scope = ListingScope::new(Some(cfg), &doc.slug, &cfg.locale);
+    let locale = scope.locale;
+    let language = cfg
+        .multilingual
+        .as_ref()
+        .map(|settings| settings.for_path(&doc.slug));
+    let lang = language.map_or(cfg.lang.as_str(), |language| language.locale.as_str());
+    let dir = language.map_or(cfg.dir.as_str(), |_| label(locale, "dir"));
+    let local_slug = scope.local_slug(&doc.slug);
+    let home = route(scope.prefix, "index");
     let raw_title = doc
         .frontmatter
         .get("title")
@@ -1782,7 +1907,7 @@ fn render_site_doc_html(
         .unwrap_or("Untitled");
     let title = format!("{raw_title}{}", cfg.page_title_suffix);
     let fm_val = Value::Object(doc.frontmatter.clone());
-    let default_desc = label(&cfg.locale, "desc");
+    let default_desc = label(locale, "desc");
     let description = og(json!([
         "description",
         {
@@ -1799,13 +1924,13 @@ fn render_site_doc_html(
         && doc.relative_path.is_some()
         && doc.slug != "index"
         && !doc.slug.ends_with("/index")
-        && !doc.slug.starts_with("tags/");
+        && !local_slug.starts_with("tags/");
 
     let dates = cfg.plugin_options("created-modified-date").is_some();
     let pub_iso = (dates && is_article && !doc.fallback_dates.contains(&"published"))
-        .then(|| format_short_date(doc.published_ms, &cfg.locale).0);
+        .then(|| format_short_date(doc.published_ms, locale).0);
     let mod_iso = (dates && is_article && !doc.fallback_dates.contains(&"modified"))
-        .then(|| format_short_date(doc.modified_ms, &cfg.locale).0);
+        .then(|| format_short_date(doc.modified_ms, locale).0);
 
     let mut head = cfg.build_head_vnode(
         &doc.slug,
@@ -1821,10 +1946,11 @@ fn render_site_doc_html(
         all_files,
     )?;
     let scripts = cfg.build_after_scripts(&doc.slug)?;
+    let switcher = index.translations.render(cfg, doc, &mut head)?;
 
-    let dark_label = label(&cfg.locale, "dark");
-    let light_label = label(&cfg.locale, "light");
-    let reader_label = label(&cfg.locale, "reader");
+    let dark_label = label(locale, "dark");
+    let light_label = label(locale, "light");
+    let reader_label = label(locale, "reader");
 
     let ext = doc
         .relative_path
@@ -1835,8 +1961,8 @@ fn render_site_doc_html(
     let bases = ext == Some("base");
     let listing = index.listings.get(doc.slug.as_str());
     let is_folder_or_tag = doc.is_folder_or_tag_virtual || listing.is_some();
-    let is_not_index = doc.slug != "index";
-    let is_tag_page = doc.slug == "tags" || doc.slug.starts_with("tags/");
+    let is_not_index = local_slug != "index";
+    let is_tag_page = is_tag_route(local_slug);
     let page_type = if bases {
         "bases"
     } else if canvas {
@@ -1854,11 +1980,21 @@ fn render_site_doc_html(
     let mut left = {
         let mut items = Vec::new();
         if cfg.plugin_options("page-title").is_some() {
-            items.push(widget_vnode(
+            let mut title_widget = widget_vnode(
                 "page-title",
                 "PageTitle",
                 json!({"kind": "page-title", "title": cfg.page_title, "slug": doc.slug, "displayClass": ""}),
-            )?);
+            )?;
+            if !scope.prefix.is_empty() && index.has_page(&home) {
+                let href =
+                    resolve_relative(doc.slug.clone(), home.clone()).map_err(io::Error::other)?;
+                title_widget["p"]["dangerouslySetInnerHTML"]["__html"] = json!(format!(
+                    r#"<a href="{}">{}</a>"#,
+                    html_escape(&href),
+                    html_escape(&cfg.page_title)
+                ));
+            }
+            items.push(title_widget);
         }
         if cfg.plugin_options("spacer").is_some() {
             let spacer_inner = widget_vnode(
@@ -1868,7 +2004,7 @@ fn render_site_doc_html(
             )?;
             items.push(json!({"t": "div", "p": {"className": "mobile-only"}, "c": spacer_inner}));
         }
-        let search_w = panel_vnode("search", "Search", &cfg.locale, page_idx, 0)?;
+        let search_w = panel_vnode("search", "Search", locale, page_idx, 0)?;
         let dark_w = widget_vnode(
             "darkmode",
             "Darkmode",
@@ -1906,14 +2042,11 @@ fn render_site_doc_html(
         if !toolbar_children.is_empty() {
             items.push(toolbar);
         }
+        if let Some(switcher) = switcher {
+            items.push(switcher);
+        }
         if cfg.plugin_options("explorer").is_some() {
-            items.push(panel_vnode(
-                "explorer",
-                "Explorer",
-                &cfg.locale,
-                page_idx,
-                0,
-            )?);
+            items.push(panel_vnode("explorer", "Explorer", locale, page_idx, 0)?);
         }
         items
     };
@@ -1921,12 +2054,12 @@ fn render_site_doc_html(
     let mut right_items = Vec::new();
     if !is_folder_or_tag {
         if cfg.plugin_options("graph").is_some() {
-            right_items.push(panel_vnode("graph", "Graph", &cfg.locale, page_idx, 0)?);
+            right_items.push(panel_vnode("graph", "Graph", locale, page_idx, 0)?);
         }
         if cfg.plugin_options("backlinks").is_some() {
             let simple_cur = simplify_slug(doc.slug.clone()).unwrap_or_else(|_| doc.slug.clone());
             if let Some(arr) = index.backlinks.get(simple_cur.as_str()) {
-                let bl_title = label(&cfg.locale, "backlinks");
+                let bl_title = label(locale, "backlinks");
                 let mut bl_html = String::new();
                 for &idx in arr {
                     let src_doc = &index.pages[idx];
@@ -1959,27 +2092,42 @@ fn render_site_doc_html(
     }
 
     let mut before_body = Vec::new();
-    let tag_index_crumb = index.tag_index_crumb(doc);
+    let tag_index_crumb = index.tag_index_crumb(doc, &scope);
     if is_not_index
         && (!is_tag_page || listing.is_some() || tag_index_crumb)
         && let Some(crumb_opts) = cfg.plugin_options("breadcrumbs")
     {
-        let root_name = crumb_opts["rootName"].as_str().unwrap_or("Home");
+        let localized_root = !scope.prefix.is_empty() && index.has_page(&home);
+        let root_name = if localized_root {
+            index.breadcrumb_title(&home).unwrap_or("Home")
+        } else {
+            crumb_opts["rootName"].as_str().unwrap_or("Home")
+        };
         let resolve_fm_title = crumb_opts["resolveFrontmatterTitle"]
             .as_bool()
             .unwrap_or(true);
         let show_current_page = crumb_opts["showCurrentPage"].as_bool().unwrap_or(true);
         let spacer_symbol = crumb_opts["spacerSymbol"].as_str().unwrap_or("❯");
         let spacer_text = format!(" {spacer_symbol} ");
-        let mut segs: Vec<&str> = doc.slug.split('/').filter(|s| !s.is_empty()).collect();
+        let mut segs: Vec<&str> = (if localized_root {
+            local_slug
+        } else {
+            &doc.slug
+        })
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .collect();
         if segs.len() > 1 && segs.last() == Some(&"index") {
             segs.pop();
         }
         let mut path_nodes = vec![
-            json!({"slug": "index", "isFolder": true, "fileName": root_name, "displayName": root_name}),
+            json!({"slug": if localized_root { &home } else { "index" }, "isFolder": true, "fileName": root_name, "displayName": root_name}),
         ];
         for i in 0..segs.len() {
-            let sub = segs[..=i].join("/");
+            let sub = route(
+                if localized_root { scope.prefix } else { "" },
+                &segs[..=i].join("/"),
+            );
             let is_last = i + 1 == segs.len();
             let is_dir_node = !is_last || doc.slug.ends_with("/index");
             let node_slug = if is_dir_node {
@@ -2054,6 +2202,7 @@ fn render_site_doc_html(
             doc,
             &index.pages,
             super::pipeline::glint_design(&cfg.raw_config),
+            scope.prefix,
         )
     {
         before_body.push(props_node);
@@ -2063,8 +2212,8 @@ fn render_site_doc_html(
             .as_u64()
             .and_then(|u| usize::try_from(u).ok())
             .unwrap_or(1);
-        let (iso, date_str) = format_short_date(doc.modified_ms, &cfg.locale);
-        let min_label = counted(&cfg.locale, "minutes", mins);
+        let (iso, date_str) = format_short_date(doc.modified_ms, locale);
+        let min_label = counted(locale, "minutes", mins);
         before_body.push(with_attr(
             json!({
                 "t": "p",
@@ -2083,7 +2232,7 @@ fn render_site_doc_html(
         before_body.push(short::button(cfg, doc, slug, &mut head)?);
     }
     if cfg.plugin_options("tag-list").is_some() && !doc.tags.is_empty() {
-        before_body.push(widgets::tag_list(doc, &index.pages));
+        before_body.push(widgets::tag_list(doc, &index.pages, scope.prefix));
     }
     let mut after_body = Vec::new();
     if let Some(comment_opts) = cfg.plugin_options("comments") {
@@ -2117,7 +2266,7 @@ fn render_site_doc_html(
                         "data-light-theme": giscus["lightTheme"].as_str().unwrap_or("light"),
                         "data-dark-theme": giscus["darkTheme"].as_str().unwrap_or("dark"),
                         "data-theme-url": format!("{}/static/giscus", cfg.public_url()),
-                        "data-lang": giscus["lang"].as_str().unwrap_or(&cfg.lang)
+                        "data-lang": giscus["lang"].as_str().unwrap_or(lang)
                     }
                 }),
                 "comments",
@@ -2129,7 +2278,7 @@ fn render_site_doc_html(
     if let Some(recent) = &index.recent
         && let Some(opts) = cfg.plugin_options("recent-notes")
     {
-        after_body.push(recent.node(&doc.slug, opts, &cfg.locale, dates));
+        after_body.push(recent.node(&doc.slug, opts, locale, dates));
     }
     let body_vnode = if canvas || bases {
         let (tag, class, plugin, component) = if canvas {
@@ -2155,7 +2304,7 @@ fn render_site_doc_html(
         let body = if let Some(items) = listing {
             format!("<article class>{}</article>{items}", doc.body_html)
         } else {
-            let intro = if doc.slug == "tags/index" || doc.slug == "tags" {
+            let intro = if matches!(local_slug, "tags/index" | "tags") {
                 "<p></p>"
             } else {
                 ""
@@ -2232,7 +2381,7 @@ fn render_site_doc_html(
             .as_array()
             .is_some_and(Vec::is_empty)
     {
-        let toc_title = label(&cfg.locale, "toc");
+        let toc_title = label(locale, "toc");
         let items_html = if doc.encrypted {
             String::new()
         } else {
@@ -2282,8 +2431,8 @@ fn render_site_doc_html(
     let payload = json!([
         "page",
         {
-            "lang": cfg.lang,
-            "dir": cfg.dir,
+            "lang": lang,
+            "dir": dir,
             "slug": doc.slug,
             "base": cfg.site_base_path,
             "frame": if canvas{"canvas"}else{"default"},
@@ -2460,6 +2609,11 @@ pub(crate) fn build_with_phases(
         spec.preview_base_path.as_deref(),
     )?;
     cfg.reload_script = reload_script;
+    if cfg.multilingual.is_some() {
+        // Build each preview into a clean staging directory. Translation groups
+        // and language indexes can change when any source is added or removed.
+        session = None;
+    }
     let content_dir = &spec.content_dir;
     let now_ms = spec.fixed_now_ms.unwrap_or_else(resolve_now_ms);
     let priority = [
@@ -2637,7 +2791,8 @@ pub(crate) fn build_with_phases(
     drop(md_files);
     drop(git_cache);
     let short_links = short::assign(&cfg, &mut parsed_metas)?;
-    let mut graph: SlugGraph = build_slug_graph(&all_files, &mut parsed_metas)?;
+    let mut graph: SlugGraph =
+        build_slug_graph_with_languages(&all_files, &mut parsed_metas, cfg.multilingual.as_ref())?;
     graph.image_variants = image_variants;
     let parsed_markdown = parsed_metas.len();
 
@@ -2658,6 +2813,46 @@ pub(crate) fn build_with_phases(
 
     if let Some(enc) = &encryption {
         enc.add_title_fallbacks(&mut graph, &kept_metas, &cfg);
+    }
+    if let Some(settings) = &cfg.multilingual {
+        let mut language_links = LanguageLinks::default();
+        for language in settings.languages() {
+            let prefix = settings.prefix(language);
+            if !prefix.is_empty() {
+                language_links.prefixes.insert(prefix.to_owned());
+            }
+            let notes: Vec<_> = kept_metas
+                .iter()
+                .filter(|doc| settings.for_path(&doc.slug).code == language.code)
+                .collect();
+            let note_slugs = notes.iter().flat_map(|doc| {
+                std::iter::once(doc.slug.as_str()).chain(
+                    doc.alias_slugs
+                        .iter()
+                        .filter(|alias| graph.aliases.get(*alias) == Some(&doc.slug))
+                        .map(String::as_str),
+                )
+            });
+            language_links.notes.insert(
+                prefix.to_owned(),
+                std::sync::Arc::new(hast_rs::port::SlugIndex::new(note_slugs)),
+            );
+            let tags = notes
+                .iter()
+                .filter(|doc| !unlisted(&cfg, &doc.frontmatter))
+                .flat_map(|doc| {
+                    doc.frontmatter
+                        .get("tags")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                })
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect();
+            language_links.tags.insert(prefix.to_owned(), tags);
+        }
+        graph.language_links = Some(language_links);
     }
     let known_tags: HashSet<String> = kept_metas
         .iter()
@@ -2957,7 +3152,9 @@ pub(crate) fn build_with_phases(
     if cfg.plugin_options("tag-page").is_some() {
         for d in docs.iter_mut().filter(|d| {
             !d.is_folder_or_tag_virtual
-                && d.slug.starts_with("tags/")
+                && ListingScope::new(Some(&cfg), &d.slug, &cfg.locale)
+                    .local_slug(&d.slug)
+                    .starts_with("tags/")
                 && !d.encrypted
                 && !d.unlisted
         }) {
@@ -2968,21 +3165,28 @@ pub(crate) fn build_with_phases(
                 d.body_html = state.article(&d.slug)?;
             }
         }
-        if let Some(i) = docs.iter().position(|d| {
-            d.is_folder_or_tag_virtual && matches!(d.slug.as_str(), "tags" | "tags/index")
-        }) {
-            docs[i].body_html = tag_page_list_html(
-                &docs[i].slug,
-                &docs,
-                &cfg.locale,
-                cfg.plugin_options("created-modified-date").is_some(),
-            );
+        for i in 0..docs.len() {
+            let scope = ListingScope::new(Some(&cfg), &docs[i].slug, &cfg.locale);
+            if docs[i].is_folder_or_tag_virtual
+                && matches!(scope.local_slug(&docs[i].slug), "tags" | "tags/index")
+            {
+                docs[i].body_html = tag_page_list_html(
+                    &docs[i].slug,
+                    &docs,
+                    &scope,
+                    cfg.plugin_options("created-modified-date").is_some(),
+                );
+                if cfg.multilingual.is_none() {
+                    break;
+                }
+            }
         }
     }
     phase("Rendering HTML");
     // 4. Emit HTML pages + 404.html
     debug_assert!(docs.iter().all(|d| d.hast.is_none()));
-    let index = RenderIndex::new(&docs, Some(&cfg));
+    let mut index = RenderIndex::new(&docs, Some(&cfg));
+    index.translations = Translations::new(&docs, &cfg, &index.listings)?;
     // Preserve last-write order when two pages claim the same destination.
     let writers = if docs
         .iter()

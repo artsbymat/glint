@@ -91,6 +91,16 @@ pub(super) fn assign(
             _ => generated(&doc.relative_path, length),
         };
         let slug = format!("{prefix}/{id}");
+        let slug = if let Some(settings) = &cfg.multilingual {
+            let language_prefix = settings.prefix(settings.for_path(&doc.path_slug));
+            if !language_prefix.is_empty() && !slug.starts_with(&format!("{language_prefix}/")) {
+                route(language_prefix, &slug)
+            } else {
+                slug
+            }
+        } else {
+            slug
+        };
         if !doc.alias_slugs.contains(&slug) {
             doc.alias_slugs.push(slug.clone());
         }
@@ -114,11 +124,12 @@ pub(super) fn button(
         .as_array_mut()
         .ok_or(io::ErrorKind::InvalidData)?
         .push(json!({"t":"link","p":{"rel":"shortlink","href":url.as_ref().unwrap_or(&href)}}));
-    let copy = label(&cfg.locale, "copy");
+    let locale = ListingScope::new(Some(cfg), &doc.slug, &cfg.locale).locale;
+    let copy = label(locale, "copy");
     let icon = r#"<svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>"#;
     let mut children = vec![json!({"t":"button","p":{
         "type":"button","className":"short-permalink-copy","data-url":url,"data-href":href,
-        "data-copied":label(&cfg.locale,"copied"),"title":title,"aria-label":copy,
+        "data-copied":label(locale,"copied"),"title":title,"aria-label":copy,
         "dangerouslySetInnerHTML":{"__html":format!(r#"{icon}<span class="short-permalink-label">{}</span>"#,html_escape(copy))}
     }})];
     if cfg
