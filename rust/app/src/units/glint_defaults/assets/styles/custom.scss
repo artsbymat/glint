@@ -102,9 +102,9 @@ body {
   }
 
   .page[data-frame="default"] > #quartz-body .center,
+  .page[data-frame="default"] > #quartz-body .sidebar.right,
   .page[data-frame="default"] > #quartz-body footer {
-    padding-left: 2rem;
-    padding-right: 2rem;
+    padding-inline: 2rem;
     box-sizing: border-box;
   }
 

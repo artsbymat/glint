@@ -92,7 +92,7 @@ plugins:
       unlistWhenEncrypted: true
 ```
 
-Set `mobile: true` on `table-of-contents` to show a list icon in the mobile toolbar on pages with an outline. The icon opens the outline below the title, and selecting a heading closes it. In list syntax, put `mobile: true` under the plugin's `options`.
+Set `mobile: true` on `table-of-contents` to show a list icon in the mobile toolbar on pages with an outline. The icon opens the outline below the title, and selecting a heading closes it. The outline stays visible below the title on tablets without a toggle. In list syntax, put `mobile: true` under the plugin's `options`.
 
 ### List syntax (Quartz v5 compatible)
 

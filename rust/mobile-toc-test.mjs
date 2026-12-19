@@ -76,18 +76,29 @@ try {
   assert.equal(await toggle.getAttribute("aria-expanded"), "false");
   assert.equal(await panel.isVisible(), false);
 
-  await page.setViewportSize({ width: 801, height: 900 });
-  assert.equal(await page.locator(".mobile-toc-toggle").isVisible(), false);
+  for (const width of [801, 1024, 1200]) {
+    await page.setViewportSize({ width, height: 900 });
+    assert.equal(await page.locator(".mobile-toc-toggle").isVisible(), false);
+    await panel.waitFor({ state: "visible" });
+    assert.equal(await page.locator(".sidebar.right .toc").isVisible(), false);
+    assert.deepEqual(await page.evaluate(outlineStyle), desktopOutlineStyle);
+  }
+  await panel.getByRole("link", { name: "Another section" }).tap();
+  await page.waitForURL("**/second#another-section");
+  assert.equal(await panel.isVisible(), true);
+  assert.equal(await page.evaluate(() => document.activeElement.id), "another-section");
   await page.setViewportSize({ width: 800, height: 900 });
   assert.equal(await toggle.isVisible(), true);
-  await page.setViewportSize({ width: 1280, height: 900 });
+  assert.equal(await panel.isVisible(), false);
+  await page.setViewportSize({ width: 1201, height: 900 });
   assert.equal(await page.locator(".mobile-toc-toggle").isVisible(), false);
+  assert.equal(await panel.isVisible(), false);
   assert.equal(await page.locator(".sidebar.right .toc").isVisible(), true);
 
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto(new URL("no-outline", base).href);
   assert.equal(await page.locator(".mobile-toc-toggle").count(), 0);
-  console.log("Mobile ToC passed touch, focus, heading navigation, SPA reset, and breakpoint checks");
+  console.log("ToC passed mobile toggle, persistent tablet outline, focus, SPA reset, and desktop checks");
 } finally {
   await browser.close();
 }

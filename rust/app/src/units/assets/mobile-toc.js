@@ -5,7 +5,7 @@
 
   const setOpen = (toggle, panel, open) => {
     toggle.setAttribute("aria-expanded", String(open));
-    panel.hidden = !open;
+    panel.toggleAttribute("data-open", open);
   };
 
   document.addEventListener("click", (event) => {
@@ -15,7 +15,7 @@
     if (!toggle || !panel) return;
 
     if (event.target.closest(toggleSelector)) {
-      const open = panel.hidden;
+      const open = !panel.hasAttribute("data-open");
       setOpen(toggle, panel, open);
       if (open) {
         panel.scrollIntoView({ block: "nearest" });
@@ -42,7 +42,7 @@
     if (event.key !== "Escape" || event.defaultPrevented) return;
     const toggle = document.querySelector(toggleSelector);
     const panel = document.getElementById(panelId);
-    if (!toggle || !panel || panel.hidden || !toggle.getClientRects().length) return;
+    if (!toggle || !panel || !panel.hasAttribute("data-open") || !toggle.getClientRects().length) return;
     setOpen(toggle, panel, false);
     toggle.focus();
   });
@@ -60,6 +60,7 @@
     const mobile = document.querySelector("#mobile-toc-panel ul");
     if (!toggle?.hidden || !desktop?.children.length || !mobile) return;
     mobile.replaceChildren(...Array.from(desktop.children, (item) => item.cloneNode(true)));
+    mobile.closest(".mobile-toc-panel").hidden = false;
     toggle.hidden = false;
   });
 }

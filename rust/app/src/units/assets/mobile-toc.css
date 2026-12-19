@@ -5,10 +5,6 @@
 }
 
 @media (max-width: 800px) {
-  .toc.mobile-toc-replaced {
-    display: none;
-  }
-
   .mobile-toc-toolbar :is(.search-button, .darkmode, .readermode, .mobile-toc-toggle) {
     box-sizing: border-box;
     block-size: 44px;
@@ -41,8 +37,7 @@
     color: var(--secondary);
   }
 
-  .mobile-toc-toggle:focus-visible,
-  .mobile-toc-panel a:focus-visible {
+  .mobile-toc-toggle:focus-visible {
     outline: 2px solid var(--secondary);
     outline-offset: 2px;
   }
@@ -76,8 +71,23 @@
     margin-block-start: 1px;
   }
 
-  .mobile-toc-panel:not([hidden]) {
+  .mobile-toc-panel[data-open]:not([hidden]) {
     display: block;
+  }
+}
+
+@media (800px < width <= 1200px) {
+  .mobile-toc-panel:not([hidden], .mobile-toc-phone-only) {
+    display: block;
+  }
+}
+
+@media (max-width: 1200px) {
+  .toc.mobile-toc-replaced {
+    display: none;
+  }
+
+  .mobile-toc-panel {
     margin-block: 0.75rem;
   }
 
@@ -98,6 +108,7 @@
   }
 
   .mobile-toc-panel a:focus-visible {
+    outline: 2px solid var(--secondary);
     outline-offset: -2px;
   }
 }

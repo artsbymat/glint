@@ -6,6 +6,6 @@ title: Next example
 
 [[index|Return to the first example.]]
 
-## Another section
+### Another section
 
 A second heading gives this page an outline.

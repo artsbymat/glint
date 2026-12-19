@@ -2250,9 +2250,13 @@ fn render_site_doc_html(
             "t": "nav",
             "p": {
                 "id": "mobile-toc-panel",
-                "className": "mobile-toc-panel",
                 "aria-label": label(locale, "toc"),
-                "hidden": true,
+                "hidden": doc.encrypted,
+                "className": if toc_layout["display"] == "mobile-only" {
+                    "mobile-toc-panel mobile-toc-phone-only"
+                } else {
+                    "mobile-toc-panel"
+                },
             },
             "c": [
                 {"t": "h3", "c": label(locale, "toc")},
