@@ -3,6 +3,7 @@ name: Publish documentation
 on:
   push:
     branches: [main]
+    paths: ['docs/**']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -20,17 +21,18 @@ jobs:
     permissions:
       contents: read
       pages: read
-    env:
-      GLINT_RELEASE: v0.1.6
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Download and verify the Glint release
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          GLINT_RELEASE=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
           archive="glint-${GLINT_RELEASE}-x86_64-unknown-linux-musl.tar.gz"
-          release="https://github.com/artsbymat/glint/releases/download/${GLINT_RELEASE}"
+          release="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/${GLINT_RELEASE}"
           mkdir -p "$RUNNER_TEMP/glint"
           cd "$RUNNER_TEMP/glint"
           curl --fail --silent --show-error --location --retry 3 --remote-name "$release/$archive"

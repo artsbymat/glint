@@ -5,6 +5,10 @@ on:
   push:
     branches: ['release-test/**']
     tags: ['v*']
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
+      - '.github/workflows/docs.yml'
 
 permissions:
   contents: read
@@ -132,7 +136,7 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  draft:
+  publish:
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: checksums
     runs-on: ubuntu-24.04
@@ -143,12 +147,24 @@ jobs:
         with:
           name: glint-release
           path: dist
-      - name: Create a draft GitHub Release
+      - name: Publish the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         working-directory: dist
         run: |
           sha256sum --check SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --draft --title "Glint $GITHUB_REF_NAME" --generate-notes \
+            --verify-tag --title "Glint $GITHUB_REF_NAME" --generate-notes \
             ./*.tar.gz ./*.zip ./SHA256SUMS
+
+  docs:
+    needs: publish
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - name: Trigger the documentation deployment on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/docs.yml/dispatches" -f ref=main
