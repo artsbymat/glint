@@ -1623,3 +1623,113 @@ layout:
         "{error}"
     );
 }
+
+#[test]
+fn runs_versioned_markdown_hooks_in_order_and_bypasses_stale_artifacts() {
+    let p = Project::new("markdown-hooks");
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/build-hooks");
+    for path in [
+        "content/index.md",
+        "content/target.md",
+        "content/snippet.md",
+        "plugins/annotate/plugin.yaml",
+        "plugins/annotate/hooks.mjs",
+        "plugins/annotate/heading.mjs",
+        "plugins/finish/plugin.yaml",
+        "plugins/finish/hooks.mjs",
+    ] {
+        p.write(path, &fs::read_to_string(fixture.join(path)).unwrap());
+    }
+    let config = fs::read_to_string(fixture.join("glint.config.yaml")).unwrap();
+    let build = "build --no-og --cache-dir cache --jobs 4";
+    p.write("glint.config.yaml", "configuration: {}\nplugins: {}\n");
+    p.run(build);
+    assert!(p.read("public/index.html").contains("Heading placeholder"));
+
+    p.write("glint.config.yaml", &config);
+    let log = p.run(build);
+    assert!(log.contains("enabled Markdown hooks require a clean build"));
+    let html = p.read("public/index.html");
+    assert!(
+        html.contains(r#"id="prepared-in-plugin-order-by-the-ast-hook""#),
+        "{html}"
+    );
+    assert!(html.contains(r##"href="#prepared-in-plugin-order-by-the-ast-hook""##));
+    assert!(html.contains("Transclusion body from the snippet."));
+    assert!(html.contains(r#"id="html-only-hook""#));
+    let target = p.read("public/target.html");
+    assert!(target.contains(r#"data-quartz-plugin="backlinks""#));
+    assert!(target.contains(">Hooks fixture</a>"));
+    let index = p.read("public/static/contentIndex.json");
+    assert!(index.contains("Searchable AST marker"));
+    assert!(!index.contains("HTML-only annotation"));
+
+    p.write(
+        "plugins/annotate/heading.mjs",
+        "export const heading = 'after dependency edit';\n",
+    );
+    p.run(build);
+    assert!(
+        p.read("public/index.html")
+            .contains("Prepared in plugin order after dependency edit")
+    );
+
+    p.write(
+        "glint.config.yaml",
+        &config.replace("prefix: Prepared", "prefix: Updated"),
+    );
+    p.run(build);
+    assert!(
+        p.read("public/index.html")
+            .contains("Updated in plugin order after dependency edit")
+    );
+
+    let module = p.read("plugins/finish/hooks.mjs");
+    p.write(
+        "plugins/finish/hooks.mjs",
+        "export const preMarkdown = () => ({invalid: true});",
+    );
+    let error = p.fails(build);
+    for expected in [
+        "Plugin finish",
+        "preMarkdown",
+        "index.md",
+        "expected a string",
+    ] {
+        assert!(error.contains(expected), "{error}");
+    }
+    p.write(
+        "plugins/finish/hooks.mjs",
+        "export function preMarkdown() { throw new Error('Fixture failure'); }",
+    );
+    let error = p.fails(build);
+    for expected in [
+        "Plugin finish",
+        "preMarkdown",
+        "index.md",
+        "Fixture failure",
+    ] {
+        assert!(error.contains(expected), "{error}");
+    }
+    p.write("plugins/finish/hooks.mjs", &module);
+    let manifest = p.read("plugins/finish/plugin.yaml");
+    p.write(
+        "plugins/finish/plugin.yaml",
+        &manifest.replace("apiVersion: 1", "apiVersion: 99"),
+    );
+    let error = p.fails(build);
+    assert!(
+        error.contains("plugins/finish/plugin.yaml") && error.contains("apiVersion: 1"),
+        "{error}"
+    );
+
+    p.run("plugin create scaffold --build --widget");
+    let scaffold = p.read("plugins/scaffold/plugin.yaml");
+    assert!(scaffold.contains("apiVersion: 1") && scaffold.contains("widget:"));
+    p.write(
+        "glint.config.yaml",
+        "configuration: {}\nplugins:\n  ./plugins/scaffold: true\n",
+    );
+    p.run(build);
+    assert!(p.read("public/index.html").contains("Hello from Glint"));
+}

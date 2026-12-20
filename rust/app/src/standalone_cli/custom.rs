@@ -42,12 +42,20 @@ pub(super) fn commands(cli: Command) -> Command {
             .about("Manage local Glint plugins")
             .subcommand_required(true)
             .subcommand(
-                named("create").about("Scaffold a local plugin").arg(
-                    Arg::new("widget")
-                        .long("widget")
-                        .action(ArgAction::SetTrue)
-                        .help("Include an HTML widget rendered at build time"),
-                ),
+                named("create")
+                    .about("Scaffold a local plugin")
+                    .arg(
+                        Arg::new("widget")
+                            .long("widget")
+                            .action(ArgAction::SetTrue)
+                            .help("Include an HTML widget rendered at build time"),
+                    )
+                    .arg(
+                        Arg::new("build")
+                            .long("build")
+                            .action(ArgAction::SetTrue)
+                            .help("Include Markdown build hooks for Node.js"),
+                    ),
             ),
     )
 }
@@ -395,6 +403,10 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
             )?;
         } else {
             manifest.push_str("options: {}\n");
+        }
+        if m.get_flag("build") {
+            manifest.push_str("build:\n  apiVersion: 1\n  module: hooks.mjs\n  hooks: [preMarkdown, transformMarkdownAst, postMarkdown]\n");
+            fs::write(dir.join("hooks.mjs"), include_str!("plugin_hooks.mjs"))?;
         }
         fs::write(dir.join("plugin.yaml"), manifest)?;
         fs::write(dir.join("style.scss"), "/* Plugin styles */\n")?;

@@ -11,3 +11,4 @@ tags:
 - **[[layout-and-components|Layout & Components]]**. Place components in sidebars or headers, group controls, and tailor specific page types.
 - **[[cli-and-plugins|CLI & Extending Glint]]**. Full command reference, ejecting built-in components, and creating local plugins.
 - **[[markup-and-widgets|HTML Templates & Local Widgets]]**. Override markup, customize labels and icons, and render widget templates at build time.
+- **[[build-hooks|Markdown Build Hooks]]**. Transform Markdown, its AST, or the rendered article with a local Node.js plugin.

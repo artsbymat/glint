@@ -241,6 +241,14 @@ pub(crate) fn run(
         spec.base_url_override.as_ref(),
         spec.preview_base_path.as_deref(),
     )?;
+    if !cfg.build_hooks.is_empty() {
+        return clean_build(
+            spec,
+            output,
+            report,
+            "enabled Markdown hooks require a clean build",
+        );
+    }
     if cfg.multilingual.is_some() || spec.check_links {
         return clean_build(spec, output, report, "configuration requires a clean build");
     }

@@ -618,7 +618,9 @@ pub(crate) fn load_plugin(
         ));
     }
     let mut spec = yaml(&path)?;
-    if !spec["assets"].is_object() && !(spec["assets"].is_null() && spec["widget"].is_object()) {
+    if !spec["assets"].is_object()
+        && !(spec["assets"].is_null() && (spec["widget"].is_object() || spec["build"].is_object()))
+    {
         return Err(io::Error::other("plugin.yaml requires an assets mapping"));
     }
     if spec["name"] != name {

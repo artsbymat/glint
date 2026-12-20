@@ -142,3 +142,7 @@ plugins:
 Use `glint plugin create my-widget --widget` to add an HTML template and default
 placement to the scaffold. Glint renders the HTML during the build and loads
 the declared browser assets on the generated site.
+
+Use `glint plugin create my-plugin --build` to scaffold the three Markdown
+hooks. See [[build-hooks|Markdown Build Hooks]] for installation, execution,
+and indexing behavior.

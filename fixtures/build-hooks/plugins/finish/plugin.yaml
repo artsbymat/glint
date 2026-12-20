@@ -1,0 +1,6 @@
+name: finish
+version: 1.0.0
+build:
+  apiVersion: 1
+  module: hooks.mjs
+  hooks: [preMarkdown]

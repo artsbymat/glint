@@ -24,6 +24,7 @@ pub struct FooterConfig {
 
 pub struct PipelineConfig {
     pub raw_config: Value,
+    pub(super) build_hooks: super::build_hooks::BuildHooks,
     pub(super) markup: super::markup::Markup,
     pub hide_drafts: bool,
     pub reload_script: Option<String>,
@@ -338,10 +339,9 @@ impl PipelineConfig {
                 ),
             ));
         }
-        let markup = super::markup::Markup::load(
-            config_path.parent().ok_or(io::ErrorKind::InvalidInput)?,
-            &mut config,
-        )?;
+        let root = config_path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+        let markup = super::markup::Markup::load(root, &mut config)?;
+        let build_hooks = super::build_hooks::BuildHooks::load(root, &config)?;
         super::page_layout::validate(&config)?;
         let configured = &config["configuration"]["baseUrl"];
         let (base_url, source) = match base_url_override {
@@ -451,6 +451,7 @@ impl PipelineConfig {
             }),
             raw_config: config,
             markup,
+            build_hooks,
             resources,
             katex_css_url,
             latex_enabled,

@@ -3,6 +3,7 @@ pub mod assets;
 mod ast;
 #[allow(dead_code)]
 mod bases_render;
+mod build_hooks;
 #[allow(dead_code)]
 mod dates;
 #[allow(dead_code)]

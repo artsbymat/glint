@@ -83,6 +83,10 @@ impl Encryption {
         Ok(())
     }
 
+    pub(super) fn is_protected(&self, slug: &str) -> bool {
+        self.passwords.contains_key(slug)
+    }
+
     pub(super) fn mark(&mut self, doc: &mut SiteDoc, refs: &[String]) -> io::Result<()> {
         if let Some(pw) = refs
             .iter()

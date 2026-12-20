@@ -1,0 +1,8 @@
+name: annotate
+version: 1.0.0
+options:
+  prefix: Default
+build:
+  apiVersion: 1
+  module: hooks.mjs
+  hooks: [preMarkdown, transformMarkdownAst, postMarkdown]

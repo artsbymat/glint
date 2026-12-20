@@ -1,0 +1,11 @@
+configuration:
+  pageTitle: Build hooks fixture
+  baseUrl: example.com
+plugins:
+  table-of-contents:
+    minEntries: 1
+  ./plugins/finish:
+    order: 30
+  ./plugins/annotate:
+    order: 10
+    prefix: Prepared

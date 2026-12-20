@@ -2432,6 +2432,7 @@ pub fn transform_markdown_document_with_syntax(
         &Value::Null,
         syntax_cfg,
         &latex_cfg,
+        None,
     )
 }
 
@@ -2468,6 +2469,10 @@ pub fn transform_markdown_document_with_options(
     config: &Value,
     syntax_cfg: &SyntaxHighlightConfig,
     latex_cfg: &LatexConfig,
+    hooks: Option<(
+        &super::build_hooks::BuildHooks,
+        &super::build_hooks::HookPage<'_>,
+    )>,
 ) -> io::Result<TransformedDoc> {
     let mut base_url_prefix = path_to_root(doc.slug.clone()).unwrap_or_else(|_| ".".into());
     let known_tags = if let Some(languages) = &slug_graph.language_links {
@@ -2497,14 +2502,21 @@ pub fn transform_markdown_document_with_options(
     let strict_line_breaks = !hard_line_breaks
         && ofm_plugin.is_some_and(|plugin| plugin["options"]["strictLineBreaks"] == true);
     let links = &config["configuration"]["links"];
+    let markdown = match hooks {
+        Some((runner, page)) => runner.pre_markdown(page, &doc.body)?,
+        None => std::borrow::Cow::Borrowed(doc.body.as_str()),
+    };
     let mut mdast = parse_markdown_value_with_line_breaks(
-        &doc.body,
+        &markdown,
         latex_cfg.enabled,
         ofm,
         gfm,
         strict_line_breaks,
     )
     .map_err(io::Error::other)?;
+    if let Some((runner, page)) = hooks {
+        mdast = runner.markdown_ast(page, mdast)?;
+    }
     let mut labels = Vec::new();
     let mut depths = Vec::new();
     let mut paths = Vec::new();

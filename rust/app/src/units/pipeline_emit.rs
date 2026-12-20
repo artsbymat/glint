@@ -15,6 +15,7 @@ use super::assets::{
 use super::bases_render::{
     BasesFileRecord, BasesRenderContext, parse_bases_yaml, render_bases_inline_html,
 };
+use super::build_hooks::HookPage;
 use super::dates::{DateSource, GitRepoCache};
 use super::latex_render::LatexConfig;
 use super::metadata::cname::write as write_cname;
@@ -1062,6 +1063,18 @@ impl<'a> ListingScope<'a> {
         slug.strip_prefix(self.prefix)
             .and_then(|path| path.strip_prefix('/'))
             .unwrap_or(slug)
+    }
+}
+
+fn markdown_page_type(cfg: &PipelineConfig, slug: &str) -> &'static str {
+    let scope = ListingScope::new(Some(cfg), slug, &cfg.locale);
+    let local_slug = scope.local_slug(slug);
+    if is_tag_route(local_slug) {
+        "tag"
+    } else if local_slug.ends_with("/index") && cfg.plugin_options("folder-page").is_some() {
+        "folder"
+    } else {
+        "content"
     }
 }
 
@@ -2646,6 +2659,10 @@ pub(crate) fn build_with_phases(
         // and language indexes can change when any source is added or removed.
         session = None;
     }
+    if !cfg.build_hooks.is_empty() {
+        // A Node.js plugin may read inputs outside Glint's dependency graph.
+        session = None;
+    }
     let content_dir = &spec.content_dir;
     let now_ms = spec.fixed_now_ms.unwrap_or_else(resolve_now_ms);
     let priority = [
@@ -2971,7 +2988,7 @@ pub(crate) fn build_with_phases(
     let mut base_refs: HashMap<String, Vec<String>> = HashMap::new();
     let transformed = parallel::map(
         kept_metas,
-        jobs,
+        if cfg.build_hooks.is_empty() { jobs } else { 1 },
         || (),
         |_, _, mut meta| {
             let redirect = (meta.path_slug.clone(), meta.alias_slugs.clone());
@@ -2993,6 +3010,17 @@ pub(crate) fn build_with_phases(
                         .1
                         .to_owned();
             }
+            let page = HookPage {
+                slug: &meta.slug,
+                relative_path: &meta.relative_path,
+                page_type: markdown_page_type(&cfg, &meta.slug),
+                frontmatter: &meta.frontmatter,
+            };
+            let hooks = (!cfg.build_hooks.is_empty()
+                && !encryption
+                    .as_ref()
+                    .is_some_and(|enc| enc.is_protected(&meta.slug)))
+            .then_some((&cfg.build_hooks, &page));
             let tr = transform_markdown_document_with_options(
                 &meta,
                 &graph,
@@ -3001,6 +3029,7 @@ pub(crate) fn build_with_phases(
                 &cfg.raw_config,
                 &syntax_cfg,
                 &latex_cfg,
+                hooks,
             )?;
             let names = if session.is_some() {
                 preview::references(&meta, &tr.hast)
@@ -3157,6 +3186,7 @@ pub(crate) fn build_with_phases(
                 &cfg.raw_config,
                 &syntax_cfg,
                 &latex_cfg,
+                None,
             )?;
             // Only the referencing page needs this tree. Keep the target's published body.
             let mut tree = tr.hast;
@@ -3234,6 +3264,26 @@ pub(crate) fn build_with_phases(
             session.as_deref_mut(),
         )?;
         emitted_count += 1;
+    }
+    if !cfg.build_hooks.is_empty() {
+        for doc in docs
+            .iter_mut()
+            .take(markdown_count)
+            .filter(|doc| !doc.encrypted)
+        {
+            let page = HookPage {
+                slug: &doc.slug,
+                relative_path: doc
+                    .relative_path
+                    .as_deref()
+                    .ok_or(io::ErrorKind::InvalidData)?,
+                page_type: markdown_page_type(&cfg, &doc.slug),
+                frontmatter: &doc.frontmatter,
+            };
+            doc.body_html = cfg
+                .build_hooks
+                .post_markdown(&page, std::mem::take(&mut doc.body_html))?;
+        }
     }
     // Tag descriptions need the final article, after resolving embeds.
     if cfg.plugin_options("tag-page").is_some() {
