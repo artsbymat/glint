@@ -68,4 +68,4 @@ You can also nest callouts inside one another by adding an extra `>`:
 > Main explanation goes here.
 >
 > > [!tip]+ Nested detail
-> > Additional detail tucked neatly inside.
+> > Additional detail inside the nested callout.

@@ -102,7 +102,7 @@ layout:
 
 ## Footer customization (`footer`)
 
-Glint shows “Created with Glint” and a GitHub link by default. To replace either, set `message` or `links` under `plugins.footer` in `glint.config.yaml`.
+Glint shows "Created with Glint" and a GitHub link by default. To replace either, set `message` or `links` under `plugins.footer` in `glint.config.yaml`.
 
 ```yaml
 plugins:

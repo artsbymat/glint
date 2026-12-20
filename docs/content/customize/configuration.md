@@ -45,13 +45,13 @@ configuration:
 | `pageTitleSuffix`              | Text appended to page `<title>` tags (e.g. `" \| My Site"`).                                                  |
 | `baseUrl`                      | Public HTTP(S) URL or domain with an optional subpath (e.g. `artsbymat.github.io/glint`).                     |
 | `locale`                       | Language/region code (e.g. `en-US`, `id-ID`, `ar-SA`), setting UI strings, `<html lang>`, and text direction. |
-| `enableSPA`                    | Enables smooth client-side page transitions (`true` by default).                                              |
+| `enableSPA`                    | Enables client-side page transitions (`true` by default).                                                     |
 | `enablePopovers`               | Shows floating link preview cards on hover (`true` by default).                                               |
 | `prefetch`                     | Preloads internal links: `viewport` (default), `hover`, or `off`/`false`.                                     |
 | `ignorePatterns`               | Folders or glob patterns to skip completely when scanning `content/`.                                         |
 | `drafts`                       | Controls draft filtering (`true`/`false` or `{ enabled, publish }`).                                          |
 | `fonts`                        | Enables typography font loading (`false` to disable).                                                         |
-| `assets.webp`                  | Publishes smaller WebP versions of JPEG and static PNG content images (`false` by default).                  |
+| `assets.webp`                  | Publishes smaller WebP versions of JPEG and static PNG content images (`false` by default).                   |
 | `links.markdownLinkResolution` | How wikilinks match files: `shortest`, `relative`, or `absolute`.                                             |
 | `contentIndex`                 | Toggles `enableSiteMap` (`sitemap.xml`) and `enableRSS` (`index.xml`).                                        |
 | `analytics`                    | Configures `plausible` (`host` optional) or `google` (`tagId` required).                                      |

@@ -1,6 +1,6 @@
 ---
 title: Quick Start
-description: Create a new Glint site and preview it in your browser in under a minute.
+description: Create a new Glint site and preview it in your browser.
 publish: true
 tags:
   - getting-started

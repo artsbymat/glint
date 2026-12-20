@@ -74,21 +74,21 @@ export function postMarkdown(html) {
 }
 ```
 
-| Context field | Value |
-| --- | --- |
-| `page.slug` | Assigned output slug after permalink and language routing |
-| `page.relativePath` | Source path relative to the site's content directory |
-| `page.pageType` | `content`, `folder`, or `tag` for the authored note |
-| `page.frontmatter` | Parsed, normalized frontmatter. The HTML stage also sees tags collected from Markdown |
-| `options` | Plugin defaults merged with the options in site configuration |
+| Context field       | Value                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------- |
+| `page.slug`         | Assigned output slug after permalink and language routing                             |
+| `page.relativePath` | Source path relative to the site's content directory                                  |
+| `page.pageType`     | `content`, `folder`, or `tag` for the authored note                                   |
+| `page.frontmatter`  | Parsed, normalized frontmatter. The HTML stage also sees tags collected from Markdown |
+| `options`           | Plugin defaults merged with the options in site configuration                         |
 
 ## Choose a hook
 
-| Hook | Input and result | When it runs |
-| --- | --- | --- |
-| `preMarkdown` | Markdown body string → Markdown body string | After frontmatter, publication filters and slug assignment, before Markdown parsing |
-| `transformMarkdownAst` | JSON Markdown AST root → JSON Markdown AST root | After Markdown parsing, before extracting headings, assigning anchors, resolving links, rendering, and collecting index text |
-| `postMarkdown` | Rendered article HTML string → rendered article HTML string | After link resolution, transclusions, and inline Bases rendering, before the article is inserted in a page template |
+| Hook                   | Input and result                                             | When it runs                                                                                                                 |
+| ---------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `preMarkdown`          | Markdown body string -> Markdown body string                 | After frontmatter, publication filters and slug assignment, before Markdown parsing                                          |
+| `transformMarkdownAst` | JSON Markdown AST root -> JSON Markdown AST root             | After Markdown parsing, before extracting headings, assigning anchors, resolving links, rendering, and collecting index text |
+| `postMarkdown`         | Rendered article HTML string -> rendered article HTML string | After link resolution, transclusions, and inline Bases rendering, before the article is inserted in a page template          |
 
 The first two hooks can change headings, resolved links, transclusions, and
 the text used to build the search index. Use one of them to add a heading to

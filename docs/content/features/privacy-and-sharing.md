@@ -78,7 +78,7 @@ Open the [[features/protected-page-demo|Protected Page Demo]] and enter **`glint
 
 ### Alias redirects (`alias-redirects`)
 
-When you rename a note or change its `permalink`, list old paths under `aliases:` in frontmatter. With `alias-redirects` enabled, Glint creates lightweight HTML redirect pages at the old URLs so existing bookmarks never break.
+When you rename a note or change its `permalink`, list old paths under `aliases:` in frontmatter. With `alias-redirects` enabled, Glint creates lightweight HTML redirect pages at the old URLs so existing bookmarks keep working.
 
 ### Short permalinks (`short-permalinks`)
 

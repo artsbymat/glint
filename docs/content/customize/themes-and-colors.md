@@ -32,9 +32,9 @@ Built-in theme names include:
 - `nord`
 - `tokyo-night`
 
-The built-in palettes share Glint’s styles, typography, and social card template. Existing projects with `theme.name: quartz` or an empty or omitted theme name continue to use the compatibility design.
+The built-in palettes share Glint's styles, typography, and social card template. Existing projects with `theme.name: quartz` or an empty or omitted theme name continue to use the compatibility design.
 
-Glint builds offline by default. With `fontOrigin: googleFonts` and `cdnCaching: true`, readers’ browsers load the fonts from Google. Set `configuration.theme.cdnCaching: false` to self-host Google Fonts. Glint bundles the default web fonts as WOFF2 files for self-hosting without a download. The default set uses Plus Jakarta Sans for headings, Inter for body text, and JetBrains Mono for code. Other requested families can be downloaded with `curl` during an explicit self-hosted build. This is the only setting that allows a regular build to download fonts.
+Glint builds offline by default. With `fontOrigin: googleFonts` and `cdnCaching: true`, readers' browsers load the fonts from Google. Set `configuration.theme.cdnCaching: false` to self-host Google Fonts. Glint bundles the default web fonts as WOFF2 files for self-hosting without a download. The default set uses Plus Jakarta Sans for headings, Inter for body text, and JetBrains Mono for code. Other requested families can be downloaded with `curl` during an explicit self-hosted build. This is the only setting that allows a regular build to download fonts.
 
 Set `fontOrigin: local` to serve fonts locally. Use `theme.overrides` or inline `theme.colors` to change individual color tokens.
 
@@ -85,7 +85,7 @@ colors:
 
 ## Adding custom CSS and scripts
 
-Need extra styles or small browser tweaks without ejecting components?
+Add custom styles or small browser tweaks without ejecting components:
 
 - Place custom styles or static files in an overrides directory (auto-detected if `overrides/` or `quartz/` has `styles/` or `static/`, or pass `--overrides <DIR>` to `glint build`).
 - To edit a built-in stylesheet, run `glint component eject <name> --style`.

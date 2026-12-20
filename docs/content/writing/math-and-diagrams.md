@@ -66,4 +66,4 @@ flowchart LR
   Build --> Site["Static public/ Site"]
 ```
 
-Mermaid diagrams follow the page’s light or dark theme.
+Mermaid diagrams follow the page's light or dark theme.

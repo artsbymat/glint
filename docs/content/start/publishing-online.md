@@ -51,7 +51,7 @@ trap 'rm -rf "$work"' EXIT
 
 ## GitHub Pages
 
-In **Settings → Pages**, select **GitHub Actions** as the source. Save the following as `.github/workflows/pages.yml`. The example assumes your Glint project is at the repository root. For a project in `docs/`, set `working-directory: docs` on the build step and upload `docs/public`.
+In **Settings > Pages**, select **GitHub Actions** as the source. Save the following as `.github/workflows/pages.yml`. The example assumes your Glint project is at the repository root. For a project in `docs/`, set `working-directory: docs` on the build step and upload `docs/public`.
 
 ```yaml
 name: Publish Glint
@@ -91,13 +91,13 @@ jobs:
         id: deploy
 ```
 
-GitHub supplies the repository subpath for project sites. Upload `public/` directly. For a custom domain, configure it in **Settings → Pages** and redeploy. [GitHub Pages workflows](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)
+GitHub supplies the repository subpath for project sites. Upload `public/` directly. For a custom domain, configure it in **Settings > Pages** and redeploy. See [GitHub Pages workflows](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
 
 ## Vercel
 
 Import the repository. Set **Root Directory** to the Glint project directory and **Framework Preset** to **Other**. Set `GLINT_BASE_URL` for the **Production** environment to your `*.vercel.app` address or custom domain.
 
-Add `vercel.json` in the Glint project directory. `cleanUrls` lets generated files such as `about.html` open at `/about`. [Vercel project configuration](https://vercel.com/docs/project-configuration/vercel-json)
+Add `vercel.json` in the Glint project directory. `cleanUrls` lets generated files such as `about.html` open at `/about`. See the [Vercel project configuration](https://vercel.com/docs/project-configuration/vercel-json).
 
 ```json
 {
@@ -121,7 +121,7 @@ In **Workers & Pages**, create a **Pages** project from your Git repository. Use
 | Build output directory          | `public`                                        |
 | Production environment variable | `GLINT_BASE_URL=https://your-project.pages.dev` |
 
-Use the custom domain in `GLINT_BASE_URL` if you have one. Pages serves extensionless HTML routes and uses Glint's `404.html` for missing pages. [Cloudflare build configuration](https://developers.cloudflare.com/pages/configuration/build-configuration/) · [Serving Pages](https://developers.cloudflare.com/pages/configuration/serving-pages/)
+Use the custom domain in `GLINT_BASE_URL` if you have one. Pages serves extensionless HTML routes and uses Glint's `404.html` for missing pages. See [Cloudflare build configuration](https://developers.cloudflare.com/pages/configuration/build-configuration/) and [Serving Pages](https://developers.cloudflare.com/pages/configuration/serving-pages/).
 
 ## Vercel and Cloudflare Pages under a subpath
 
@@ -137,7 +137,7 @@ Publish `dist/` so `dist/docs/index.html` is served at `/docs/`. This recipe giv
 
 Build the site on the host. For a local deployment at the root, run `glint build --base-url http://localhost:8080`. Use your public HTTPS address instead when deploying behind a TLS proxy.
 
-Save this as `nginx.conf` next to `public/`. Nginx serves extensionless note URLs and returns HTTP 404 with Glint's 404 page. [Nginx file routing](https://nginx.org/en/docs/http/ngx_http_core_module.html#try_files)
+Save this as `nginx.conf` next to `public/`. Nginx serves extensionless note URLs and returns HTTP 404 with Glint's 404 page. See [Nginx file routing](https://nginx.org/en/docs/http/ngx_http_core_module.html#try_files).
 
 ```nginx
 server {

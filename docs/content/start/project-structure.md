@@ -8,18 +8,18 @@ tags:
 
 ```text
 my-site/
-├── content/                # Your Markdown notes, images, .canvas, and .base files
-│   └── index.md            # Homepage of your site
-├── glint.config.yaml      # Site title, baseUrl, theme, plugins, and layout
-├── themes/                 # Optional custom color themes (themes/<name>/theme.yaml)
-│   └── default/
-│       └── theme.yaml
-├── assets/                 # Optional site-wide custom CSS/SCSS and JS
-├── static/                 # Static files copied straight to the output root (e.g. icon.png)
-├── components/             # Optional ejected components you customize locally
-├── plugins/                # Optional local browser plugins created with glint plugin create
-├── .glint/                 # Internal cache and backups (safe to ignore in Git)
-└── public/                 # Generated static HTML site (created by glint build)
+|-- content/                # Your Markdown notes, images, .canvas, and .base files
+|   `-- index.md            # Homepage of your site
+|-- glint.config.yaml      # Site title, baseUrl, theme, plugins, and layout
+|-- themes/                 # Optional custom color themes (themes/<name>/theme.yaml)
+|   `-- default/
+|       `-- theme.yaml
+|-- assets/                 # Optional site-wide custom CSS/SCSS and JS
+|-- static/                 # Static files copied straight to the output root (e.g. icon.png)
+|-- components/             # Optional ejected components you customize locally
+|-- plugins/                # Optional local browser plugins created with glint plugin create
+|-- .glint/                 # Internal cache and backups (safe to ignore in Git)
+`-- public/                 # Generated static HTML site (created by glint build)
 ```
 
 ## Key folders explained

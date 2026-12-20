@@ -40,25 +40,25 @@ Compiles your notes and config into static HTML files in `public/`.
 glint build [OPTIONS]
 ```
 
-| Flag                     | Default                    | Description                                                                               |
-| :----------------------- | :------------------------- | :---------------------------------------------------------------------------------------- |
-| `-d, --directory <DIR>`  | `content`                  | Folder containing your notes and media.                                                   |
-| `-c, --config <FILE>`    | `glint.config.yaml`        | Path to the site configuration. |
-| `-o, --output <DIR>`     | `public`                   | Output directory for the generated site.                                                  |
-| `-j, --jobs <N>`         | CPUs (up to 4)             | Number of parallel build workers.                                                         |
-| `--serve`                | off                        | Start a local HTTP preview server with live reload.                                       |
-| `--watch`                | off                        | Watch content and config files and rebuild automatically.                                 |
-| `--port <PORT>`          | `8080`                     | HTTP server port for `--serve`.                                                           |
-| `--wsPort <PORT>`        | `3001`                     | WebSocket port for live-reload notifications.                                             |
-| `--base-url <URL>`       | `GLINT_BASE_URL` or config | Set the public deployment URL, including any subpath.                                     |
-| `--baseDir <PATH>`       | `""`                       | Serve the preview under a URL subpath (e.g. `/glint`).                                    |
-| `--remoteDevHost <HOST>` | `""`                       | Hostname used by the live-reload WebSocket in remote previews.                            |
-| `--check-links`          | off                        | Print warnings for broken internal wikilinks and embeds.                                  |
-| `--strict-links`         | off                        | Fail the build if any broken internal links are found.                                    |
-| `--no-og`                | off                        | Skip Open Graph image generation for faster builds.                                       |
-| `--overrides <DIR>`      | auto-detected              | Directory containing custom `styles/` or `static/`.                                       |
-| `--static <DIR>`         | embedded                   | Custom static assets folder overriding embedded assets.                                   |
-| `-v, --verbose`          | off                        | Print extra diagnostic details about paths and config.                                    |
+| Flag                     | Default                    | Description                                                    |
+| :----------------------- | :------------------------- | :------------------------------------------------------------- |
+| `-d, --directory <DIR>`  | `content`                  | Folder containing your notes and media.                        |
+| `-c, --config <FILE>`    | `glint.config.yaml`        | Path to the site configuration.                                |
+| `-o, --output <DIR>`     | `public`                   | Output directory for the generated site.                       |
+| `-j, --jobs <N>`         | CPUs (up to 4)             | Number of parallel build workers.                              |
+| `--serve`                | off                        | Start a local HTTP preview server with live reload.            |
+| `--watch`                | off                        | Watch content and config files and rebuild automatically.      |
+| `--port <PORT>`          | `8080`                     | HTTP server port for `--serve`.                                |
+| `--wsPort <PORT>`        | `3001`                     | WebSocket port for live-reload notifications.                  |
+| `--base-url <URL>`       | `GLINT_BASE_URL` or config | Set the public deployment URL, including any subpath.          |
+| `--baseDir <PATH>`       | `""`                       | Serve the preview under a URL subpath (e.g. `/glint`).         |
+| `--remoteDevHost <HOST>` | `""`                       | Hostname used by the live-reload WebSocket in remote previews. |
+| `--check-links`          | off                        | Print warnings for broken internal wikilinks and embeds.       |
+| `--strict-links`         | off                        | Fail the build if any broken internal links are found.         |
+| `--no-og`                | off                        | Skip Open Graph image generation for faster builds.            |
+| `--overrides <DIR>`      | auto-detected              | Directory containing custom `styles/` or `static/`.            |
+| `--static <DIR>`         | embedded                   | Custom static assets folder overriding embedded assets.        |
+| `-v, --verbose`          | off                        | Print extra diagnostic details about paths and config.         |
 
 ## `glint create`
 
@@ -68,14 +68,14 @@ Initializes a new Glint project in the current directory.
 glint create [OPTIONS]
 ```
 
-| Flag                    | Default             | Description                                             |
-| :---------------------- | :------------------ | :------------------------------------------------------ |
-| `--no-interactive`      | off                 | Skip the interactive wizard and apply defaults.         |
-| `-d, --directory <DIR>` | `content`           | Target content directory to create or link.             |
-| `-c, --config <FILE>`   | `glint.config.yaml` | Path for the generated config file.                     |
-| `--title <TITLE>`       | `"Glint"` / prompt  | Sets `pageTitle` in the generated config.               |
-| `--baseUrl <URL>`       | `example.com`       | Sets `baseUrl` in the generated config.                 |
-| `--force`               | off                 | Overwrite an existing `glint.config.yaml`.              |
+| Flag                    | Default             | Description                                     |
+| :---------------------- | :------------------ | :---------------------------------------------- |
+| `--no-interactive`      | off                 | Skip the interactive wizard and apply defaults. |
+| `-d, --directory <DIR>` | `content`           | Target content directory to create or link.     |
+| `-c, --config <FILE>`   | `glint.config.yaml` | Path for the generated config file.             |
+| `--title <TITLE>`       | `"Glint"` / prompt  | Sets `pageTitle` in the generated config.       |
+| `--baseUrl <URL>`       | `example.com`       | Sets `baseUrl` in the generated config.         |
+| `--force`               | off                 | Overwrite an existing `glint.config.yaml`.      |
 
 ## `glint info`
 
@@ -94,7 +94,7 @@ Inspect or customize built-in UI components (such as `search`, `explorer`, `grap
 # List all components, showing whether they use built-in or local files
 glint component list
 
-# Eject a component’s stylesheet or JavaScript into ./components/<name>/
+# Eject a component's stylesheet or JavaScript into ./components/<name>/
 glint component eject search
 glint component eject footer --style
 glint component eject graph --script

@@ -9,7 +9,7 @@ tags:
   - metadata
 ---
 
-Frontmatter is an optional YAML block at the start of a Markdown file, enclosed by `---` lines. Use it to set a page’s title, dates, tags, URL, and visibility.
+Frontmatter is an optional YAML block at the start of a Markdown file, enclosed by `---` lines. Use it to set a page's title, dates, tags, URL, and visibility.
 
 ```yaml
 ---
@@ -53,7 +53,7 @@ When `created-modified-date` is enabled, Glint reads dates in priority order (`f
 | `draft`    | Set `draft: true` to exclude the note from the built site.                                                                                   |
 | `unlisted` | Set `unlisted: true` to build the page at its URL while hiding it from explorer, search, graph, folder/tag lists, RSS, and sitemap.          |
 | `password` | Protects the page with a password when `encrypted-pages` is enabled (field name can be customized via `passwordField`).                      |
-| `stealth`  | Set `stealth: true` on an encrypted page to keep it out of public listings and search while keeping it accessible via direct URL + password. |
+| `stealth`  | Set `stealth: true` on an encrypted page to keep it out of public listings and search while keeping it reachable by direct URL and password. |
 
 See [[privacy-and-sharing|Privacy & Sharing]] for full details on each option.
 

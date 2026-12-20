@@ -19,7 +19,7 @@ Open [GitHub Releases](https://github.com/artsbymat/glint/releases) and choose t
 | Linux   | x64 (Intel or AMD) | `glint-v<version>-x86_64-unknown-linux-musl.tar.gz`  |
 | Linux   | ARM64              | `glint-v<version>-aarch64-unknown-linux-musl.tar.gz` |
 
-Check **Settings → System → About** on Windows, **About This Mac** on macOS, or run `uname -m` on Linux to identify your processor. Linux reports `x86_64` for x64 or `aarch64` for ARM64.
+Check **Settings > System > About** on Windows, **About This Mac** on macOS, or run `uname -m` on Linux to identify your processor. Linux reports `x86_64` for x64 or `aarch64` for ARM64.
 
 Extract the archive, open a terminal in that folder, and check the executable:
 
@@ -71,4 +71,4 @@ cargo test --locked --manifest-path rust/app/Cargo.toml
 
 ## Next step
 
-Head over to [[quick-start|Quick Start]] to initialize your first site.
+Continue with [[quick-start|Quick Start]] to initialize your first site.
