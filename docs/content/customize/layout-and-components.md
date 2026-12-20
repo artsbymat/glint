@@ -11,8 +11,9 @@ Set where a component appears, its order, and which page types display it.
 
 ## Component positions
 
-Each UI plugin's `layout` block places it in one of five regions on the page:
+A built-in component's `layout` block places it in a page region.
 
+- `header`. Inside the main page header, above `beforeBody`.
 - `left`. Left sidebar.
 - `right`. Right sidebar.
 - `beforeBody`. Above the main article content (e.g. `breadcrumbs`, `article-title`, `content-meta`, `note-properties`).
@@ -39,6 +40,12 @@ plugins:
       display: desktop-only
 ```
 
+Use `condition: index` or `condition: not-index` to limit a component to the
+site home page or other pages. `condition: all` removes that restriction.
+Components still need their page data, such as headings for a table of contents.
+Layout controls apply to the widgets around the page body. The page renderers
+for notes, folder and tag listings, Canvas, and Bases own the body.
+
 ## Layout groups (`layout.groups`)
 
 Use `layout.groups` to combine multiple small controls (like `search`, `darkmode`, and `reader-mode`) into a shared flex row or toolbar:
@@ -52,7 +59,12 @@ layout:
       gap: 0.5rem
 ```
 
-Then assign plugins to that group in their `layout` config (`group: toolbar`).
+Assign components to the group with `group: toolbar`. A group is rendered
+separately in each region that contains its members. Group `priority` sets its
+position among the other components, and each member's `priority` orders it
+inside the group. Use `group: null` to remove a component from a default group.
+Member `groupOptions` supports `grow`, `shrink`, `basis`, `order`, `alignSelf`,
+and `justifySelf`. Set group `wrap` to control flex wrapping.
 
 ## Per-page-type overrides (`layout.byPageType`)
 
@@ -65,12 +77,22 @@ Use `layout.byPageType` to customize the following page types.
 - `bases` (`.base` database pages)
 - `"404"` (not-found page)
 
-Each entry supports `exclude` (hide specific components) and `positions` (`left`, `right`, `beforeBody`, `afterBody`, `footer`):
+Each entry supports `exclude` and `positions`. An exclusion takes precedence
+over any placement. A nonempty region list moves the named components to that
+region and orders them ahead of components using their regular positions.
+An empty list clears the region.
+
+Content, folder, tag, and Bases pages support all six regions. Canvas supports
+`left` for its sidebar, and the 404 page supports the footer and local widgets in
+`footer`. A global component position applies wherever that region exists.
+Use a page-type position to place a component in another available region.
+Folder and tag pages omit reader mode, graph, and backlinks by default. To
+enable them there, set a page-type exclusion list that leaves them out.
 
 ```yaml
 layout:
   byPageType:
-    canvas:
+    content:
       exclude:
         - table-of-contents
         - backlinks
@@ -87,3 +109,6 @@ plugins:
     links:
       GitHub: https://github.com/artsbymat/glint
 ```
+
+A local widget uses its full plugin source, such as `./plugins/my-widget`, in
+`positions` and `exclude`. See [[markup-and-widgets|HTML templates and local widgets]].

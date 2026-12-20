@@ -1367,3 +1367,259 @@ esac
             .contains("https:")
     );
 }
+
+#[test]
+fn applies_component_layout_to_rendered_pages() {
+    let p = Project::new("component-layout");
+    let config = include_str!("../../../fixtures/component-layout/glint.config.yaml");
+    let marker = |name: &str| format!(r#"data-quartz-plugin="{name}""#);
+    p.write(
+        "content/index.md",
+        include_str!("../../../fixtures/component-layout/content/index.md"),
+    );
+    p.write(
+        "content/Board.canvas",
+        include_str!("../../../fixtures/component-layout/content/Board.canvas"),
+    );
+    p.write(
+        "content/Records.base",
+        include_str!("../../../fixtures/component-layout/content/Records.base"),
+    );
+    p.write("glint.config.yaml", "configuration: {}\nplugins: {}\n");
+    p.run("build --no-og");
+    let html = p.read("public/index.html");
+    let (_, body) = html.split_once(r#"class="left sidebar""#).unwrap();
+    let (left, _) = body.split_once("</aside>").unwrap();
+    let mut previous = 0;
+    for name in [
+        "page-title",
+        "search",
+        "darkmode",
+        "reader-mode",
+        "explorer",
+    ] {
+        let position = left.find(&marker(name)).unwrap();
+        assert!(position > previous, "{name}");
+        previous = position;
+    }
+    assert!(left.contains("flex-direction: row; flex-wrap: nowrap; gap: 0.5rem;"));
+    assert!(p.read("public/404.html").contains(&marker("footer")));
+
+    p.write("glint.config.yaml", config);
+    p.run("build --no-og");
+    let html = p.read("public/index.html");
+    assert!(!html.contains(&marker("explorer")));
+    let (_, body) = html.split_once(r#"class="left sidebar""#).unwrap();
+    let (left, rest) = body.split_once("</aside>").unwrap();
+    assert!(!left.contains(&marker("search")));
+    assert!(left.contains("flex-direction: column; flex-wrap: nowrap; gap: 2rem;"));
+    assert!(left.contains("flex-grow: 1; flex-shrink: 0;"));
+    assert!(left.find(&marker("reader-mode")).unwrap() < left.find(&marker("darkmode")).unwrap());
+    let (_, header) = rest.split_once("<header>").unwrap();
+    assert!(
+        header
+            .split_once("</header>")
+            .unwrap()
+            .0
+            .contains(&marker("page-title"))
+    );
+    let (_, before_body) = rest.split_once(r#"class="popover-hint""#).unwrap();
+    assert!(
+        before_body.find(&marker("table-of-contents")).unwrap()
+            < before_body.find(&marker("article-title")).unwrap()
+    );
+    let (_, right) = rest.split_once(r#"class="right sidebar""#).unwrap();
+    let right = right.split_once("</aside>").unwrap().0;
+    assert!(right.contains(&marker("search")));
+    assert!(right.contains("flex-direction: column; flex-wrap: nowrap; gap: 2rem;"));
+    assert!(right.contains(r#"class="flex-component desktop-only""#));
+    assert!(!right.contains(&marker("table-of-contents")));
+
+    let canvas = p.read("public/board.canvas.html");
+    assert!(
+        canvas
+            .split_once(r#"class="canvas-stage""#)
+            .unwrap()
+            .0
+            .contains(&marker("search"))
+    );
+    let bases = p.read("public/records.base.html");
+    assert!(
+        bases
+            .split_once(r#"class="page-footer""#)
+            .unwrap()
+            .1
+            .split_once("</main>")
+            .unwrap()
+            .0
+            .contains(&marker("footer"))
+    );
+    assert!(!p.read("public/404.html").contains(&marker("footer")));
+
+    p.write(
+        "glint.config.yaml",
+        &config.replace("left: [search]", "right: [search]"),
+    );
+    let error = p.fails("build --no-og");
+    assert!(
+        error.contains("layout.byPageType.canvas.positions.right"),
+        "{error}"
+    );
+    assert!(error.contains("search"), "{error}");
+}
+
+#[test]
+fn renders_project_templates_and_local_widgets_at_build_time() {
+    let p = Project::new("markup-overrides");
+    p.write(
+        "content/index.md",
+        "---\ntitle: 'A & B'\n---\n## Example\n\nA [[notes/leaf|note]].",
+    );
+    p.write("content/notes/leaf.md", "---\ntags: [blue]\n---\nA leaf.");
+    p.write(
+        "content/Board.canvas",
+        include_str!("../../../fixtures/component-layout/content/Board.canvas"),
+    );
+    p.write(
+        "content/Records.base",
+        include_str!("../../../fixtures/component-layout/content/Records.base"),
+    );
+    p.write(
+        "glint.config.yaml",
+        r#"
+configuration:
+  pageTitle: Template fixture
+  baseUrl: example.com
+  labels:
+    search: 'Find <notes>'
+    searchPlaceholder: 'Choose & search'
+plugins:
+  ./plugins/banner:
+    message: '<strong>Local & visible</strong>'
+layout:
+  byPageType:
+    content:
+      positions:
+        header: [./plugins/banner]
+    canvas:
+      positions:
+        left: [./plugins/banner]
+    "404":
+      positions:
+        footer: [./plugins/banner]
+"#,
+    );
+    p.run("plugin create banner --widget");
+    p.write(
+        "plugins/banner/widget.html",
+        r#"<aside class="local-banner" data-kind="{{pageType}}">{{options.message}}</aside>"#,
+    );
+    p.run("component eject page-shell --html");
+    let shell = p.read("components/page-shell/template.html");
+    p.write(
+        "components/page-shell/template.html",
+        &shell.replace("<html ", "<html data-shell=\"custom\" "),
+    );
+    p.run("component eject article-title --html");
+    let path = "components/article-title/template.html";
+    assert_eq!(p.read(path), "{{{open}}}{{{content}}}{{{close}}}");
+    p.write(
+        path,
+        r#"<section class="custom-title" data-title="{{title}}">{{{default}}}</section>"#,
+    );
+    p.fails("component eject article-title --html");
+    for name in [
+        "404",
+        "folder-page",
+        "tag-page",
+        "canvas-page",
+        "canvas-controls",
+        "bases-page",
+    ] {
+        p.run(&format!("component eject {name} --html"));
+        let content = if matches!(name, "folder-page" | "tag-page") {
+            "{{{open}}}{{{article}}}<section>{{{listing}}}</section>{{{close}}}"
+        } else {
+            "{{{default}}}"
+        };
+        p.write(
+            &format!("components/{name}/template.html"),
+            &format!(r#"<div data-custom="{name}">{content}</div>"#),
+        );
+    }
+    p.write("components/search/icons/1.svg",
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" class="local-search-icon"><circle cx="5" cy="5" r="4"/></svg>"#);
+    p.run("build --no-og --cache-dir .glint-cache");
+
+    let html = p.read("public/index.html");
+    for marker in [
+        r#"data-shell="custom""#,
+        r#"data-title="A &amp; B""#,
+        r#"id="quartz-root""#,
+        r#"data-slug="index""#,
+        r#"data-basepath"#,
+        r#"rel="canonical""#,
+        "postscript-",
+        "<h1",
+        "A &amp; B</h1>",
+        r#"class="search-button""#,
+        "Find &lt;notes&gt;",
+        r#"placeholder="Choose &amp; search""#,
+        "local-search-icon",
+        r#"<header><aside class="local-banner" data-kind="content">&lt;strong&gt;Local &amp; visible&lt;/strong&gt;</aside></header>"#,
+    ] {
+        assert!(html.contains(marker), "{marker}");
+    }
+    assert!(!html.contains("<strong>Local"));
+    let canvas = p.read("public/board.canvas.html");
+    assert!(canvas.contains(r#"data-custom="canvas-page""#));
+    assert!(canvas.contains(r#"data-custom="canvas-controls""#));
+    assert!(canvas.contains(r#"class="canvas-container""#));
+    let (left, _) = canvas.split_once(r#"class="canvas-stage""#).unwrap();
+    assert!(left.contains(r#"data-kind="canvas""#));
+    let bases = p.read("public/records.base.html");
+    assert!(bases.contains(r#"data-custom="bases-page""#));
+    assert!(bases.contains(r#"data-initial-view="0""#));
+    assert!(
+        p.read("public/notes/index.html")
+            .contains(r#"data-custom="folder-page""#)
+    );
+    assert!(
+        p.read("public/tags/blue.html")
+            .contains(r#"data-custom="tag-page""#)
+    );
+    let not_found = p.read("public/404.html");
+    assert!(not_found.contains(r#"data-custom="404""#));
+    assert!(not_found.contains(r#"data-kind="404""#));
+    assert!(not_found.contains("window.location.replace"));
+
+    p.write(
+        "plugins/banner/widget.html",
+        "<aside>Updated {{options.message}}</aside>",
+    );
+    p.run("build --no-og --cache-dir .glint-cache");
+    assert!(
+        p.read("public/index.html")
+            .contains("Updated &lt;strong&gt;")
+    );
+    p.write(
+        "components/content-page/template.html",
+        "<article>{{title}}</article>",
+    );
+    p.run("build --no-og --cache-dir .glint-cache");
+    p.write("content/notes/leaf.md", "[[index]]");
+    let log = p.run("build --no-og --cache-dir .glint-cache");
+    assert!(
+        log.contains("Build cache hit") && !log.contains("Build cache fallback"),
+        "{log}"
+    );
+    let html = p.read("public/index.html");
+    assert!(html.contains("<article>A &amp; B</article>"));
+    assert!(html.contains("data-quartz-plugin=\"backlinks\""));
+    p.write("plugins/banner/widget.html", "{{{options.message}}}");
+    let error = p.fails("build --no-og --cache-dir .glint-cache");
+    assert!(
+        error.contains("widget.html") && error.contains("trusted HTML slot"),
+        "{error}"
+    );
+}

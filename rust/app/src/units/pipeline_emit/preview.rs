@@ -31,6 +31,8 @@ pub(super) struct Page {
     key: Hash,
     body: Hash,
     range: Option<std::ops::Range<usize>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    original_body: Option<String>,
 }
 
 #[derive(Default, serde::Serialize, serde::Deserialize)]
@@ -360,6 +362,9 @@ pub(super) fn references(meta: &ParsedDocMeta, tree: &Value) -> Vec<String> {
 impl Preview {
     pub(super) fn article(&self, slug: &str) -> io::Result<String> {
         let page = self.pages.get(slug).ok_or(io::ErrorKind::InvalidData)?;
+        if let Some(body) = &page.original_body {
+            return Ok(body.clone());
+        }
         let range = page.range.clone().ok_or(io::ErrorKind::InvalidData)?;
         let root = self.root.canonicalize()?;
         let path = root.join(format!("{slug}.html"));
@@ -486,8 +491,15 @@ impl Preview {
         let range = html
             .find(&page.body_html)
             .map(|i| i..i + page.body_html.len());
+        // Templates can replace the article, so published HTML may omit the original body.
+        let original_body = range.is_none().then(|| page.body_html.clone());
         write_slug_file(out, &rel, html.as_bytes())?;
-        Ok(Some(Page { key, body, range }))
+        Ok(Some(Page {
+            key,
+            body,
+            range,
+            original_body,
+        }))
     }
 
     pub(super) fn rendered(&mut self, slug: &str, page: Option<Page>) {

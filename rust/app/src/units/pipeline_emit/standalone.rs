@@ -120,7 +120,7 @@ pub(super) fn append(
                 graph,
                 tags,
                 docs,
-                &cfg.raw_config,
+                cfg,
                 preview.as_deref(),
             )?;
         } else {
@@ -198,9 +198,10 @@ fn canvas(
     graph: &SlugGraph,
     tags: &HashSet<String>,
     docs: &[SiteDoc],
-    raw_config: &Value,
+    cfg: &PipelineConfig,
     preview: Option<&Preview>,
 ) -> io::Result<String> {
+    let raw_config = &cfg.raw_config;
     let movable = super::super::pipeline::glint_design(raw_config);
     let syntax_cfg = SyntaxHighlightConfig::from_config(raw_config);
     let latex_cfg = LatexConfig::from_config(raw_config);
@@ -431,7 +432,15 @@ fn canvas(
         edges.push_str("</g>");
     }
     // Static controls rendered from the installed CanvasBody with an empty public board.
-    let controls = include_str!("canvas-controls.html");
+    let state = cfg.markup.state(json!({
+        "title": meta.frontmatter["title"], "siteTitle": cfg.page_title,
+        "slug": meta.slug, "locale": cfg.locale, "lang": cfg.lang, "dir": cfg.dir,
+        "base": cfg.site_base_path, "pageType": "canvas", "frameKind": "canvas",
+        "homeHref": cfg.asset_href(&meta.slug, "")?,
+    }));
+    let controls = cfg
+        .markup
+        .canvas_controls(include_str!("canvas-controls.html"), &state)?;
     let move_attribute = if movable {
         r#" data-glint-canvas-move="true""#
     } else {

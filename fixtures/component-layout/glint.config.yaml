@@ -1,0 +1,37 @@
+configuration:
+  pageTitle: Layout Fixture
+  baseUrl: example.com
+plugins:
+  search:
+    layout:
+      position: right
+      display: desktop-only
+  darkmode:
+    layout:
+      priority: 40
+      groupOptions: { grow: true, shrink: false }
+  reader-mode:
+    layout:
+      priority: 10
+  table-of-contents:
+    minEntries: 1
+    layout:
+      position: beforeBody
+      priority: 1
+layout:
+  groups:
+    toolbar: { direction: column, gap: 2rem }
+  byPageType:
+    content:
+      exclude: [explorer]
+      positions:
+        header: [page-title]
+    canvas:
+      positions:
+        left: [search]
+    bases:
+      positions:
+        afterBody: [footer]
+    "404":
+      positions:
+        footer: []

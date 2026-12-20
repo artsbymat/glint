@@ -1190,6 +1190,7 @@ fn note_properties_vnode(
     all_docs: &[DocSummary<'_>],
     glint_design: bool,
     prefix: &str,
+    heading_label: &str,
 ) -> Option<Value> {
     if doc.is_folder_or_tag_virtual || doc.relative_path.is_none() {
         return None;
@@ -1344,13 +1345,14 @@ fn note_properties_vnode(
         "note-properties metadata-container"
     };
     let count = entries.len();
+    let heading_label = html_escape(heading_label);
     let heading = if glint_design {
         format!(
-            r#"<div class="note-properties-title metadata-properties-title">Properties <span class="note-properties-count">({count})</span></div>"#
+            r#"<div class="note-properties-title metadata-properties-title">{heading_label} <span class="note-properties-count">({count})</span></div>"#
         )
     } else {
         format!(
-            r#"<div class="note-properties-title metadata-properties-title">Properties</div><span class="note-properties-count">{count}</span>"#
+            r#"<div class="note-properties-title metadata-properties-title">{heading_label}</div><span class="note-properties-count">{count}</span>"#
         )
     };
     let inner = format!(
@@ -1836,6 +1838,7 @@ fn with_attr(mut node: Value, plugin: &str, component: &str) -> Value {
 }
 
 fn panel_vnode(
+    cfg: &PipelineConfig,
     kind: &str,
     component: &str,
     locale: &str,
@@ -1843,7 +1846,7 @@ fn panel_vnode(
     list: usize,
 ) -> io::Result<Value> {
     let arr = call_json(navigation(
-        json!(["panel", {"kind": kind, "locale": locale, "id": id, "list": list, "displayClass": ""}]).to_string(),
+        json!(["panel", {"kind": kind, "locale": locale, "id": id, "list": list, "displayClass": "", "labels": cfg.markup.labels}]).to_string(),
     ))?;
     let mut props = arr[0].clone();
     let raw_html = arr[1].as_str().unwrap_or("");
@@ -1949,9 +1952,9 @@ fn render_site_doc_html(
     let scripts = cfg.build_after_scripts(&doc.slug)?;
     let switcher = index.translations.render(cfg, doc, &mut head)?;
 
-    let dark_label = label(locale, "dark");
-    let light_label = label(locale, "light");
-    let reader_label = label(locale, "reader");
+    let dark_label = cfg.markup.label(locale, "dark");
+    let light_label = cfg.markup.label(locale, "light");
+    let reader_label = cfg.markup.label(locale, "reader");
 
     let ext = doc
         .relative_path
@@ -1975,154 +1978,119 @@ fn render_site_doc_html(
     } else {
         "content"
     };
+    let state = cfg.markup.state(json!({
+        "title": raw_title,
+        "siteTitle": cfg.page_title,
+        "slug": doc.slug,
+        "locale": locale,
+        "lang": lang,
+        "dir": dir,
+        "base": cfg.site_base_path,
+        "pageType": page_type,
+        "homeHref": cfg.asset_href(&doc.slug, "")?,
+        "frameKind": if canvas { "canvas" } else { "default" },
+    }));
     let page_layout = &cfg.raw_config["layout"];
     let page_type_layout = &page_layout["byPageType"][page_type];
 
+    let placement = super::page_layout::PageLayout::new(cfg, page_type);
     let toc_layout = cfg.plugin_layout("table-of-contents");
-    let toc_slot = match toc_layout["position"].as_str() {
-        Some(slot @ ("left" | "beforeBody" | "afterBody")) => slot,
-        _ => "right",
-    };
     let show_toc = !doc.toc.is_empty()
         && cfg.plugin_options("table-of-contents").is_some()
-        && !page_type_layout["exclude"].as_array().is_some_and(|items| {
-            items.iter().any(|item| {
-                matches!(
-                    item.as_str(),
-                    Some("table-of-contents" | "@quartz-community/table-of-contents")
-                )
-            })
-        })
-        && !page_type_layout["positions"][toc_slot]
-            .as_array()
-            .is_some_and(Vec::is_empty);
+        && placement.shows("table-of-contents", !is_not_index);
     let mobile_toc = show_toc
         && cfg
             .plugin_options("table-of-contents")
             .is_some_and(|options| options["mobile"] == true)
-        && toc_layout["display"] != "desktop-only";
+        && toc_layout["display"] != "desktop-only"
+        && placement.shows("mobile-toc-toggle", !is_not_index)
+        && placement.shows("mobile-toc-panel", !is_not_index);
 
-    let mut left = {
-        let mut items = Vec::new();
-        if cfg.plugin_options("page-title").is_some() {
-            let mut title_widget = widget_vnode(
-                "page-title",
-                "PageTitle",
-                json!({"kind": "page-title", "title": cfg.page_title, "slug": doc.slug, "displayClass": ""}),
-            )?;
-            if !scope.prefix.is_empty() && index.has_page(&home) {
-                let href =
-                    resolve_relative(doc.slug.clone(), home.clone()).map_err(io::Error::other)?;
-                title_widget["p"]["dangerouslySetInnerHTML"]["__html"] = json!(format!(
-                    r#"<a href="{}">{}</a>"#,
-                    html_escape(&href),
-                    html_escape(&cfg.page_title)
-                ));
-            }
-            items.push(title_widget);
-        }
-        if cfg.plugin_options("spacer").is_some() {
-            let spacer_inner = widget_vnode(
-                "spacer",
-                "Spacer",
-                json!({"kind": "spacer", "title": "", "slug": doc.slug, "displayClass": ""}),
-            )?;
-            items.push(json!({"t": "div", "p": {"className": "mobile-only"}, "c": spacer_inner}));
-        }
-        let search_w = panel_vnode("search", "Search", locale, page_idx, 0)?;
-        let dark_w = widget_vnode(
-            "darkmode",
-            "Darkmode",
-            json!({"kind": "darkmode", "title": dark_label, "light": light_label, "displayClass": ""}),
+    let mut nodes = Vec::new();
+    if cfg.plugin_options("page-title").is_some() {
+        let mut title_widget = widget_vnode(
+            "page-title",
+            "PageTitle",
+            json!({"kind": "page-title", "title": cfg.page_title, "slug": doc.slug, "displayClass": ""}),
         )?;
-        let flex_slot = |grow: u8, child: Value| {
-            let style = format!(
-                "flex-grow: {grow}; flex-shrink: 1; flex-basis: auto; order: 0; align-self: center; justify-self: center;"
-            );
-            json!({"t": "div", "p": {"style": style}, "c": child})
-        };
-        let mut toolbar_children = Vec::new();
-        if cfg.plugin_options("search").is_some() {
-            toolbar_children.push(flex_slot(1, search_w));
+        if !scope.prefix.is_empty() && index.has_page(&home) {
+            let href =
+                resolve_relative(doc.slug.clone(), home.clone()).map_err(io::Error::other)?;
+            title_widget["p"]["dangerouslySetInnerHTML"]["__html"] = json!(format!(
+                r#"<a href="{}">{}</a>"#,
+                html_escape(&href),
+                html_escape(&cfg.page_title)
+            ));
         }
-        if cfg.plugin_options("darkmode").is_some() {
-            toolbar_children.push(flex_slot(0, dark_w));
+        nodes.push(("page-title", title_widget));
+    }
+    for (name, kind, title, light) in [
+        ("spacer", "Spacer", "", ""),
+        ("darkmode", "Darkmode", dark_label, light_label),
+        ("reader-mode", "ReaderMode", reader_label, ""),
+    ] {
+        if cfg.plugin_options(name).is_some() {
+            nodes.push((
+                name,
+                widget_vnode(
+                    name,
+                    kind,
+                    json!({
+                        "kind": name, "title": title, "light": light, "slug": doc.slug
+                    }),
+                )?,
+            ));
         }
-        if !is_folder_or_tag && cfg.plugin_options("reader-mode").is_some() {
-            let reader_w = widget_vnode(
-                "reader-mode",
-                "ReaderMode",
-                json!({"kind": "reader-mode", "title": reader_label, "displayClass": ""}),
-            )?;
-            toolbar_children.push(flex_slot(0, reader_w));
+    }
+    for (name, kind) in [
+        ("search", "Search"),
+        ("explorer", "Explorer"),
+        ("graph", "Graph"),
+    ] {
+        if cfg.plugin_options(name).is_some() {
+            nodes.push((name, panel_vnode(cfg, name, kind, locale, page_idx, 0)?));
         }
-        let mobile_only_toolbar = toolbar_children.is_empty() && mobile_toc;
-        if mobile_toc {
-            toolbar_children.push(json!({
+    }
+    if let Some(switcher) = switcher {
+        nodes.push(("language-switcher", switcher));
+    }
+    if mobile_toc {
+        nodes.push((
+            "mobile-toc-toggle",
+            json!({
                 "t": "button",
                 "p": {
                     "type": "button",
                     "className": "mobile-toc-toggle",
-                    "aria-label": label(locale, "toc"),
+                    "aria-label": cfg.markup.label(locale, "toc"),
                     "aria-controls": "mobile-toc-panel",
                     "aria-expanded": "false",
                     "hidden": doc.encrypted,
                 },
                 "c": {"t": "span", "p": {"className": "mobile-toc-icon", "aria-hidden": "true"}}
-            }));
-        }
-        let toolbar_class = if mobile_only_toolbar {
-            "flex-component mobile-only mobile-toc-toolbar"
-        } else if mobile_toc {
-            "flex-component mobile-toc-toolbar"
-        } else {
-            "flex-component"
-        };
-        let toolbar = json!({
-            "t": "div",
-            "p": {
-                "className": toolbar_class,
-                "style": "flex-direction: row; flex-wrap: nowrap; gap: 0.5rem;"
-            },
-            "c": toolbar_children
-        });
-        if !toolbar_children.is_empty() {
-            items.push(toolbar);
-        }
-        if let Some(switcher) = switcher {
-            items.push(switcher);
-        }
-        if cfg.plugin_options("explorer").is_some() {
-            items.push(panel_vnode("explorer", "Explorer", locale, page_idx, 0)?);
-        }
-        items
-    };
-
-    let mut right_items = Vec::new();
-    if !is_folder_or_tag {
-        if cfg.plugin_options("graph").is_some() {
-            right_items.push(panel_vnode("graph", "Graph", locale, page_idx, 0)?);
-        }
-        if cfg.plugin_options("backlinks").is_some() {
-            let simple_cur = simplify_slug(doc.slug.clone()).unwrap_or_else(|_| doc.slug.clone());
-            if let Some(arr) = index.backlinks.get(simple_cur.as_str()) {
-                let bl_title = label(locale, "backlinks");
-                let mut bl_html = String::new();
-                for &idx in arr {
-                    let src_doc = &index.pages[idx];
-                    let simple_src = simplify_slug(src_doc.slug.to_owned())
-                        .unwrap_or_else(|_| src_doc.slug.to_owned());
-                    let href = resolve_relative(doc.slug.clone(), simple_src)
-                        .unwrap_or_else(|_| src_doc.slug.to_owned());
-                    let label = src_doc.title.unwrap_or(src_doc.slug);
-                    let _ = write!(
-                        bl_html,
-                        r#"<li><a href="{href}" class="internal">{}</a></li>"#,
-                        html_escape(label)
-                    );
-                }
-                bl_html.push_str(r#"<li class="overflow-end"></li>"#);
-                right_items.push(with_attr(
+            }),
+        ));
+    }
+    if cfg.plugin_options("backlinks").is_some() {
+        let simple_cur = simplify_slug(doc.slug.clone()).unwrap_or_else(|_| doc.slug.clone());
+        if let Some(arr) = index.backlinks.get(simple_cur.as_str()) {
+            let bl_title = cfg.markup.label(locale, "backlinks");
+            let mut bl_html = String::new();
+            for &idx in arr {
+                let src_doc = &index.pages[idx];
+                let simple_src = simplify_slug(src_doc.slug.to_owned())
+                    .unwrap_or_else(|_| src_doc.slug.to_owned());
+                let href = resolve_relative(doc.slug.clone(), simple_src)
+                    .unwrap_or_else(|_| src_doc.slug.to_owned());
+                let label = src_doc.title.unwrap_or(src_doc.slug);
+                let _ = write!(
+                    bl_html,
+                    r#"<li><a href="{href}" class="internal">{}</a></li>"#,
+                    html_escape(label)
+                );
+            }
+            bl_html.push_str(r#"<li class="overflow-end"></li>"#);
+            nodes.push(("backlinks", with_attr(
                     json!({
                         "t": "div",
                         "p": {"className": "backlinks"},
@@ -2133,20 +2101,16 @@ fn render_site_doc_html(
                     }),
                     "backlinks",
                     "Backlinks",
-                ));
-            }
+                )));
         }
     }
-
     let toc_html = if show_toc && !doc.encrypted {
         toc_items(&doc.toc)
     } else {
         String::new()
     };
-    let mut before_body = Vec::new();
     let tag_index_crumb = index.tag_index_crumb(doc, &scope);
-    if is_not_index
-        && (!is_tag_page || listing.is_some() || tag_index_crumb)
+    if (!is_tag_page || listing.is_some() || tag_index_crumb)
         && let Some(crumb_opts) = cfg.plugin_options("breadcrumbs")
     {
         let localized_root = !scope.prefix.is_empty() && index.has_page(&home);
@@ -2229,11 +2193,11 @@ fn render_site_doc_html(
                     json!({"t": "div", "p": {"className": "breadcrumb-element"}, "c": el_children}),
                 );
             }
-            before_body.push(with_attr(
+            nodes.push(("breadcrumbs", with_attr(
                 json!({"t": "nav", "p": {"className": "breadcrumb-container", "aria-label": "breadcrumbs"}, "c": crumb_items}),
                 "breadcrumbs",
                 "Breadcrumbs",
-            ));
+            )));
         }
     }
     if cfg.plugin_options("article-title").is_some() {
@@ -2243,30 +2207,33 @@ fn render_site_doc_html(
             json!({"kind": "article-title", "title": raw_title, "slug": doc.slug, "displayClass": ""}),
         )?;
         if !article_w.is_null() {
-            before_body.push(article_w);
+            nodes.push(("article-title", article_w));
         }
     }
     if mobile_toc {
-        before_body.push(json!({
-            "t": "nav",
-            "p": {
-                "id": "mobile-toc-panel",
-                "aria-label": label(locale, "toc"),
-                "hidden": doc.encrypted,
-                "className": if toc_layout["display"] == "mobile-only" {
-                    "mobile-toc-panel mobile-toc-phone-only"
-                } else {
-                    "mobile-toc-panel"
+        nodes.push((
+            "mobile-toc-panel",
+            json!({
+                "t": "nav",
+                "p": {
+                    "id": "mobile-toc-panel",
+                    "aria-label": cfg.markup.label(locale, "toc"),
+                    "hidden": doc.encrypted,
+                    "className": if toc_layout["display"] == "mobile-only" {
+                        "mobile-toc-panel mobile-toc-phone-only"
+                    } else {
+                        "mobile-toc-panel"
+                    },
                 },
-            },
-            "c": [
-                {"t": "h3", "c": label(locale, "toc")},
-                {"t": "ul", "p": {
-                    "className": "toc-content overflow",
-                    "dangerouslySetInnerHTML": {"__html": toc_html}
-                }}
-            ],
-        }));
+                "c": [
+                    {"t": "h3", "c": cfg.markup.label(locale, "toc")},
+                    {"t": "ul", "p": {
+                        "className": "toc-content overflow",
+                        "dangerouslySetInnerHTML": {"__html": toc_html}
+                    }}
+                ],
+            }),
+        ));
     }
     if !is_folder_or_tag
         && !bases
@@ -2277,9 +2244,12 @@ fn render_site_doc_html(
             &index.pages,
             super::pipeline::glint_design(&cfg.raw_config),
             scope.prefix,
+            cfg.markup.labels["properties"]
+                .as_str()
+                .unwrap_or("Properties"),
         )
     {
-        before_body.push(props_node);
+        nodes.push(("note-properties", props_node));
     }
     if !doc.page_text.is_empty() && cfg.plugin_options("content-meta").is_some() {
         let mins: usize = call_json(layout(json!(["time", {"text": doc.page_text}]).to_string()))?
@@ -2288,27 +2258,35 @@ fn render_site_doc_html(
             .unwrap_or(1);
         let (iso, date_str) = format_short_date(doc.modified_ms, locale);
         let min_label = counted(locale, "minutes", mins);
-        before_body.push(with_attr(
-            json!({
-                "t": "p",
-                "p": {"show-comma": "true", "className": "content-meta"},
-                "c": [
-                    dates.then(||json!({"t": "time", "p": {"datetime": iso}, "c": date_str})),
-                    {"t": "span", "c": min_label}
-                ]
-            }),
+        nodes.push((
             "content-meta",
-            "ContentMeta",
+            with_attr(
+                json!({
+                    "t": "p",
+                    "p": {"show-comma": "true", "className": "content-meta"},
+                    "c": [
+                        dates.then(||json!({"t": "time", "p": {"datetime": iso}, "c": date_str})),
+                        {"t": "span", "c": min_label}
+                    ]
+                }),
+                "content-meta",
+                "ContentMeta",
+            ),
         ));
     }
 
     if let Some(slug) = &doc.short_link {
-        before_body.push(short::button(cfg, doc, slug, &mut head)?);
+        nodes.push((
+            "short-permalinks",
+            short::button(cfg, doc, slug, &mut head)?,
+        ));
     }
     if cfg.plugin_options("tag-list").is_some() && !doc.tags.is_empty() {
-        before_body.push(widgets::tag_list(doc, &index.pages, scope.prefix));
+        nodes.push((
+            "tag-list",
+            widgets::tag_list(doc, &index.pages, scope.prefix),
+        ));
     }
-    let mut after_body = Vec::new();
     if let Some(comment_opts) = cfg.plugin_options("comments") {
         let giscus = &comment_opts["options"];
         let opt_in = comment_opts["optIn"].as_bool().unwrap_or(false);
@@ -2324,7 +2302,7 @@ fn render_site_doc_html(
                 giscus["categoryId"].as_str().filter(|s| !s.is_empty()),
             )
         {
-            after_body.push(with_attr(
+            nodes.push(("comments", with_attr(
                 json!({
                     "t": "div",
                     "p": {
@@ -2345,15 +2323,17 @@ fn render_site_doc_html(
                 }),
                 "comments",
                 "Comments",
-            ));
+            )));
         }
     }
 
     if let Some(recent) = &index.recent
         && let Some(opts) = cfg.plugin_options("recent-notes")
     {
-        after_body.push(recent.node(&doc.slug, opts, locale, dates));
+        nodes.push(("recent-notes", recent.node(&doc.slug, opts, locale, dates)));
     }
+    let mut article = String::new();
+    let mut listing_html = "";
     let body_vnode = if canvas || bases {
         let (tag, class, plugin, component) = if canvas {
             (
@@ -2375,19 +2355,21 @@ fn render_site_doc_html(
         }
         with_attr(vnode, plugin, component)
     } else if is_folder_or_tag {
-        let body = if let Some(items) = listing {
-            format!("<article class>{}</article>{items}", doc.body_html)
+        if let Some(items) = listing {
+            article = format!("<article class>{}</article>", doc.body_html);
+            listing_html = items;
         } else {
             let intro = if matches!(local_slug, "tags/index" | "tags") {
                 "<p></p>"
             } else {
                 ""
             };
-            format!(
-                r#"<article class><div class="markdown-preview-view markdown-rendered">{intro}</div></article>{}"#,
-                doc.body_html
-            )
-        };
+            article = format!(
+                r#"<article class><div class="markdown-preview-view markdown-rendered">{intro}</div></article>"#
+            );
+            listing_html = &doc.body_html;
+        }
+        let body = format!("{article}{listing_html}");
         let (plugin, comp) = if is_tag_page {
             ("tag-page", "TagPage")
         } else {
@@ -2421,7 +2403,11 @@ fn render_site_doc_html(
         )
     };
 
-    let footer = cfg.footer_vnodes(footer_year(), page_type);
+    nodes.extend(
+        cfg.footer_nodes(footer_year())
+            .into_iter()
+            .map(|node| ("footer", node)),
+    );
     let sidebar = |side: &str| {
         page_type_layout["sidebars"][side]
             .as_str()
@@ -2431,7 +2417,7 @@ fn render_site_doc_html(
     };
 
     if show_toc {
-        let toc_title = label(locale, "toc");
+        let toc_title = cfg.markup.label(locale, "toc");
         let btn_inner = format!(
             r#"<h3>{}</h3><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="fold"><polyline points="6 9 12 15 18 9"></polyline></svg>"#,
             html_escape(toc_title)
@@ -2451,50 +2437,43 @@ fn render_site_doc_html(
         if doc.encrypted {
             node = json!({"t":"template","p":{"data-locked-toc":"true"},"c":node});
         }
-        if let Some(display @ ("desktop-only" | "mobile-only")) = toc_layout["display"].as_str() {
-            node = json!({"t":"div","p":{"className":display},"c":node});
-        }
-        let slot = match toc_slot {
-            "left" => &mut left,
-            "beforeBody" => &mut before_body,
-            "afterBody" => &mut after_body,
-            _ => &mut right_items,
-        };
-        let priority = toc_layout["priority"].as_i64().unwrap_or(30);
-        let pos = slot
-            .iter()
-            .position(|item| {
-                let plugin = item["p"]["data-quartz-plugin"]
-                    .as_str()
-                    .or_else(|| item["c"]["p"]["data-quartz-plugin"].as_str())
-                    .unwrap_or("search");
-                cfg.plugin_layout(plugin)["priority"].as_i64().unwrap_or(50) > priority
-            })
-            .unwrap_or(slot.len());
-        slot.insert(pos, node);
+        nodes.push(("table-of-contents", node));
     }
-    let payload = json!([
-        "page",
-        {
+    let body_name = body_vnode["p"]["data-quartz-plugin"]
+        .as_str()
+        .unwrap_or("content-page")
+        .to_owned();
+    let body = cfg.markup.component(
+        &body_name,
+        body_vnode,
+        &state,
+        &[("article", &article), ("listing", listing_html)],
+    )?;
+    for (name, node) in &mut nodes {
+        if placement.shows(name, !is_not_index) {
+            *node = cfg.markup.component(name, node.take(), &state, &[])?;
+        }
+    }
+    nodes.extend(cfg.markup.widget_nodes(&placement, &state, !is_not_index));
+    let regions = placement.render(nodes, !is_not_index);
+    let page = json!({
             "lang": lang,
             "dir": dir,
             "slug": doc.slug,
             "base": cfg.site_base_path,
             "frame": if canvas{"canvas"}else{"default"},
             "head": head,
-            "header": [],
-            "left": left,
-            "right": right_items,
-            "beforeBody": before_body,
-            "body": body_vnode,
-            "afterBody": after_body,
-            "footer": footer,
+            "header": regions["header"],
+            "left": regions["left"],
+            "right": regions["right"],
+            "beforeBody": regions["beforeBody"],
+            "body": body,
+            "afterBody": regions["afterBody"],
+            "footer": regions["footer"],
             "scripts": scripts,
             "sidebars": {"left": sidebar("left"), "right": sidebar("right")}
-        }
-    ]);
-    let out = call_json(layout(payload.to_string()))?;
-    Ok(out.as_str().unwrap_or("").to_string())
+    });
+    cfg.markup.page(page, &state)
 }
 
 pub fn build_site_end_to_end(

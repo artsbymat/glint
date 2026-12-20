@@ -142,6 +142,16 @@ impl Snapshot {
             }
             *self = next;
         }
+        if let Some(project) = config.parent() {
+            changes.config |= changes.overrides.iter().any(|path| {
+                let name = path.file_name().and_then(|name| name.to_str());
+                let extension = path.extension().and_then(|ext| ext.to_str());
+                (path.starts_with(project.join("components"))
+                    && (name == Some("template.html") || extension == Some("svg")))
+                    || (path.starts_with(project.join("plugins"))
+                        && (name == Some("plugin.yaml") || extension == Some("html")))
+            });
+        }
         if changes.any() {
             changes.files = Some(self.content.keys().cloned().collect());
         }

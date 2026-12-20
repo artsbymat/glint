@@ -10,7 +10,7 @@ pub(super) fn supports(locale: &str) -> bool {
     LABELS.get(locale).is_some()
 }
 
-fn labels(locale: &str) -> &'static Value {
+pub(super) fn labels(locale: &str) -> &'static Value {
     LABELS.get(locale).unwrap_or(&LABELS["en-US"])
 }
 

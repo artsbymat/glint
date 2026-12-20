@@ -226,6 +226,10 @@ fn render(out: &mut String, node: &V, svg: bool) -> Option<()> {
             }
         }
         V::Object(_) => {
+            if let Some(html) = node["glintRenderedHtml"].as_str() {
+                out.push_str(html);
+                return Some(());
+            }
             let t = node["t"].as_str()?;
             if unsafe_name(t) {
                 return None;
@@ -277,6 +281,12 @@ fn render(out: &mut String, node: &V, svg: bool) -> Option<()> {
     }
     Some(())
 }
+pub fn render_fragment(node: &V) -> Option<String> {
+    let mut out = String::new();
+    render(&mut out, node, false)?;
+    Some(out)
+}
+
 fn page(d: &V) -> Option<V> {
     for key in [
         "header",
@@ -302,13 +312,22 @@ fn page(d: &V) -> Option<V> {
             attr(&mut out, k, v)
         }
     }
+    out.push('>');
+    out.push_str(&render_frame(d)?);
+    out.push_str("</body>");
+    render(&mut out, &d["scripts"], false)?;
+    out.push_str("</html>");
+    Some(V::String(out))
+}
+
+pub fn render_frame(d: &V) -> Option<String> {
+    let mut out = String::new();
     let frame = match s(&d["frame"]) {
         "canvas" => "canvas",
         "minimal" => "minimal",
         "full-width" => "full-width",
         _ => "default",
     };
-    out.push('>');
     if frame == "canvas" {
         out.push_str("<style>");
         out.push_str(ASSETS["canvasCss"].as_str()?);
@@ -369,11 +388,10 @@ fn page(d: &V) -> Option<V> {
     if frame != "canvas" {
         render(&mut out, &d["footer"], false)?;
     }
-    out.push_str("</div></div></body>");
-    render(&mut out, &d["scripts"], false)?;
-    out.push_str("</html>");
-    Some(V::String(out))
+    out.push_str("</div></div>");
+    Some(out)
 }
+
 fn widget(d: &V) -> Option<V> {
     let cls = |name: &str| {
         [s(&d["displayClass"]), name]

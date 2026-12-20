@@ -14,6 +14,7 @@ mod latex_render;
 mod layout;
 mod locales;
 mod markdown;
+pub(crate) mod markup;
 mod metadata;
 mod multilingual;
 mod navigation;
@@ -21,6 +22,7 @@ mod ofm;
 mod og;
 #[allow(dead_code)]
 mod og_render;
+mod page_layout;
 #[allow(dead_code)]
 pub mod pipeline;
 #[allow(dead_code)]

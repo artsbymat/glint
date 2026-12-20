@@ -686,6 +686,20 @@ mod tests {
                 .unwrap()
                 .overrides
         );
+        let mut current = snapshot(&config_path, Some(&ovr_path), &input).unwrap();
+        let markup = root.join("components/search/template.html");
+        fs::create_dir_all(markup.parent().unwrap()).unwrap();
+        fs::write(&markup, "{{{default}}}").unwrap();
+        let changes = current.poll(&config_path, Some(&ovr_path), &input).unwrap();
+        assert!(changes.config);
+        assert!(changes.overrides.contains(&markup));
+        fs::write(&markup, "<div>{{{default}}}</div>").unwrap();
+        assert!(
+            current
+                .poll(&config_path, Some(&ovr_path), &input)
+                .unwrap()
+                .config
+        );
     }
 
     #[test]

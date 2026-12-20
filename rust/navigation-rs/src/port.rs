@@ -6,6 +6,22 @@ use std::sync::LazyLock;
 static PANELS: LazyLock<V> =
     LazyLock::new(|| serde_json::from_str(include_str!("../baseline.json")).unwrap());
 
+fn replace_label(html: &mut String, after: &str, before: char, label: &V) {
+    let Some(label) = label.as_str() else { return };
+    let Some(start) = html.find(after).map(|at| at + after.len()) else {
+        return;
+    };
+    let Some(end) = html[start..].find(before) else {
+        return;
+    };
+    let text = label
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;");
+    html.replace_range(start..start + end, &text);
+}
+
 fn panel(d: &V) -> Option<V> {
     let mut result = PANELS
         .get(d["kind"].as_str()?)?
@@ -22,6 +38,39 @@ fn panel(d: &V) -> Option<V> {
             return None;
         }
         html = html.replace(&format!("@{key}@"), &(n as u64).to_string());
+    }
+    let labels = &d["labels"];
+    match d["kind"].as_str()? {
+        "search" => {
+            replace_label(&mut html, "aria-label=\"", '"', &labels["search"]);
+            replace_label(&mut html, "<title>", '<', &labels["search"]);
+            replace_label(&mut html, "<p>", '<', &labels["search"]);
+            replace_label(
+                &mut html,
+                "placeholder=\"",
+                '"',
+                &labels["searchPlaceholder"],
+            );
+            if let Some(input) = html.find("<input") {
+                let mut remainder = html.split_off(input);
+                replace_label(
+                    &mut remainder,
+                    "aria-label=\"",
+                    '"',
+                    &labels["searchPlaceholder"],
+                );
+                html.push_str(&remainder);
+            }
+        }
+        "explorer" => {
+            replace_label(&mut html, "aria-label=\"", '"', &labels["explorer"]);
+            replace_label(&mut html, "<h2>", '<', &labels["explorer"]);
+        }
+        "graph" => {
+            replace_label(&mut html, "<h3>", '<', &labels["graph"]);
+            replace_label(&mut html, "aria-label=\"", '"', &labels["globalGraph"]);
+        }
+        _ => {}
     }
     result[1] = json!(html);
     Some(result)

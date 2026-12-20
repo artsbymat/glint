@@ -565,36 +565,7 @@ fn plugins(
         else {
             continue;
         };
-        check_name(name)?;
-        let dir = root.join("plugins").join(name);
-        let path = dir.join("plugin.yaml");
-        validate(root, &path)?;
-        if !path.is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("Local plugin not found: plugins/{name}/plugin.yaml"),
-            ));
-        }
-        let mut spec = yaml(&path)?;
-        if !spec["assets"].is_object() {
-            return Err(io::Error::other("plugin.yaml requires an assets mapping"));
-        }
-        if spec["name"] != name {
-            return Err(io::Error::other("Plugin name must match its directory"));
-        }
-        if [&spec["options"], &plugin["options"]]
-            .iter()
-            .any(|opt| !opt.is_null() && !opt.is_object())
-        {
-            return Err(io::Error::other("Plugin options must be a mapping"));
-        }
-        let mut options = spec["options"].take();
-        if options.is_null() {
-            options = serde_json::json!({});
-        }
-        if !plugin["options"].is_null() {
-            merge(&mut options, plugin["options"].clone());
-        }
+        let (dir, mut spec, options) = load_plugin(root, name, plugin)?;
         for kind in ["styles", "scripts"] {
             if spec["assets"][kind].is_null() {
                 continue;
@@ -629,6 +600,44 @@ fn plugins(
         }
     }
     Ok(())
+}
+
+pub(crate) fn load_plugin(
+    root: &Path,
+    name: &str,
+    plugin: &Value,
+) -> io::Result<(PathBuf, Value, Value)> {
+    check_name(name)?;
+    let dir = root.join("plugins").join(name);
+    let path = dir.join("plugin.yaml");
+    validate(root, &path)?;
+    if !path.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("Local plugin not found: plugins/{name}/plugin.yaml"),
+        ));
+    }
+    let mut spec = yaml(&path)?;
+    if !spec["assets"].is_object() && !(spec["assets"].is_null() && spec["widget"].is_object()) {
+        return Err(io::Error::other("plugin.yaml requires an assets mapping"));
+    }
+    if spec["name"] != name {
+        return Err(io::Error::other("Plugin name must match its directory"));
+    }
+    if [&spec["options"], &plugin["options"]]
+        .iter()
+        .any(|opt| !opt.is_null() && !opt.is_object())
+    {
+        return Err(io::Error::other("Plugin options must be a mapping"));
+    }
+    let mut options = spec["options"].take();
+    if options.is_null() {
+        options = serde_json::json!({});
+    }
+    if !plugin["options"].is_null() {
+        merge(&mut options, plugin["options"].clone());
+    }
+    Ok((dir, spec, options))
 }
 
 pub(crate) fn og_path(root: &Path, cfg: &Value) -> io::Result<PathBuf> {

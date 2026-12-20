@@ -4,7 +4,6 @@ use super::locales::label;
 use build_plan_rs::port::parse_fixture;
 use chrono::{DateTime, Datelike, Local};
 use latex_rs::port::latex as latex_crate;
-use layout_rs::port::layout;
 use og_rs::port::og;
 use paths_rs::port::{join_segments, path_to_root, simplify_slug};
 use serde_json::{Value, json};
@@ -25,6 +24,7 @@ pub struct FooterConfig {
 
 pub struct PipelineConfig {
     pub raw_config: Value,
+    pub(super) markup: super::markup::Markup,
     pub hide_drafts: bool,
     pub reload_script: Option<String>,
     pub(crate) encrypted_toc: bool,
@@ -159,6 +159,7 @@ pub(crate) fn parse_config(raw: &[u8]) -> io::Result<Value> {
     // Keep enabled and disabled entries, but apply the configured order so
     // resource emitters see the same order as the build pipeline.
     sort_plugins(&mut config);
+    super::page_layout::validate(&config)?;
     Ok(config)
 }
 
@@ -299,7 +300,11 @@ impl PipelineConfig {
         self.plugin(name).map(|p| &p["options"])
     }
     fn plugin(&self, name: &str) -> Option<&Value> {
-        let source = format!("@quartz-community/{name}");
+        let source = if name.starts_with("./plugins/") {
+            name.to_owned()
+        } else {
+            format!("@quartz-community/{name}")
+        };
         self.raw_config["plugins"]
             .as_array()?
             .iter()
@@ -333,6 +338,11 @@ impl PipelineConfig {
                 ),
             ));
         }
+        let markup = super::markup::Markup::load(
+            config_path.parent().ok_or(io::ErrorKind::InvalidInput)?,
+            &mut config,
+        )?;
+        super::page_layout::validate(&config)?;
         let configured = &config["configuration"]["baseUrl"];
         let (base_url, source) = match base_url_override {
             Some((url, source)) => (url.as_str(), (*source).to_string()),
@@ -440,6 +450,7 @@ impl PipelineConfig {
                 })
             }),
             raw_config: config,
+            markup,
             resources,
             katex_css_url,
             latex_enabled,
@@ -458,25 +469,25 @@ impl PipelineConfig {
     }
 
     pub fn footer_vnodes(&self, year: i32, page_type: &str) -> Vec<Value> {
+        let nodes = self
+            .footer_nodes(year)
+            .into_iter()
+            .map(|node| ("footer", node))
+            .collect();
+        super::page_layout::PageLayout::new(self, page_type)
+            .render(nodes, false)
+            .remove("footer")
+            .unwrap_or_default()
+    }
+
+    pub(super) fn footer_nodes(&self, year: i32) -> Vec<Value> {
         let Some(fc) = &self.footer else {
             return Vec::new();
         };
-        let page_cfg = &self.raw_config["layout"]["byPageType"][page_type];
-        if page_cfg["exclude"]
-            .as_array()
-            .is_some_and(|arr| arr.iter().any(|x| x == "footer"))
-        {
-            return Vec::new();
-        }
-        if let Some(pos) = page_cfg["positions"]["footer"].as_array()
-            && pos.is_empty()
-        {
-            return Vec::new();
-        }
         let glint = glint_design(&self.raw_config);
         let mut children = Vec::new();
         if !glint {
-            let created_with = label(&self.locale, "footer");
+            let created_with = self.markup.label(&self.locale, "footer");
             let version_label = if fc.version.is_empty() {
                 "Glint".to_string()
             } else {
@@ -491,12 +502,22 @@ impl PipelineConfig {
                 ]
             }));
         }
-        if let Some(msg) = fc.message.as_deref().or(glint
-            .then_some(r#"Created with <a href="https://artsbymat.github.io/glint">Glint</a>"#))
-        {
+        if let Some(msg) = fc.message.as_deref() {
             children.push(json!({
                 "t": "p",
                 "p": {"className": "footer-message", "dangerouslySetInnerHTML": {"__html": msg}}
+            }));
+        } else if glint {
+            let label = self.markup.labels["footer"]
+                .as_str()
+                .unwrap_or("Created with");
+            children.push(json!({
+                "t": "p",
+                "p": {"className": "footer-message"},
+                "c": [
+                    format!("{label} "),
+                    {"t":"a", "p":{"href":"https://artsbymat.github.io/glint"}, "c":"Glint"}
+                ]
             }));
         }
         let link_items: Vec<Value> = fc
@@ -514,11 +535,7 @@ impl PipelineConfig {
             },
             "c": children
         });
-        vec![if fc.display_class.is_empty() {
-            footer
-        } else {
-            json!({"t":"div","p":{"className":fc.display_class},"c":footer})
-        }]
+        vec![footer]
     }
 
     pub fn public_url(&self) -> String {
@@ -783,9 +800,9 @@ const glintLocalizedData = fetchData.then(index => {{
     }
 
     pub fn render_not_found_html(&self) -> io::Result<String> {
-        let not_found_title = label(&self.locale, "title");
-        let not_found_msg = label(&self.locale, "notFound");
-        let home_msg = label(&self.locale, "home");
+        let not_found_title = self.markup.label(&self.locale, "title");
+        let not_found_msg = self.markup.label(&self.locale, "notFound");
+        let home_msg = self.markup.label(&self.locale, "home");
 
         let head = self.build_head_vnode(
             "404",
@@ -835,7 +852,7 @@ const glintLocalizedData = fetchData.then(index => {{
           }
           "#;
 
-        let body = json!({
+        let mut body = json!({
             "t": "article",
             "p": {"className": "popover-hint"},
             "c": [
@@ -852,10 +869,35 @@ const glintLocalizedData = fetchData.then(index => {{
             .and_then(DateTime::from_timestamp_millis)
             .map(|dt| dt.with_timezone(&Local).year())
             .unwrap_or_else(|| Local::now().year());
-        let footer = self.footer_vnodes(year, "404");
-        let payload = json!([
-            "page",
-            {
+        let state = self.markup.state(json!({
+            "title": not_found_title, "siteTitle": self.page_title, "slug": "404",
+            "locale": self.locale, "lang": self.lang, "dir": self.dir, "base": self.site_base_path,
+            "pageType": "404", "homeHref": self.site_home_href, "frameKind": "minimal",
+        }));
+        let script = self
+            .markup
+            .has_template("404")
+            .then(|| body["c"].as_array_mut().and_then(Vec::pop))
+            .flatten();
+        let body = self.markup.component("404", body, &state, &[])?;
+        let body = if let Some(script) = script {
+            json!([body, script])
+        } else {
+            body
+        };
+        let placement = super::page_layout::PageLayout::new(self, "404");
+        let mut nodes = Vec::new();
+        if placement.shows("footer", false) {
+            for node in self.footer_nodes(year) {
+                nodes.push((
+                    "footer",
+                    self.markup.component("footer", node, &state, &[])?,
+                ));
+            }
+        }
+        nodes.extend(self.markup.widget_nodes(&placement, &state, false));
+        let regions = placement.render(nodes, false);
+        let page = json!({
                 "lang": self.lang,
                 "dir": self.dir,
                 "slug": "404",
@@ -868,14 +910,11 @@ const glintLocalizedData = fetchData.then(index => {{
                 "beforeBody": [],
                 "body": body,
                 "afterBody": [],
-                "footer": footer,
+                "footer": regions["footer"],
                 "scripts": scripts,
                 "sidebars": {}
-            }
-        ]);
-        let rendered = layout(payload.to_string()).map_err(io::Error::other)?;
-        let html: String = serde_json::from_str(&rendered)?;
-        Ok(html)
+        });
+        self.markup.page(page, &state)
     }
 }
 

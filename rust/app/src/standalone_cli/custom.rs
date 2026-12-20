@@ -20,7 +20,7 @@ pub(super) fn commands(cli: Command) -> Command {
                         Arg::new("html")
                             .long("html")
                             .action(ArgAction::SetTrue)
-                            .help("Export native OG HTML and CSS")
+                            .help("Export the component HTML template")
                             .conflicts_with_all(["style", "script"]),
                     )
                     .arg(Arg::new("script").long("script").action(ArgAction::SetTrue))
@@ -39,9 +39,16 @@ pub(super) fn commands(cli: Command) -> Command {
     )
     .subcommand(
         Command::new("plugin")
-            .about("Manage local Glint browser plugins")
+            .about("Manage local Glint plugins")
             .subcommand_required(true)
-            .subcommand(named("create").about("Scaffold a local browser plugin")),
+            .subcommand(
+                named("create").about("Scaffold a local plugin").arg(
+                    Arg::new("widget")
+                        .long("widget")
+                        .action(ArgAction::SetTrue)
+                        .help("Include an HTML widget rendered at build time"),
+                ),
+            ),
     )
 }
 
@@ -332,7 +339,9 @@ pub(super) fn template(m: &ArgMatches, root: &Path, interactive: bool) -> io::Re
 
 pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
     let (action, m) = cmd.subcommand().unwrap();
+    let markup_names = crate::units::markup::names();
     let mut names = component_names();
+    names.extend(markup_names.iter().copied());
     names.insert("og");
     if action == "list" {
         let cfg = if let Some(config) = find_config(root) {
@@ -351,14 +360,17 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
                 root.join("components").join(name).is_dir()
             };
             let source = if local { "local" } else { "built-in" };
+            let plugin = match name {
+                "og" => "og-image",
+                "canvas-controls" => "canvas-page",
+                "mobile-toc-toggle" | "mobile-toc-panel" => "table-of-contents",
+                _ => name,
+            };
             let status = match &cfg {
                 None => "-",
-                Some(c)
-                    if c.plugin_options(if name == "og" { "og-image" } else { name })
-                        .is_some() =>
-                {
-                    "enabled"
-                }
+                Some(_) if matches!(name, "page-shell" | "404") => "available",
+                Some(c) if name == "language-switcher" && c.multilingual.is_some() => "enabled",
+                Some(c) if c.plugin_options(plugin).is_some() => "enabled",
                 _ => "disabled",
             };
             println!("{name:<24} {source:<10} {status}");
@@ -372,12 +384,19 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
         safe_dir(&parent)?;
         let dir = parent.join(name);
         fs::create_dir(&dir)?;
-        fs::write(
-            dir.join("plugin.yaml"),
-            format!(
-                "name: \"{name}\"\nversion: 1.0.0\nassets:\n  styles: [style.scss]\n  scripts: [script.js]\noptions: {{}}\n"
-            ),
-        )?;
+        let mut manifest = format!(
+            "name: \"{name}\"\nversion: 1.0.0\nassets:\n  styles: [style.scss]\n  scripts: [script.js]\n"
+        );
+        if m.get_flag("widget") {
+            manifest.push_str("options:\n  message: Hello from Glint\nwidget:\n  template: widget.html\n  layout: {position: afterBody, priority: 50}\n");
+            fs::write(
+                dir.join("widget.html"),
+                "<aside class=\"plugin-widget\">{{options.message}}</aside>\n",
+            )?;
+        } else {
+            manifest.push_str("options: {}\n");
+        }
+        fs::write(dir.join("plugin.yaml"), manifest)?;
         fs::write(dir.join("style.scss"), "/* Plugin styles */\n")?;
         fs::write(
             dir.join("script.js"),
@@ -390,9 +409,6 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
         return Err(io::Error::other(
             "Unknown component. Run glint component list",
         ));
-    }
-    if action == "eject" && m.get_flag("html") && name != "og" {
-        return Err(io::Error::other("--html requires og"));
     }
     let config = if name == "og" || action == "eject" {
         match find_config(root) {
@@ -481,6 +497,23 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
             fs::rename(dir, &dest)?;
         }
         println!("Restored built-in component. Backup at {}", dest.display());
+        return Ok(());
+    }
+    let html = m.get_flag("html");
+    if html
+        || (!m.get_flag("style")
+            && !m.get_flag("script")
+            && !component_names().contains(name.as_str()))
+    {
+        if !markup_names.contains(name.as_str()) {
+            return Err(io::Error::other(
+                "No built-in HTML template for this component",
+            ));
+        }
+        safe_dir(&dir)?;
+        let path = dir.join("template.html");
+        fs::File::create_new(&path)?.write_all(crate::units::markup::source(name).as_bytes())?;
+        println!("Exported {}", path.display());
         return Ok(());
     }
     let mut exports = vec![];

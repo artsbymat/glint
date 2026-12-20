@@ -100,6 +100,11 @@ glint component eject footer --style
 glint component eject graph --script
 glint component eject explorer --style
 
+# Eject HTML used during a site build
+glint component eject article-title --html
+glint component eject page-shell --html
+glint component eject 404 --html
+
 # Eject the Open Graph card template into themes/<theme>/og.yaml and themes/<theme>/og/
 glint component eject og
 glint component eject og --html
@@ -109,7 +114,9 @@ glint component reset search
 glint component reset search -y
 ```
 
-Ejected files match the active theme. Glint preserves existing local files.
+Ejected styles and scripts match the active theme. Glint preserves existing local
+files. See [[markup-and-widgets|HTML templates and local widgets]] for available
+templates, template fields, and the markup expected by built-in scripts.
 
 ## `glint plugin`
 
@@ -121,7 +128,7 @@ glint plugin create my-widget
 
 This creates `./plugins/my-widget/` containing:
 
-- `plugin.yaml`. Plugin metadata and layout placement.
+- `plugin.yaml`. Plugin metadata and asset declarations.
 - `style.scss`. Component styles.
 - `script.js`. Client-side JavaScript.
 
@@ -131,3 +138,7 @@ Activate it in `glint.config.yaml` under `plugins`:
 plugins:
   ./plugins/my-widget: true
 ```
+
+Use `glint plugin create my-widget --widget` to add an HTML template and default
+placement to the scaffold. Glint renders the HTML during the build and loads
+the declared browser assets on the generated site.
