@@ -7,7 +7,6 @@ use cosmic_text::{
     Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight, Wrap, fontdb,
 };
 use image::codecs::jpeg::JpegEncoder;
-use image::codecs::webp::WebPEncoder;
 use image::{ColorType, ImageEncoder};
 use resvg::tiny_skia::Pixmap;
 use resvg::usvg::{self, Options, Tree};
@@ -400,7 +399,7 @@ impl OgCache {
         worker: &mut Option<OgWorker>,
     ) -> io::Result<(Vec<u8>, Option<Fingerprint>)> {
         let mut digest = Sha256::new();
-        digest.update(b"og-v2");
+        digest.update(b"og-v4");
         digest.update(bank.font_hash);
         if let Some(icon) = &card.icon_png {
             digest.update(Sha256::digest(icon));
@@ -745,14 +744,22 @@ fn encode_image(
     height: u32,
     format: OgImageFormat,
 ) -> io::Result<Vec<u8>> {
-    let mut buf = Vec::new();
     match format {
         OgImageFormat::Webp => {
-            WebPEncoder::new_lossless(Cursor::new(&mut buf))
-                .write_image(rgba, width, height, ColorType::Rgba8.into())
-                .map_err(io::Error::other)?;
+            let mut config = webp::WebPConfig::new()
+                .map_err(|()| io::Error::other("initializing OG WebP encoder"))?;
+            config.lossless = 1;
+            config.exact = 1;
+            config.method = 3;
+            // In lossless mode, quality controls encoding effort.
+            config.quality = 75.0;
+            webp::Encoder::from_rgba(rgba, width, height)
+                .encode_advanced(&config)
+                .map(|encoded| encoded.to_vec())
+                .map_err(|err| io::Error::other(format!("encoding OG WebP: {err:?}")))
         }
         OgImageFormat::Jpeg => {
+            let mut buf = Vec::new();
             let mut rgb = Vec::with_capacity((width * height * 3) as usize);
             for px in rgba.as_chunks::<4>().0 {
                 rgb.extend_from_slice(&px[..3]);
@@ -760,14 +767,15 @@ fn encode_image(
             JpegEncoder::new_with_quality(Cursor::new(&mut buf), 85)
                 .write_image(&rgb, width, height, ColorType::Rgb8.into())
                 .map_err(io::Error::other)?;
+            Ok(buf)
         }
     }
-    Ok(buf)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::codecs::webp::WebPEncoder;
 
     #[test]
     fn renders_og_webp_and_jpeg_cards_at_exact_dimensions() {
@@ -797,6 +805,12 @@ mod tests {
         assert_eq!((decoded.width(), decoded.height()), (1200, 630));
 
         let img = decoded.to_rgba8();
+        let mut previous = Vec::new();
+        WebPEncoder::new_lossless(&mut previous)
+            .write_image(img.as_raw(), 1200, 630, ColorType::Rgba8.into())
+            .unwrap();
+        assert!(webp_bytes.len() < previous.len());
+        assert_eq!(image::load_from_memory(&previous).unwrap().to_rgba8(), img);
         let bg = img.get_pixel(0, 0).0;
         let non_bg = img.pixels().filter(|p| p.0 != bg).count();
         assert!(
