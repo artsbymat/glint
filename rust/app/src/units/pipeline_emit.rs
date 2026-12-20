@@ -3028,11 +3028,16 @@ pub(crate) fn build_with_phases(
                 page_type: markdown_page_type(&cfg, &meta.slug),
                 frontmatter: &meta.frontmatter,
             };
-            let hooks = (!cfg.build_hooks.is_empty()
-                && !encryption
-                    .as_ref()
-                    .is_some_and(|enc| enc.is_protected(&meta.slug)))
-            .then_some((&cfg.build_hooks, &page));
+            let protected = encryption
+                .as_ref()
+                .filter(|enc| enc.is_protected(&meta.slug));
+            let hooks = (!cfg.build_hooks.is_empty() && protected.is_none())
+                .then_some((&cfg.build_hooks, &page));
+            // Listed posts contribute their inline tags to the generated tag pages.
+            let listed = match protected {
+                Some(enc) => !enc.is_unlisted(&meta.frontmatter)?,
+                None => !unlisted(&cfg, &meta.frontmatter),
+            };
             let tr = transform_markdown_document_with_options(
                 &meta,
                 &graph,
@@ -3041,6 +3046,7 @@ pub(crate) fn build_with_phases(
                 &cfg.raw_config,
                 &syntax_cfg,
                 &latex_cfg,
+                listed,
                 hooks,
             )?;
             let names = if session.is_some() {
@@ -3199,6 +3205,7 @@ pub(crate) fn build_with_phases(
                 &cfg.raw_config,
                 &syntax_cfg,
                 &latex_cfg,
+                !doc.unlisted,
                 None,
             )?;
             // Only the referencing page needs this tree. Keep the target's published body.

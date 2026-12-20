@@ -5708,21 +5708,22 @@ async function zr() {
         let A = E.target.value;
         We = A;
         let I = Au(A);
-        I !== null ? j(I) : v();
+        if (I === null) v();
         let P = Ye(A),
           G = P.query !== "" || P.tags.length > 0;
-        if (
-          (F(G), (Zt = P.tags.length > 0 && !P.query ? "tags" : "basic"), !G)
-        ) {
+        F(G);
+        Zt = !P.query && (I !== null || P.tags.length > 0) ? "tags" : "basic";
+        if (!G) {
           (he(c), f && he(f), (O = null));
-          return;
+          if (I === null) return;
         }
         if (!Ze) {
-          c.textContent = "Preparing search…";
+          if (G) c.textContent = "Preparing search…";
           await Xr();
           if (!isCurrentSearch || u.value !== A || !n.isConnected || !n.classList.contains("active")) return;
-          if (I !== null) j(I);
         }
+        if (I !== null) j(I);
+        if (!G) return;
         let Y;
         P.query
           ? (Y = await yt.searchAsync({

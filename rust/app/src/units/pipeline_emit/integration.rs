@@ -31,6 +31,58 @@ fn repo() -> PathBuf {
 }
 
 #[test]
+fn inline_tags_link_to_their_generated_pages() {
+    let temp = Temp::new("inline-tags");
+    let content = temp.0.join("content");
+    fs::create_dir(content.join("notes")).unwrap();
+    fs::write(
+        content.join("notes/post.md"),
+        "---\ntags: [frontmatter]\npublish: true\n---\n\nSee #topic and #topic/detail. Ignore `#code`.\n",
+    )
+    .unwrap();
+    fs::write(
+        content.join("unlisted.md"),
+        "---\nunlisted: true\npublish: true\n---\n\nSee #frontmatter and #unlisted-only.\n",
+    )
+    .unwrap();
+    let mut spec = fixture_spec(&repo(), &content);
+    spec.no_og = true;
+    let output = temp.0.join("public");
+    build_project_end_to_end(&spec, &output, None).unwrap();
+
+    let post = fs::read_to_string(output.join("notes/post.html")).unwrap();
+    let body = post.split_once("markdown-preview-view").unwrap().1;
+    for (tag, path) in [
+        ("topic", "tags/topic/index.html"),
+        ("topic/detail", "tags/topic/detail.html"),
+    ] {
+        assert!(body.contains(&format!("href=\"../tags/{tag}\"")), "{tag}");
+        let listing = fs::read_to_string(output.join(path)).unwrap();
+        assert!(listing.contains("notes/post"), "{path}");
+    }
+    assert!(!output.join("tags/code.html").exists());
+    assert!(!output.join("tags/unlisted-only.html").exists());
+    let unlisted = fs::read_to_string(output.join("unlisted.html")).unwrap();
+    assert!(unlisted.contains("href=\"./tags/frontmatter\""));
+    assert!(!unlisted.contains("href=\"./tags/unlisted-only\""));
+
+    let mut config: Value =
+        serde_yaml::from_str(&fs::read_to_string(&spec.config_path).unwrap()).unwrap();
+    for plugin in config["plugins"].as_array_mut().unwrap() {
+        if plugin["source"] == "@quartz-community/tag-page" {
+            plugin["enabled"] = false.into();
+        }
+    }
+    spec.config_path = temp.0.join("glint.config.yaml");
+    fs::write(&spec.config_path, serde_yaml::to_string(&config).unwrap()).unwrap();
+    let disabled = temp.0.join("disabled");
+    build_project_end_to_end(&spec, &disabled, None).unwrap();
+    let post = fs::read_to_string(disabled.join("notes/post.html")).unwrap();
+    assert!(post.contains(r#"<span class="tag-link tag">topic</span>"#));
+    assert!(!disabled.join("tags/topic/index.html").exists());
+}
+
+#[test]
 fn listing_pages_keep_their_authored_table_of_contents() {
     let temp = Temp::new("listing-toc");
     let repo = repo();

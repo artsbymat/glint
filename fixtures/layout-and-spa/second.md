@@ -1,6 +1,7 @@
 ---
 title: Second example
 publish: true
+tags: [layout, examples/second]
 ---
 
 ## Second page

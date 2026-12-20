@@ -8,6 +8,7 @@ const origin = new URL(base).origin;
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+  page.setDefaultTimeout(10000);
   await page.route("**/*", (route) =>
     new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
   );
@@ -35,6 +36,21 @@ try {
   }
 
   await page.setViewportSize({ width: 1200, height: 900 });
+  await page.keyboard.press("ControlOrMeta+Shift+K");
+  const tagSearch = page.locator(".search-container.active");
+  const searchInput = tagSearch.locator(".search-bar");
+  assert.equal(await searchInput.inputValue(), "#");
+  await tagSearch.getByRole("option", { name: "#examples/second", exact: true }).click();
+  assert.equal(await searchInput.inputValue(), "#examples/second ");
+  const results = tagSearch.locator(".result-card:not(.no-match)");
+  await results.filter({ hasText: "Second example" }).waitFor();
+  assert.equal(await results.count(), 1);
+  await searchInput.fill("Second #layout");
+  await results.locator(".match-tag").filter({ hasText: "#layout" }).waitFor();
+  assert.equal(await results.count(), 1);
+  await page.keyboard.press("Escape");
+  await tagSearch.getByRole("option").first().waitFor({ state: "hidden" });
+  await page.keyboard.press("Escape");
   await page.locator(".search-button").click();
   const search = page.locator(".search-container.active .search-space");
   await search.waitFor();
@@ -98,6 +114,13 @@ try {
     new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
   );
   await mobile.goto(base);
+  await mobile.locator(".search-button").tap();
+  const mobileSearch = mobile.locator(".search-container.active");
+  await mobileSearch.locator(".search-bar").fill("#");
+  await mobileSearch.getByRole("option", { name: "#layout", exact: true }).tap();
+  await mobileSearch.locator(".result-card").filter({ hasText: "Second example" }).waitFor();
+  await mobile.keyboard.press("Escape");
+
   const mobileToggle = mobile.locator(".mobile-explorer");
   await mobileToggle.tap();
   assert.equal(await mobileToggle.getAttribute("aria-expanded"), "true");
@@ -110,7 +133,7 @@ try {
   assert.equal(await mobile.locator("html").evaluate((root) =>
     root.classList.contains("mobile-no-scroll")), false);
 
-  console.log("Responsive layout, Search, SPA head preservation, and mobile Explorer passed");
+  console.log("Responsive layout, text and tag search, SPA head preservation, and mobile Explorer passed");
 } finally {
   await browser.close();
 }

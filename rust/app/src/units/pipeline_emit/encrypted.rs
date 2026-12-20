@@ -87,6 +87,13 @@ impl Encryption {
         self.passwords.contains_key(slug)
     }
 
+    pub(super) fn is_unlisted(&self, frontmatter: &Map<String, Value>) -> io::Result<bool> {
+        let state = call_json(publish(
+            json!(["encrypted", frontmatter, self.unlist]).to_string(),
+        ))?;
+        Ok(state["unlisted"] == true)
+    }
+
     pub(super) fn mark(&mut self, doc: &mut SiteDoc, refs: &[String]) -> io::Result<()> {
         if let Some(pw) = refs
             .iter()
@@ -99,11 +106,8 @@ impl Encryption {
         if !self.passwords.contains_key(&doc.slug) {
             return Ok(());
         }
-        let state = call_json(publish(
-            json!(["encrypted", doc.frontmatter, self.unlist]).to_string(),
-        ))?;
+        doc.unlisted = self.is_unlisted(&doc.frontmatter)?;
         doc.encrypted = true;
-        doc.unlisted = state["unlisted"] == true;
         doc.page_text.clear();
         doc.description.clear();
         doc.frontmatter.remove("description");

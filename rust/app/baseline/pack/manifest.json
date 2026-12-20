@@ -5,7 +5,7 @@
   "named": {
     "component.css": "component-67998d85.css",
     "index.css": "index-3e272c7b.css",
-    "postscript.js": "postscript-063800ea.js",
+    "postscript.js": "postscript-40f10943.js",
     "prescript.js": "prescript-5f9730b1.js"
   },
   "prescriptOwners": [
@@ -22,7 +22,7 @@
     "static/scripts/script-14-f21363ca.js": "core:prefetch",
     "static/scripts/script-15-1f843864.js": "core:spa",
     "static/scripts/script-2-1602937e.js": "plugin:canvas-page",
-    "static/scripts/script-3-db2d6847.js": "plugin:search",
+    "static/scripts/script-3-be93bdc8.js": "plugin:search",
     "static/scripts/script-4-7e986bbb.js": "plugin:explorer",
     "static/scripts/script-5-55609f05.js": "plugin:explorer",
     "static/scripts/script-6-3c22bd59.js": "plugin:graph",
@@ -85,7 +85,7 @@
   "files": {
     "component-67998d85.css": "67998d8509228affe764ec588754b6b102990bb15983965419775fc23f9e8561",
     "index-3e272c7b.css": "3e272c7b67a7f63f2b0c8471ba16bc2b781a594f20fe2816d7f372932e19663e",
-    "postscript-063800ea.js": "063800ea79fabee9d61424aae1306fa16a7e0214e12b8e8a23afdcd9832730d4",
+    "postscript-40f10943.js": "40f10943fc5fdfe65cfb64d1ad2a9f8fc2b4cfe19499af735263f1e9ce71057b",
     "prescript-5f9730b1.js": "5f9730b13f33d6ab4c057bc529fb9ea2386e60ebe6170554522d2797e713d43d",
     "static/resource-after-4d17ca64.js": "4d17ca64cc0a4dec92c80033cf1844034a78d600cb8859e169457021e6e3c628",
     "static/resource-after-839fec2f.js": "839fec2fb87032b54ce3bfd8b94c20f7309e1878e8b0955eb457acf82c83bbca",
@@ -107,7 +107,7 @@
     "static/scripts/script-14-f21363ca.js": "f21363ca8fb1049bbf8b0c27b1ac18997de7365f12973624d2653361fc83f668",
     "static/scripts/script-15-1f843864.js": "1f843864bf4ae93ac79302df6aeafa055792ca0e7a41a0d05c8184a95b5cce52",
     "static/scripts/script-2-1602937e.js": "1602937e9455dd12b2d2c310fa9feb040d2de441bfd4f0e8eade3b42de4dde21",
-    "static/scripts/script-3-db2d6847.js": "db2d6847296aeb5a0c6e63323ac94e34e17437667cf1dec3ab2045dcad6e1405",
+    "static/scripts/script-3-be93bdc8.js": "be93bdc8ae4a3f8bd9fa9c6da9aeaf44612bf0aeda335ee5dd979ba4c8afcae9",
     "static/scripts/script-4-7e986bbb.js": "7e986bbb9110a01f63d0f3485efa43060c953e2f0c951aaf3b0ba2d74dbab616",
     "static/scripts/script-5-55609f05.js": "55609f0518965a02aab54a9bffcbfa7ed720e4b6c4cd6b2c1e4f78955daaa275",
     "static/scripts/script-6-3c22bd59.js": "3c22bd5961ab11bce4fb4bb789e6e69751c1e924e1665e9554de92e1194b1131",

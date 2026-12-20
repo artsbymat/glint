@@ -121,11 +121,27 @@ fn html_escape_attr_simple(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
+enum InlineTagLinks<'a> {
+    Published,
+    Existing(&'a HashSet<String>),
+    Disabled,
+}
+
+impl InlineTagLinks<'_> {
+    fn exists(&self, tag: &str) -> bool {
+        match self {
+            Self::Published => !tag.is_empty(),
+            Self::Existing(tags) => tags.contains(tag),
+            Self::Disabled => false,
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn transform_mdast(
     node: Value,
     base_url_prefix: &str,
-    known_tags: &HashSet<String>,
+    tag_links: &InlineTagLinks,
     all_slugs: &SlugIndex,
     collected_tags: &mut Vec<String>,
     has_math: &mut bool,
@@ -143,7 +159,7 @@ fn transform_mdast(
             let children = transform_children(
                 &node["children"],
                 base_url_prefix,
-                known_tags,
+                tag_links,
                 all_slugs,
                 collected_tags,
                 has_math,
@@ -183,7 +199,7 @@ fn transform_mdast(
                 let title_kids = transform_children(
                     &node["children"][0]["children"],
                     base_url_prefix,
-                    known_tags,
+                    tag_links,
                     all_slugs,
                     collected_tags,
                     has_math,
@@ -219,7 +235,7 @@ fn transform_mdast(
                     if let Some(next) = transform_mdast(
                         ch.clone(),
                         base_url_prefix,
-                        known_tags,
+                        tag_links,
                         all_slugs,
                         collected_tags,
                         has_math,
@@ -346,7 +362,7 @@ fn transform_mdast(
                 .filter(|s| !s.is_empty())
                 .collect::<Vec<_>>()
                 .join("/");
-            let exists = known_tags.contains(&tag_slug);
+            let exists = tag_links.exists(&tag_slug);
             let res = hast_rs::port::hast_value(json!([
                 "tag",
                 node,
@@ -465,7 +481,7 @@ fn transform_mdast(
                 next["children"] = Value::Array(transform_children(
                     &next["children"],
                     base_url_prefix,
-                    known_tags,
+                    tag_links,
                     all_slugs,
                     collected_tags,
                     has_math,
@@ -486,7 +502,7 @@ fn transform_mdast(
 fn transform_children(
     children: &Value,
     base_url_prefix: &str,
-    known_tags: &HashSet<String>,
+    tag_links: &InlineTagLinks,
     all_slugs: &SlugIndex,
     collected_tags: &mut Vec<String>,
     has_math: &mut bool,
@@ -505,7 +521,7 @@ fn transform_children(
                     transform_mdast(
                         c.clone(),
                         base_url_prefix,
-                        known_tags,
+                        tag_links,
                         all_slugs,
                         collected_tags,
                         has_math,
@@ -2432,6 +2448,7 @@ pub fn transform_markdown_document_with_syntax(
         &Value::Null,
         syntax_cfg,
         &latex_cfg,
+        false,
         None,
     )
 }
@@ -2469,6 +2486,7 @@ pub fn transform_markdown_document_with_options(
     config: &Value,
     syntax_cfg: &SyntaxHighlightConfig,
     latex_cfg: &LatexConfig,
+    publishes_inline_tags: bool,
     hooks: Option<(
         &super::build_hooks::BuildHooks,
         &super::build_hooks::HookPage<'_>,
@@ -2495,6 +2513,11 @@ pub fn transform_markdown_document_with_options(
         })
     };
     let active = |name| entries.is_none() || enabled_plugin(name).is_some();
+    let tag_links = match (active("tag-page"), publishes_inline_tags) {
+        (true, true) => InlineTagLinks::Published,
+        (true, false) => InlineTagLinks::Existing(known_tags),
+        (false, _) => InlineTagLinks::Disabled,
+    };
     let ofm_plugin = enabled_plugin("obsidian-flavored-markdown");
     let ofm = entries.is_none() || ofm_plugin.is_some();
     let gfm = active("github-flavored-markdown");
@@ -2614,7 +2637,7 @@ pub fn transform_markdown_document_with_options(
     let transformed_mdast = transform_mdast(
         mdast,
         &base_url_prefix,
-        known_tags,
+        &tag_links,
         &slug_graph.slugs,
         &mut collected_tags,
         &mut has_math,
@@ -2633,7 +2656,7 @@ pub fn transform_markdown_document_with_options(
     let transformed_for_text = transform_mdast(
         mdast_before_math,
         &base_url_prefix,
-        known_tags,
+        &tag_links,
         &slug_graph.slugs,
         &mut dummy_tags,
         &mut dummy_math,

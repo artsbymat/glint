@@ -261,6 +261,7 @@ fn canvas(
                     raw_config,
                     &syntax_cfg,
                     &latex_cfg,
+                    false,
                     None,
                 )?;
                 let body = scoped_html(&hast_to_html(&tr.hast), &format!("node-{id}--"), "");
@@ -334,6 +335,7 @@ fn canvas(
                                     raw_config,
                                     &syntax_cfg,
                                     &latex_cfg,
+                                    !d.unlisted,
                                     None,
                                 )?
                                 .body_html;
