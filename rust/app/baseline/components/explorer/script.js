@@ -793,13 +793,13 @@ async function de(e) {
       bindExplorer(l);
       const existing = explorerViews.get(D);
       const preserved = preservedExplorers.delete(l);
+      if (e.type === "nav") De(l, document.documentElement);
       if (e.type === "nav" && preserved && existing) {
         updateExplorer(existing, t);
         continue;
       }
       explorerViews.delete(D);
       const end = W(D);
-      if (e.type === "nav") De(l, document.documentElement);
       const { folderDefaultState, useSavedState } = O(l.dataset);
       const tree = await explorerTree(l.dataset.dataFns, l.dataset.rootFolder);
       if (u !== Fe || !D.isConnected) return;

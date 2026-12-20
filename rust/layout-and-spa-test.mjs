@@ -89,7 +89,28 @@ try {
     document.head.querySelectorAll('link[rel="canonical"]').length === 1,
   ), "External node survives a second navigation without duplicate page metadata");
 
-  console.log("Responsive layout, Search, and SPA head preservation passed");
+  const mobile = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  await mobile.route("**/*", (route) =>
+    new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
+  );
+  await mobile.goto(base);
+  const mobileToggle = mobile.locator(".mobile-explorer");
+  await mobileToggle.tap();
+  assert.equal(await mobileToggle.getAttribute("aria-expanded"), "true");
+  await mobile.locator(".explorer-ul").getByRole("link", { name: "Second example" }).tap();
+  await mobile.waitForFunction(() => document.title.includes("Second example"));
+  assert.equal(await mobileToggle.getAttribute("aria-expanded"), "false",
+    "Explorer closes after mobile SPA navigation");
+  assert.equal(await mobile.locator(".explorer").evaluate((panel) =>
+    panel.classList.contains("collapsed")), true);
+  assert.equal(await mobile.locator("html").evaluate((root) =>
+    root.classList.contains("mobile-no-scroll")), false);
+
+  console.log("Responsive layout, Search, SPA head preservation, and mobile Explorer passed");
 } finally {
   await browser.close();
 }
