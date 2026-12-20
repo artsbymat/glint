@@ -301,11 +301,11 @@ function P(e) {
 }
 function Q(e) {
   let u = [e];
-  for (; u.length;) {
-    let t = u.shift(),
+  for (let index = 0; index < u.length; index++) {
+    let t = u[index],
       n = t.data && !Pe(t.data) ? P(t.data) : void 0;
     if (n) return n.split("/").slice(0, e.slugSegments.length).join("/");
-    u.push(...t.children);
+    for (const child of t.children) u.push(child);
   }
 }
 var v = class e {
@@ -380,9 +380,6 @@ var v = class e {
 };
 function X(e, u, t) {
   return e ? (e === u ? !0 : C(e) === t) : !1;
-}
-function ee(e, u) {
-  return !e || !u ? !1 : e === u ? !0 : C(e) === C(u);
 }
 function ue(e, u) {
   if (!u) return u;
@@ -463,16 +460,14 @@ function oe(e) {
   }
   return null;
 }
-function W(e) {
-  let u = e.querySelector(":scope > .overflow-end");
-  for (let t of Array.from(e.children)) t !== u && t.remove();
-  return (
-    u ||
-      ((u = document.createElement("li")),
-      (u.className = "overflow-end"),
-      e.appendChild(u)),
-    u
-  );
+function W(list) {
+  let end = list.querySelector(":scope > .overflow-end");
+  if (!end) {
+    end = document.createElement("li");
+    end.className = "overflow-end";
+  }
+  list.replaceChildren(end);
+  return end;
 }
 function q(e) {
   return e.map((u) => (u ? (oe(u)?.scrollTop ?? null) : null));
@@ -547,7 +542,7 @@ function De(e, u, t = He) {
   }
 }
 var We = (e) => e.slugSegment !== "tags";
-async function qe(e, u, t) {
+async function prepareTree(e, u) {
   try {
     let n = await fetchData;
     if (!n) return (console.error("[Explorer] No data received"), null);
@@ -555,8 +550,7 @@ async function qe(e, u, t) {
       o = Object.entries(r);
     if (o.length === 0)
       return (console.warn("[Explorer] No content entries found"), null);
-    let i = ue(o, t),
-      l = Y(v.fromEntries(o), u);
+    let l = Y(v.fromEntries(o), u);
     if (!l)
       return (
         console.warn(`[Explorer] rootFolder "${u}": no such folder`),
@@ -581,12 +575,39 @@ async function qe(e, u, t) {
       }
     return {
       trie: K(l, { sortFn: D, filterFn: s, mapFn: f }, c),
-      fallbackSlug: i,
+      entries: o,
     };
   } catch (n) {
     return (console.error("Error building file trie:", n), null);
   }
 }
+const trees = new Map();
+const folderContents = new WeakMap();
+const boundExplorers = new WeakSet();
+const explorerViews = new WeakMap();
+const preservedExplorers = new WeakSet();
+
+function explorerTree(options, root) {
+  const key = JSON.stringify([options, root]);
+  if (!trees.has(key)) trees.set(key, prepareTree(options, root));
+  return trees.get(key);
+}
+
+document.addEventListener("content-index-updated", () => trees.clear());
+
+// Give input and paint a chance to run while listing large open folders.
+async function renderRows(rows, isCurrent) {
+  let deadline = performance.now() + 8;
+  for (const row of rows) {
+    if (!isCurrent()) return;
+    row();
+    if (performance.now() >= deadline) {
+      await (globalThis.scheduler?.yield?.() ?? new Promise(resolve => setTimeout(resolve, 0)));
+      deadline = performance.now() + 8;
+    }
+  }
+}
+
 function ce(e) {
   let u = e?.nextElementSibling,
     t = e?.parentElement;
@@ -599,6 +620,7 @@ function j(e) {
   let u = e?.nextElementSibling;
   if (!u) return;
   (u.classList.toggle("open"), ce(e));
+  if (u.classList.contains("open")) folderContents.get(e)?.();
   let t = !u.classList.contains("open"),
     n = e.dataset.folderpath,
     { useSavedState: r } = O(e.closest(".explorer")?.dataset ?? {});
@@ -629,54 +651,124 @@ function Ie(e) {
   return !!D && !u.contains(D) && e.contains(D);
 }
 var Fe = 0;
-function ae(e, u, t, n, r, o = "", i, l = new Set()) {
-  let D = i?.folder,
-    s = i?.file;
-  if (!D || !s) return;
-  let f = o ? o + "/" + e.slugSegment : e.slugSegment;
-  if (e.isFolder) {
-    let c = D.content.cloneNode(!0),
-      F = c.querySelector(".folder-container"),
-      p = c.querySelector(".folder-button"),
-      A = c.querySelector(".folder-title"),
-      y = c.querySelector(".folder-outer"),
-      h = c.querySelector(".content");
-    if (
-      (A && (A.textContent = e.displayName || e.slugSegment),
-      F && ((F.dataset.folderpath = e.slug), (F.dataset.path = Q(e) ?? f)),
-      n === "link" && p)
-    ) {
-      let g = document.createElement("a");
-      g.className = p.className;
-      let T = C(e.slug);
-      ((g.href = N(T || "")),
-        A ? g.appendChild(A) : (g.textContent = e.displayName || e.slugSegment),
-        p.replaceWith(g),
-        (p = g));
-    }
-    if (
-      ((!ne(r.states, e.slug, r.folderDefaultState) || l.has(e)) &&
-        y &&
-        y.classList.add("open"),
-      ce(F),
-      e.children && e.children.length > 0 && h)
-    )
-      for (let g of e.children) ae(g, h, t, n, r, f, i, l);
-    u.appendChild(c);
-  } else if (e.data) {
-    let c = s.content.cloneNode(!0),
-      F = c.querySelector("a");
-    if (F) {
-      F.href = N(e.data.slug);
-      let p = P(e.data);
-      p && (F.dataset.path = p);
-      let A = F.querySelector(".nav-file-title-content") ?? F;
-      ((A.textContent = e.displayName || e.slugSegment),
-        ee(e.data.slug, t) && F.classList.add("active", "is-active"));
-    }
-    u.appendChild(c);
+function* explorerRows(nodes, append, context, parentPath = "") {
+  const { behavior, state, templates, folders, links, isCurrent } = context;
+  if (!templates.folder || !templates.file) return;
+  for (const node of nodes) {
+    let openChildren;
+    yield () => {
+      const path = parentPath ? parentPath + "/" + node.slugSegment : node.slugSegment;
+      if (node.isFolder) {
+        const row = templates.folder.content.cloneNode(true);
+        const folder = row.querySelector(".folder-container");
+        const button = row.querySelector(".folder-button");
+        const title = row.querySelector(".folder-title");
+        const outer = row.querySelector(".folder-outer");
+        const content = row.querySelector(".content");
+        if (title) title.textContent = node.displayName || node.slugSegment;
+        if (folder) {
+          folder.dataset.folderpath = node.slug;
+          folder.dataset.path = Q(node) ?? path;
+          folders.set(node, folder);
+        }
+        if (behavior === "link" && button) {
+          const link = document.createElement("a");
+          link.className = button.className;
+          link.href = N(C(node.slug) || "");
+          if (title) link.appendChild(title);
+          else link.textContent = node.displayName || node.slugSegment;
+          button.replaceWith(link);
+        }
+        const open = !ne(state.states, node.slug, state.folderDefaultState) || context.activeFolders.has(node);
+        if (open) outer?.classList.add("open");
+        ce(folder);
+        append(row);
+        if (content && node.children.length) {
+          const children = () => explorerRows(node.children, row => content.appendChild(row), context, path);
+          if (open) openChildren = children;
+          else if (folder) {
+            folderContents.set(folder, () => {
+              folderContents.delete(folder);
+              void renderRows(children(), () => isCurrent() && folder.isConnected);
+            });
+          }
+        }
+      } else if (node.data) {
+        const row = templates.file.content.cloneNode(true);
+        const link = row.querySelector("a");
+        if (link) {
+          link.href = N(node.data.slug);
+          const originalPath = P(node.data);
+          if (originalPath) link.dataset.path = originalPath;
+          const title = link.querySelector(".nav-file-title-content") ?? link;
+          title.textContent = node.displayName || node.slugSegment;
+          const slug = C(node.data.slug);
+          if (!links.has(slug)) links.set(slug, []);
+          links.get(slug).push(link);
+          if (slug === C(context.slug)) link.classList.add("active", "is-active");
+        }
+        append(row);
+      }
+    };
+    if (openChildren) yield* openChildren();
   }
 }
+
+function bindExplorer(explorer) {
+  if (boundExplorers.has(explorer)) return;
+  boundExplorers.add(explorer);
+  // The SPA morph can retain this panel when the destination renders the same explorer.
+  explorer.glintPreserve = incoming => {
+    const compatible =
+      incoming.matches("div.explorer") &&
+      incoming.querySelector(".explorer-ul")?.id === explorer.querySelector(".explorer-ul")?.id &&
+      Object.keys(incoming.dataset).length === Object.keys(explorer.dataset).length &&
+      Object.entries(incoming.dataset).every(([key, value]) => explorer.dataset[key] === value) &&
+      [".template-folder", ".template-file"].every(selector =>
+        incoming.querySelector(selector)?.innerHTML === explorer.querySelector(selector)?.innerHTML
+      );
+    if (compatible) preservedExplorers.add(explorer);
+    return compatible;
+  };
+  explorer.addEventListener("click", event => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (target.closest(".explorer-toggle")) {
+      const collapsed = explorer.classList.toggle("collapsed");
+      I(explorer, !collapsed);
+      document.documentElement.classList.toggle("mobile-no-scroll", !collapsed);
+      return;
+    }
+    const folder = target.closest(".folder-container");
+    if (!folder) return;
+    const icon = target.closest(".folder-icon");
+    const button = target.closest(".folder-button");
+    if (icon) event.preventDefault();
+    else if (!(button && (explorer.dataset.behavior || "collapse") !== "link")) {
+      if ((target.closest("a.folder-button") && !Ie(folder)) ||
+          event.ctrlKey || event.metaKey || event.shiftKey) return;
+      event.preventDefault();
+    }
+    event.stopPropagation();
+    j(folder);
+  });
+}
+
+function updateExplorer(view, slug) {
+  if (slug === view.slug) return;
+  for (const link of view.links.get(C(view.slug)) ?? []) link.classList.remove("active", "is-active");
+  view.slug = slug;
+  view.activeFolders = te(view.tree.trie, slug, ue(view.tree.entries, slug));
+  for (const folder of view.activeFolders) {
+    const row = view.folders.get(folder);
+    if (!row) continue;
+    row.nextElementSibling?.classList.add("open");
+    ce(row);
+    folderContents.get(row)?.();
+  }
+  for (const link of view.links.get(C(slug)) ?? []) link.classList.add("active", "is-active");
+}
+
 async function de(e) {
   let u = ++Fe;
   try {
@@ -698,81 +790,39 @@ async function de(e) {
         console.warn("[Explorer] No explorer-ul found");
         continue;
       }
-      W(D);
-      let s = l.dataset.dataFns,
-        f = l.dataset.behavior || "collapse",
-        { folderDefaultState: c, useSavedState: F } = O(l.dataset),
-        p = { states: R(o, F), folderDefaultState: c },
-        A = {
-          folder: l.querySelector("template.template-folder"),
-          file: l.querySelector("template.template-file"),
-        },
-        y = await qe(s, l.dataset.rootFolder, t),
-        h = y?.trie;
-      if (u === Fe) {
-        if (h && h.children && h.children.length > 0) {
-          let d = W(D),
-            E = te(h, t, y.fallbackSlug),
-            a = document.createDocumentFragment();
-          for (let m of h.children) ae(m, a, t, f, p, "", A, E);
-          d.before(a);
-        } else console.warn("[Explorer] No trie or empty children");
-        se(D, r[i]);
+      bindExplorer(l);
+      const existing = explorerViews.get(D);
+      const preserved = preservedExplorers.delete(l);
+      if (e.type === "nav" && preserved && existing) {
+        updateExplorer(existing, t);
+        continue;
       }
-      let S = [],
-        g = l.getElementsByClassName("explorer-toggle");
-      for (let d of g) {
-        let E = function () {
-          let a = this.closest(".explorer");
-          if (!a) return;
-          let m = a.classList.toggle("collapsed");
-          (I(a, !m),
-            m
-              ? document.documentElement.classList.remove("mobile-no-scroll")
-              : document.documentElement.classList.add("mobile-no-scroll"));
+      explorerViews.delete(D);
+      const end = W(D);
+      if (e.type === "nav") De(l, document.documentElement);
+      const { folderDefaultState, useSavedState } = O(l.dataset);
+      const tree = await explorerTree(l.dataset.dataFns, l.dataset.rootFolder);
+      if (u !== Fe || !D.isConnected) return;
+      if (tree?.trie.children.length) {
+        const context = {
+          slug: t,
+          behavior: l.dataset.behavior || "collapse",
+          state: { states: R(o, useSavedState), folderDefaultState },
+          templates: {
+            folder: l.querySelector("template.template-folder"),
+            file: l.querySelector("template.template-file"),
+          },
+          tree,
+          folders: new Map(),
+          links: new Map(),
+          activeFolders: te(tree.trie, t, ue(tree.entries, t)),
+          isCurrent: () => explorerViews.get(D) === context && D.isConnected,
         };
-        (d.addEventListener("click", E),
-          S.push(() => d.removeEventListener("click", E)));
-      }
-      let T = l.getElementsByClassName("folder-icon");
-      for (let d of T) {
-        let E = function (a) {
-          (a.stopPropagation(),
-            a.preventDefault(),
-            j(this.closest(".folder-container")));
-        };
-        (d.addEventListener("click", E),
-          S.push(() => d.removeEventListener("click", E)));
-      }
-      let fe = l.getElementsByClassName("folder-button");
-      for (let d of fe) {
-        let E = function (a) {
-          let m = this.closest(".folder-container");
-          !m ||
-            (l.dataset.behavior || "collapse") === "link" ||
-            (a.stopPropagation(), j(m));
-        };
-        (d.addEventListener("click", E),
-          S.push(() => d.removeEventListener("click", E)));
-      }
-      let Ee = l.getElementsByClassName("folder-container");
-      for (let d of Ee) {
-        let E = function (a) {
-          (a.target.closest?.("a.folder-button") && !Ie(this)) ||
-            a.ctrlKey ||
-            a.metaKey ||
-            a.shiftKey ||
-            (a.preventDefault(), a.stopPropagation(), j(this));
-        };
-        (d.addEventListener("click", E),
-          S.push(() => d.removeEventListener("click", E)));
-      }
-      typeof window < "u" &&
-        window.addCleanup &&
-        window.addCleanup(() => S.forEach((d) => d()));
+        explorerViews.set(D, context);
+        await renderRows(explorerRows(tree.trie.children, row => end.before(row), context), context.isCurrent);
+        if (context.isCurrent() && u === Fe) se(D, r[i]);
+      } else console.warn("[Explorer] No trie or empty children");
     }
-    for (let i of document.getElementsByClassName("explorer"))
-      De(i, document.documentElement);
   } catch (t) {
     console.error("[Explorer] Fatal error in nav handler:", t);
   }
@@ -780,8 +830,9 @@ async function de(e) {
 document.addEventListener("nav", de);
 document.addEventListener("render", de);
 document.addEventListener("prenav", () => {
-  let e = document.querySelectorAll("div.explorer");
-  ie(Array.from(e, (u) => u.querySelector(".explorer-ul")));
+  Fe++;
+  const lists = Array.from(document.querySelectorAll("div.explorer .explorer-ul"));
+  ie(lists);
 });
 
 document.addEventListener("nav", (e) => {

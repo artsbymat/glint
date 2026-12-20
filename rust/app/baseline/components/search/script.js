@@ -5437,6 +5437,8 @@ async function zr() {
       u = t.querySelector(".search-bar"),
       i = t.querySelector(".search-layout");
     if (!n || !r || !u || !i) continue;
+    let isCurrentSearch = true;
+    be(() => { isCurrentSearch = false; });
     let l = n.closest(".sidebar"),
       o = i.getAttribute("data-preview") === "true",
       s = i.getAttribute("data-field-priority"),
@@ -5715,6 +5717,12 @@ async function zr() {
           (he(c), f && he(f), (O = null));
           return;
         }
+        if (!Ze) {
+          c.textContent = "Preparing search…";
+          await Xr();
+          if (!isCurrentSearch || u.value !== A || !n.isConnected || !n.classList.contains("active")) return;
+          if (I !== null) j(I);
+        }
         let Y;
         P.query
           ? (Y = await yt.searchAsync({
@@ -5729,6 +5737,7 @@ async function zr() {
                 index: ["tags"],
               }))
             : (Y = []);
+        if (!isCurrentSearch || u.value !== A || !n.isConnected || !n.classList.contains("active")) return;
         let se = [...new Set(du(Y, a))].filter((ze) => {
             if (P.tags.length === 0) return !0;
             let an = Ge[ze];
@@ -5887,53 +5896,52 @@ function $r(e, t) {
     tags: Cu(u.tags, r.tags),
   };
 }
-async function Kr() {
-  if (!le) return;
-  let e = 0,
-    t = [],
-    n = new Set();
-  for (let r of Object.keys(le)) {
-    let u = le[r];
-    if (u) {
-      Ge[e] = r;
-      for (let i of u.tags || []) n.add(i);
-      (t.push(
-        yt.addAsync(e, {
-          id: e,
-          slug: r,
-          title: u.title || "",
-          content: u.content || "",
-          tags: u.tags || [],
-        }),
-      ),
-        e++);
+function searchEntry(entry) {
+  return entry && typeof entry.content === "string"
+    ? { ...entry, content: fu(entry.content) }
+    : entry;
+}
+
+async function buildSearchIndex() {
+  const entries = await fetchData;
+  le = Object.create(null);
+  const tags = new Set();
+  let deadline = performance.now() + 8;
+  for (const slug of Object.keys(entries)) {
+    const entry = searchEntry(entries[slug]);
+    if (!entry) continue;
+    const id = Ge.length;
+    Ge[id] = slug;
+    le[slug] = entry;
+    for (const tag of entry.tags || []) tags.add(tag);
+    yt.add(id, {
+      id,
+      slug,
+      title: entry.title || "",
+      content: entry.content || "",
+      tags: entry.tags || [],
+    });
+    if (performance.now() >= deadline) {
+      await (globalThis.scheduler?.yield?.() ?? new Promise(resolve => setTimeout(resolve, 0)));
+      deadline = performance.now() + 8;
     }
   }
-  (await Promise.all(t), (qe = [...n].sort()));
+  qe = [...tags].sort();
+  Ze = true;
 }
-function _u(e) {
-  let t = {};
-  for (let [n, r] of Object.entries(e))
-    t[n] =
-      r && typeof r.content == "string" ? { ...r, content: fu(r.content) } : r;
-  return t;
-}
-async function Vr() {
-  let e = await fetchData;
-  return _u(e);
-}
-var Ze = !1;
-async function Xr() {
-  Ze || ((le = await Vr()), await Kr(), (Ze = !0));
+
+let Ze = false;
+let searchIndex;
+function Xr() {
+  return searchIndex ??= buildSearchIndex();
 }
 async function Jr(e) {
   if (!Ze || !le) return 0;
-  e = _u(e);
   let t = new Set(qe),
     n = 0;
   for (let r of Object.keys(e)) {
     if (le[r]) continue;
-    let u = e[r];
+    let u = searchEntry(e[r]);
     if (!u) continue;
     let i = Ge.length;
     ((Ge[i] = r), (le[r] = u));
@@ -5951,12 +5959,13 @@ async function Jr(e) {
 }
 document.addEventListener("content-index-updated", (e) => {
   let t = e.detail;
-  if (!Ze || !le) return;
+  if (!searchIndex) return;
   let n = t?.slugs;
   !Array.isArray(n) ||
     n.length === 0 ||
     (async () => {
       try {
+        await searchIndex;
         let r = await fetchData;
         if (!r || typeof r != "object") return;
         let u = r.content && typeof r.content == "object" ? r.content : r,
@@ -6037,7 +6046,7 @@ function Yr() {
     }));
 }
 async function xu() {
-  (Wr(), await Xr(), await zr(), Yr());
+  (Wr(), await zr(), Yr());
 }
 document.addEventListener("nav", xu);
 document.addEventListener("render", xu);

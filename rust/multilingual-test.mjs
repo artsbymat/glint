@@ -60,7 +60,14 @@ try {
   async function checkLanguage(lang, searchTitle, ownTopic, otherTopic) {
     assert.equal(await page.locator("html").getAttribute("lang"), lang);
     const explorer = page.locator(".explorer-content").first();
-    await explorer.getByRole("link", { name: ownTopic, exact: true, includeHidden: true }).waitFor({ state: "attached" });
+    const ownLink = explorer.getByRole("link", { name: ownTopic, exact: true });
+    if (lang === "en-US") {
+      const folder = explorer.locator('.folder-container[data-folderpath="en/guide/index"]');
+      await folder.waitFor();
+      assert.equal(await ownLink.count(), 0);
+      await folder.locator(".folder-icon").click();
+    }
+    await ownLink.waitFor();
     assert.equal(await explorer.getByRole("link", { name: otherTopic, exact: true, includeHidden: true }).count(), 0);
     await page.locator(".search-button").first().click();
     await page.locator(".search-bar").fill("fixtureneedle");
