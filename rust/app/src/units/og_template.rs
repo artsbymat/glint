@@ -162,10 +162,10 @@ impl Template {
         {
             let mut fonts = bank.fonts.clone();
             if self.quartz_body {
-                fonts[0] = Arc::new(include_bytes!("fonts/SourceSansPro-Regular.ttf").to_vec());
+                fonts[0] = Arc::new(include_bytes!("og_fonts/SourceSansPro-Regular.ttf").to_vec());
             }
             if self.quartz_title {
-                fonts[1] = Arc::new(include_bytes!("fonts/SchibstedGrotesk-Bold.ttf").to_vec());
+                fonts[1] = Arc::new(include_bytes!("og_fonts/SchibstedGrotesk-Bold.ttf").to_vec());
             }
             for (i, file) in [&self.body_font, &self.title_font].into_iter().enumerate() {
                 if let Some(name) = file {

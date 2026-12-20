@@ -23,7 +23,7 @@ try {
   ]) {
     await page.setViewportSize({ width, height: 900 });
     const layout = await page.evaluate(() => {
-      const grid = getComputedStyle(document.querySelector("#quartz-body"));
+      const grid = getComputedStyle(document.querySelector("#glint-body"));
       return [
         grid.gridTemplateAreas.match(/"([^"]+)"/)?.[1].split(" ").length,
         grid.gridTemplateColumns.split(" ").length,

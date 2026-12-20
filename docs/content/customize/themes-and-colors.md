@@ -34,7 +34,7 @@ Built-in theme names include:
 
 The built-in palettes share Glint’s styles, typography, and social card template. Existing projects with `theme.name: quartz` or an empty or omitted theme name continue to use the compatibility design.
 
-Glint builds offline by default. With `fontOrigin: googleFonts` and `cdnCaching: true`, readers’ browsers load the fonts from Google. Set `configuration.theme.cdnCaching: false` to self-host Google Fonts. Glint uses bundled files for the matching Quartz font set and downloads other requested families with `curl` during the build. This is the only setting that allows a regular build to download fonts.
+Glint builds offline by default. With `fontOrigin: googleFonts` and `cdnCaching: true`, readers’ browsers load the fonts from Google. Set `configuration.theme.cdnCaching: false` to self-host Google Fonts. Glint bundles the default web fonts as WOFF2 files for self-hosting without a download. The default set uses Plus Jakarta Sans for headings, Inter for body text, and JetBrains Mono for code. Other requested families can be downloaded with `curl` during an explicit self-hosted build. This is the only setting that allows a regular build to download fonts.
 
 Set `fontOrigin: local` to serve fonts locally. Use `theme.overrides` or inline `theme.colors` to change individual color tokens.
 

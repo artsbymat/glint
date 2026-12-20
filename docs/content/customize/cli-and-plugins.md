@@ -109,7 +109,7 @@ glint component eject 404 --html
 glint component eject og
 glint component eject og --html
 
-# Restore a component back to built-in defaults (backs up local files to .quartz/backups/)
+# Restore a component back to built-in defaults (backs up local files to .glint/backups/)
 glint component reset search
 glint component reset search -y
 ```

@@ -16,7 +16,7 @@ function updateExplorerItems() {
 }
 
 function markCurrentFolder() {
-  const isFolderPage = document.querySelector('.center > [data-quartz-plugin="folder-page"]');
+  const isFolderPage = document.querySelector('.center > [data-glint-plugin="folder-page"]');
   const currentPath = isFolderPage ? document.body.dataset.slug : undefined;
 
   for (const folder of document.querySelectorAll(".explorer-ul .folder-container[data-folderpath]")) {

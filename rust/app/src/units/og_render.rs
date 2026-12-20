@@ -368,7 +368,7 @@ impl OgCache {
     pub(crate) fn new(root: &Path) -> Self {
         Self {
             root: root.to_owned(),
-            disk: root.parent().unwrap_or(root).join(".quartz/cache/og"),
+            disk: root.parent().unwrap_or(root).join(".glint/cache/og"),
             entries: HashMap::new(),
             #[cfg(test)]
             hits: 0,

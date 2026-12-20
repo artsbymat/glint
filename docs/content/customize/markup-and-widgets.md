@@ -82,7 +82,7 @@ when rebuilding a component.
 
 | Feature | Markup to retain |
 | --- | --- |
-| SPA and navigation | The body `data-slug` and `data-basepath`, `#quartz-root`, `#quartz-body`, frame attributes, and generated head and scripts |
+| SPA and navigation | The body `data-slug` and `data-basepath`, `#glint-root`, `#glint-body`, frame attributes, and generated head and scripts |
 | Sidebar and responsive layout | `.left.sidebar`, `.right.sidebar`, `.center`, and sidebar mode attributes where applicable |
 | Search and popovers | `.search-button`, `.search-container`, `.search-bar`, `.search-layout`, and page `.popover-hint` roots |
 | Explorer and graph | Explorer toggle buttons, matching controls and list IDs, `.graph-container` with its data attributes, and the global graph controls |

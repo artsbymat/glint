@@ -82,8 +82,10 @@ over any placement. A nonempty region list moves the named components to that
 region and orders them ahead of components using their regular positions.
 An empty list clears the region.
 
-Content, folder, tag, and Bases pages support all six regions. Canvas supports
-`left` for its sidebar, and the 404 page supports the footer and local widgets in
+Content, folder, tag, and regular Bases pages support all six regions.
+Standalone Bases files with a map view use the fullscreen Canvas frame with
+a toggleable sidebar and use the Bases layout overrides. Embedded maps keep
+their inline layout. Canvas and fullscreen Bases pages support `left` for their sidebars, and the 404 page supports the footer and local widgets in
 `footer`. A global component position applies wherever that region exists.
 Use a page-type position to place a component in another available region.
 Folder and tag pages omit reader mode, graph, and backlinks by default. To

@@ -1,3 +1,5 @@
 public/
-.quartz-preview-*/
+.glint-preview-*/
+.glint/
+# Build data from older Glint versions
 .quartz/

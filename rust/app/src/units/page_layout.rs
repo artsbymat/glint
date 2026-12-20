@@ -230,11 +230,29 @@ pub(super) fn validate(config: &Value) -> io::Result<()> {
 pub(super) struct PageLayout<'a> {
     cfg: &'a PipelineConfig,
     page: &'a str,
+    left_only: bool,
 }
 
 impl<'a> PageLayout<'a> {
     pub(super) fn new(cfg: &'a PipelineConfig, page: &'a str) -> Self {
-        Self { cfg, page }
+        Self {
+            cfg,
+            page,
+            left_only: false,
+        }
+    }
+
+    pub(super) fn left_only(mut self, left_only: bool) -> Self {
+        self.left_only = left_only;
+        self
+    }
+
+    fn available(&self, region: &str) -> bool {
+        if self.left_only {
+            region == "left"
+        } else {
+            available(self.page, region)
+        }
     }
 
     fn page_settings(&self) -> &Value {
@@ -265,7 +283,7 @@ impl<'a> PageLayout<'a> {
                     .as_array()
                     .and_then(|items| items.iter().position(contains))
                 {
-                    return Some((region, Some(index)));
+                    return self.available(region).then_some((region, Some(index)));
                 }
             }
         }
@@ -278,7 +296,7 @@ impl<'a> PageLayout<'a> {
         let region = self.cfg.plugin_layout(name)["position"]
             .as_str()
             .unwrap_or(defaults(name).0);
-        if !available(self.page, region)
+        if !self.available(region)
             || settings["positions"][region]
                 .as_array()
                 .is_some_and(Vec::is_empty)

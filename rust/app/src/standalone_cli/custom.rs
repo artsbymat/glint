@@ -487,7 +487,7 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
         {
             return Err(io::Error::other("Reset cancelled. Use --yes to confirm"));
         }
-        let base = root.join(".quartz");
+        let base = root.join(".glint");
         safe_dir(&base)?;
         let backups = base.join("backups");
         safe_dir(&backups)?;

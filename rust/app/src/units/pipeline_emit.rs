@@ -71,6 +71,8 @@ pub struct SiteDoc {
     pub frontmatter: Map<String, Value>,
     pub hast: Option<Value>,
     pub body_html: String,
+    #[serde(default)]
+    standalone_map: bool,
     short_link: Option<String>,
     pub page_text: String,
     pub description: String,
@@ -726,7 +728,7 @@ fn replace_bases_in_hast(
                 &alias,
                 title,
                 &format!(
-                    r#"<article class="canvas-page" data-quartz-plugin="canvas-page" data-quartz-component="CanvasPage">{body}</article>"#
+                    r#"<article class="canvas-page" data-glint-plugin="canvas-page" data-glint-component="CanvasPage">{body}</article>"#
                 ),
                 &href,
                 env.locale
@@ -971,6 +973,9 @@ fn resolve_bases_blocks_in_docs(
     for doc in docs.iter_mut() {
         if let Some(page) = base_pages.get(&doc.slug) {
             let data = &page.data;
+            doc.standalone_map = env.glint
+                && !doc.encrypted
+                && data.views.iter().any(|view| view.view_type == "map");
             let ctx = BasesRenderContext {
                 glint: env.glint,
                 files: &files,
@@ -1697,6 +1702,7 @@ fn generate_lists(
             virtual_folder_indices.push(docs.len());
             docs.push(SiteDoc {
                 body_html: String::new(),
+                standalone_map: false,
                 slug,
                 relative_path: None,
                 frontmatter: fm,
@@ -1803,6 +1809,7 @@ fn generate_tag_lists(
             let mut fm = Map::new();
             fm.insert("title".into(), json!(title));
             docs.push(SiteDoc {
+                standalone_map: false,
                 body_html: if matches!(local_slug, "tags" | "tags/index")
                     || session.is_some_and(|s| s.reuse_list(&slug))
                 {
@@ -1842,10 +1849,10 @@ fn generate_tag_lists(
 
 fn with_attr(mut node: Value, plugin: &str, component: &str) -> Value {
     if let Some(obj) = node.get_mut("p").and_then(Value::as_object_mut) {
-        obj.insert("data-quartz-plugin".into(), json!(plugin));
-        obj.insert("data-quartz-component".into(), json!(component));
+        obj.insert("data-glint-plugin".into(), json!(plugin));
+        obj.insert("data-glint-component".into(), json!(component));
     } else if node.is_object() {
-        node["p"] = json!({"data-quartz-plugin": plugin, "data-quartz-component": component});
+        node["p"] = json!({"data-glint-plugin": plugin, "data-glint-component": component});
     }
     node
 }
@@ -1976,6 +1983,8 @@ fn render_site_doc_html(
         .map(|(_, ext)| ext);
     let canvas = ext == Some("canvas");
     let bases = ext == Some("base");
+    let map = bases && doc.standalone_map;
+    let frame = if canvas || map { "canvas" } else { "default" };
     let listing = index.listings.get(doc.slug.as_str());
     let is_folder_or_tag = doc.is_folder_or_tag_virtual || listing.is_some();
     let is_not_index = local_slug != "index";
@@ -2001,12 +2010,12 @@ fn render_site_doc_html(
         "base": cfg.site_base_path,
         "pageType": page_type,
         "homeHref": cfg.asset_href(&doc.slug, "")?,
-        "frameKind": if canvas { "canvas" } else { "default" },
+        "frameKind": frame,
     }));
     let page_layout = &cfg.raw_config["layout"];
     let page_type_layout = &page_layout["byPageType"][page_type];
 
-    let placement = super::page_layout::PageLayout::new(cfg, page_type);
+    let placement = super::page_layout::PageLayout::new(cfg, page_type).left_only(map);
     let toc_layout = cfg.plugin_layout("table-of-contents");
     let show_toc = !doc.toc.is_empty()
         && cfg.plugin_options("table-of-contents").is_some()
@@ -2365,6 +2374,9 @@ fn render_site_doc_html(
         let mut vnode = json!({"t":tag,"p":{"className":class,"dangerouslySetInnerHTML":{"__html":doc.body_html}}});
         if bases {
             vnode["p"]["data-initial-view"] = json!(0);
+            if map {
+                vnode["p"]["data-glint-base-map"] = json!("true");
+            }
         }
         with_attr(vnode, plugin, component)
     } else if is_folder_or_tag {
@@ -2452,7 +2464,7 @@ fn render_site_doc_html(
         }
         nodes.push(("table-of-contents", node));
     }
-    let body_name = body_vnode["p"]["data-quartz-plugin"]
+    let body_name = body_vnode["p"]["data-glint-plugin"]
         .as_str()
         .unwrap_or("content-page")
         .to_owned();
@@ -2474,7 +2486,7 @@ fn render_site_doc_html(
             "dir": dir,
             "slug": doc.slug,
             "base": cfg.site_base_path,
-            "frame": if canvas{"canvas"}else{"default"},
+            "frame": frame,
             "head": head,
             "header": regions["header"],
             "left": regions["left"],
@@ -3056,6 +3068,7 @@ pub(crate) fn build_with_phases(
                 frontmatter: tr.frontmatter,
                 hast: None,
                 body_html: tr.body_html,
+                standalone_map: false,
                 page_text: tr.page_text,
                 description: tr.description,
                 toc: tr.toc,

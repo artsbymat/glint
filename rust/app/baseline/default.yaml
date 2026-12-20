@@ -15,9 +15,9 @@ configuration:
     fontOrigin: googleFonts
     cdnCaching: true
     typography:
-      header: Schibsted Grotesk
-      body: Source Sans Pro
-      code: IBM Plex Mono
+      header: Plus Jakarta Sans
+      body: Inter
+      code: JetBrains Mono
     name: default
   links:
     markdownLinkResolution: shortest

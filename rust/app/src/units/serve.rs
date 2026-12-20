@@ -453,7 +453,7 @@ pub(crate) fn run_incremental(
     }));
     let clients = Arc::new(Clients::default());
     let mut previous = snapshot(config_path, overrides_dir, input)?;
-    let stage = output.join(format!(".quartz-preview-{}", std::process::id()));
+    let stage = output.join(format!(".glint-preview-{}", std::process::id()));
     // This loop is the only writer. The site lock excludes HTTP opens during publication.
     let mut initial = true;
     let mut force_full = false;
@@ -498,7 +498,7 @@ pub(crate) fn run_incremental(
                 let shared = site.clone();
                 listen(http_listener, move |s| http(s, &shared));
                 println!(
-                    "Started a Quartz server listening at http://{addr}{prefix} (WebSocket port {ws_port})"
+                    "Started a Glint server listening at http://{addr}{prefix} (WebSocket port {ws_port})"
                 );
             } else {
                 publish(&site, &stage, None, retained)?;

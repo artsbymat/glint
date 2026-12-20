@@ -391,7 +391,14 @@ async function initMapElement(mapEl) {
     }
   };
   document.addEventListener("themechange", onThemeChange);
+  const observer = typeof ResizeObserver === "function" && mapEl.closest("[data-glint-base-map]")
+    ? new ResizeObserver(() => {
+        if (mapEl.clientWidth && mapEl.clientHeight) map.resize();
+      })
+    : null;
+  observer?.observe(mapEl);
   window.addCleanup?.(() => {
+    observer?.disconnect();
     document.removeEventListener("themechange", onThemeChange);
     closeActivePopovers();
     try {
@@ -455,3 +462,12 @@ document.addEventListener("render", () => initActiveMaps(document));
 if (document.readyState !== "loading") {
   initActiveMaps(document);
 }
+
+// Canvas registers its own sidebar handler. A standalone Bases map uses the same frame.
+document.addEventListener("click", (event) => {
+  if (!(event.target instanceof Element)) return;
+  const toggle = event.target.closest(".canvas-sidebar-toggle");
+  const frame = toggle?.closest('.page[data-frame="canvas"]');
+  if (!frame?.querySelector(".canvas-stage > [data-glint-base-map]")) return;
+  toggle.setAttribute("aria-expanded", String(frame.classList.toggle("canvas-sidebar-open")));
+});

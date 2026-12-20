@@ -205,7 +205,7 @@ fn wizard_eject_replace_extend_reset() {
     assert!(js.contains("scripts/explorer-") && js.contains("explorer-extra-"));
     assert!(!js.contains("scripts/script-4-") && !js.contains("scripts/script-5-"));
     p.run("component reset explorer --yes");
-    let backup = fs::read_dir(p.0.join(".quartz/backups"))
+    let backup = fs::read_dir(p.0.join(".glint/backups"))
         .unwrap()
         .next()
         .unwrap()
@@ -508,7 +508,7 @@ fn native_html_og_uses_css_and_invalidates_cache() {
     assert!(card() == original);
     assert!(!p.0.join(css).exists());
     assert!(
-        fs::read_dir(p.0.join(".quartz/backups"))
+        fs::read_dir(p.0.join(".glint/backups"))
             .unwrap()
             .any(|entry| entry.unwrap().path().join("og/style.css").is_file())
     );
@@ -739,7 +739,7 @@ fn locale_sidebar_and_footer() {
         let pos = html
             .find("<div class=\"desktop-only\"><div class=\"toc\"")
             .unwrap();
-        assert!(pos < html.find("data-quartz-plugin=\"page-title\"").unwrap());
+        assert!(pos < html.find("data-glint-plugin=\"page-title\"").unwrap());
         assert!(p.read("public/404.html").contains(error));
     }
 }
@@ -844,22 +844,26 @@ fn font_sources_and_plugin_roles() {
         p.read("public/lab/detail.html")
     };
     let html = build(base.replace("cdnCaching: true", "cdnCaching: false"));
-    assert!(html.contains("../static/fonts/quartz-fonts.css"));
+    assert!(html.contains("../static/fonts/glint-fonts.css"));
     assert!(!html.contains("fonts.googleapis.com"));
-    let css = p.read("public/static/fonts/quartz-fonts.css");
-    for name in ["IBM Plex Mono", "Source Sans Pro", "Schibsted Grotesk"] {
+    let css = p.read("public/static/fonts/glint-fonts.css");
+    for name in ["Plus Jakarta Sans", "Inter", "JetBrains Mono"] {
         assert!(css.contains(name));
     }
-    assert_eq!(css.matches("url(").count(), 8);
+    assert_eq!(css.matches("url(").count(), 4);
     for src in css.split("url(").skip(1) {
         let name = src.split_once(')').unwrap().0;
-        assert!(p.0.join("public/static/fonts").join(name).is_file());
+        assert!(
+            fs::read(p.0.join("public/static/fonts").join(name))
+                .unwrap()
+                .starts_with(b"wOF2")
+        );
     }
     let html = build(base.replace(
-        "header: Schibsted Grotesk",
-        "header: Outfit\n      h1: Inter\n      interface: Inter",
+        "header: Plus Jakarta Sans",
+        "header: Outfit\n      h1: Lora\n      interface: Lora",
     ));
-    assert!(html.contains("family=Outfit") && !html.contains("family=Inter"));
+    assert!(html.contains("family=Outfit") && !html.contains("family=Lora"));
     let styles = || {
         fs::read_dir(p.0.join("public/static"))
             .unwrap()
@@ -896,7 +900,7 @@ fn font_sources_and_plugin_roles() {
     ));
     assert!(
         !html.contains("family=Lora")
-            && !styles().contains("@layer quartz-fonts")
+            && !styles().contains("@layer glint-fonts")
             && !styles().contains("--h1-font")
     );
 }
@@ -1329,7 +1333,7 @@ esac
             .output()
             .unwrap()
     };
-    let custom = base.replace("Schibsted Grotesk", "Example Sans");
+    let custom = base.replace("Plus Jakarta Sans", "Example Sans");
     for config in [
         &base,
         &custom,
@@ -1363,7 +1367,7 @@ esac
     assert!(requests.starts_with("https://fonts.googleapis.com/"));
     assert!(requests.ends_with("https://fonts.gstatic.com/example.woff2\n"));
     assert!(
-        !p.read("public/static/fonts/quartz-fonts.css")
+        !p.read("public/static/fonts/glint-fonts.css")
             .contains("https:")
     );
 }
@@ -1372,7 +1376,7 @@ esac
 fn applies_component_layout_to_rendered_pages() {
     let p = Project::new("component-layout");
     let config = include_str!("../../../fixtures/component-layout/glint.config.yaml");
-    let marker = |name: &str| format!(r#"data-quartz-plugin="{name}""#);
+    let marker = |name: &str| format!(r#"data-glint-plugin="{name}""#);
     p.write(
         "content/index.md",
         include_str!("../../../fixtures/component-layout/content/index.md"),
@@ -1555,7 +1559,7 @@ layout:
     for marker in [
         r#"data-shell="custom""#,
         r#"data-title="A &amp; B""#,
-        r#"id="quartz-root""#,
+        r#"id="glint-root""#,
         r#"data-slug="index""#,
         r#"data-basepath"#,
         r#"rel="canonical""#,
@@ -1615,7 +1619,7 @@ layout:
     );
     let html = p.read("public/index.html");
     assert!(html.contains("<article>A &amp; B</article>"));
-    assert!(html.contains("data-quartz-plugin=\"backlinks\""));
+    assert!(html.contains("data-glint-plugin=\"backlinks\""));
     p.write("plugins/banner/widget.html", "{{{options.message}}}");
     let error = p.fails("build --no-og --cache-dir .glint-cache");
     assert!(
@@ -1658,7 +1662,7 @@ fn runs_versioned_markdown_hooks_in_order_and_bypasses_stale_artifacts() {
     assert!(html.contains("Transclusion body from the snippet."));
     assert!(html.contains(r#"id="html-only-hook""#));
     let target = p.read("public/target.html");
-    assert!(target.contains(r#"data-quartz-plugin="backlinks""#));
+    assert!(target.contains(r#"data-glint-plugin="backlinks""#));
     assert!(target.contains(">Hooks fixture</a>"));
     let index = p.read("public/static/contentIndex.json");
     assert!(index.contains("Searchable AST marker"));

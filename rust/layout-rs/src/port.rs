@@ -330,11 +330,15 @@ pub fn render_frame(d: &V) -> Option<String> {
     };
     if frame == "canvas" {
         out.push_str("<style>");
-        out.push_str(ASSETS["canvasCss"].as_str()?);
+        out.push_str(
+            &ASSETS["canvasCss"]
+                .as_str()?
+                .replace("#quartz-body", "#glint-body"),
+        );
         out.push_str("</style>");
     }
     out.push_str(&format!(
-        r#"<div id="quartz-root" class="page" data-frame="{frame}"><div id="quartz-body">"#
+        r#"<div id="glint-root" class="page" data-frame="{frame}"><div id="glint-body">"#
     ));
     let aside = |out: &mut String, key: &str| -> Option<()> {
         out.push_str(&format!("<aside class=\"{key} sidebar\""));

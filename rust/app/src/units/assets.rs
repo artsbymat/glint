@@ -517,7 +517,7 @@ fn self_host_fonts(
         return Err(io::ErrorKind::InvalidData.into());
     }
     local.push_str(rest);
-    files.insert("static/fonts/quartz-fonts.css".into(), local.into_bytes());
+    files.insert("static/fonts/glint-fonts.css".into(), local.into_bytes());
     Ok(())
 }
 
@@ -723,7 +723,7 @@ pub fn emit_component_resources_portable(
                 let allow_download = config["configuration"]["theme"]["cdnCaching"] == false;
                 self_host_fonts(&url, allow_download, &mut files)?;
                 res.resource_styles
-                    .push("static/fonts/quartz-fonts.css".into());
+                    .push("static/fonts/glint-fonts.css".into());
             }
         }
         if local
@@ -748,7 +748,9 @@ pub fn emit_component_resources_portable(
         for rel_path in &mut res.resource_styles {
             let text = std::str::from_utf8(files.get(rel_path).ok_or(io::ErrorKind::InvalidData)?)
                 .map_err(io::Error::other)?;
-            let updated = if text.starts_with("@layer quartz-fonts{") {
+            let updated = if text.starts_with("@layer quartz-fonts{")
+                || text.starts_with("@layer glint-fonts{")
+            {
                 Some(dynamic::fonts_layered_css(&config, &font_fallbacks)?)
             } else if text.starts_with("h1,h2,h3,h4,h5,h6{font-family:") {
                 Some(dynamic::fonts_unlayered_css(&config, &font_fallbacks)?)
@@ -785,12 +787,79 @@ pub fn emit_component_resources_portable(
             .ok_or(io::ErrorKind::InvalidData)?
             .extend_from_slice(include_bytes!("assets/mobile-toc.js"));
     }
+    if dynamic::plugin_enabled(&config, "obsidian-flavored-markdown") {
+        files
+            .get_mut(&res.component_css)
+            .ok_or(io::ErrorKind::InvalidData)?
+            .extend_from_slice(include_bytes!("assets/mermaid-mobile.css"));
+        files
+            .get_mut(&res.postscript_js)
+            .ok_or(io::ErrorKind::InvalidData)?
+            .extend_from_slice(include_bytes!("assets/mermaid-mobile.js"));
+    }
     // SPA navigation keeps the initial postscript, even when the first page has no Tweets.
     files
         .get_mut(&res.postscript_js)
         .ok_or(io::ErrorKind::InvalidData)?
         .extend_from_slice(include_bytes!("assets/tweets.js"));
 
+    // Keep pack verification and component offsets based on the adopted sources.
+    let mut renamed_resources = HashMap::new();
+    for (path, bytes) in &mut files {
+        if !path.ends_with(".css") && !path.ends_with(".js") {
+            continue;
+        }
+        let text = std::str::from_utf8(bytes).map_err(io::Error::other)?;
+        let mermaid = manifest
+            .resource_after_owners
+            .get(path)
+            .is_some_and(|owner| owner == "plugin:obsidian-flavored-markdown");
+        if mermaid || text.contains("quartz") {
+            let mut renamed = text
+                .replace("quartz-root", "glint-root")
+                .replace("quartz-body", "glint-body")
+                .replace("data-quartz-", "data-glint-")
+                .replace("@layer quartz-base", "@layer glint-base")
+                .replace("@layer quartz-fonts", "@layer glint-fonts")
+                .replace("quartz-fonts.css", "glint-fonts.css")
+                .replace("__quartzSpa", "__glintSpa")
+                .replace("__quartzPrefetchMode", "__glintPrefetchMode")
+                .replace("quartzPrefetch", "glintPrefetch")
+                .replace("quartzStaticUrl", "glintStaticUrl");
+            if mermaid {
+                // Inline Mermaid uses the Expand button. Keep zoom inside the dialog.
+                renamed = renamed.replace(
+                    "mountAsync:r})=>r(t,e)",
+                    "mountAsync:r})=>r(t,e,{zoom:false})",
+                );
+            }
+            if renamed != text {
+                if path.starts_with("static/resource-style-")
+                    || path.starts_with("static/resource-after-")
+                {
+                    let prefix = path.rsplit_once('-').unwrap().0;
+                    let extension = path.rsplit_once('.').unwrap().1;
+                    let hash = sha256_hex(renamed.as_bytes());
+                    renamed_resources
+                        .insert(path.clone(), format!("{prefix}-{}.{extension}", &hash[..8]));
+                }
+                *bytes = renamed.into_bytes();
+            }
+        }
+    }
+    for (old, new) in &renamed_resources {
+        let bytes = files.remove(old).ok_or(io::ErrorKind::InvalidData)?;
+        files.insert(new.clone(), bytes);
+    }
+    for path in res
+        .resource_styles
+        .iter_mut()
+        .chain(res.resource_after.iter_mut().map(|script| &mut script.path))
+    {
+        if let Some(new) = renamed_resources.get(path) {
+            path.clone_from(new);
+        }
+    }
     for (stem, name, ext) in [
         ("index", &mut res.index_css, "css"),
         ("component", &mut res.component_css, "css"),
@@ -921,6 +990,13 @@ mod tests {
         assert!(out.join(&res.component_css).is_file());
         assert!(out.join(&res.prescript_js).is_file());
         assert!(out.join(&res.postscript_js).is_file());
+        let mermaid_script = res
+            .resource_after
+            .iter()
+            .map(|resource| fs::read_to_string(out.join(&resource.path)).unwrap())
+            .find(|script| script.contains("Could not render a Mermaid diagram"))
+            .expect("generated Mermaid script");
+        assert!(mermaid_script.contains("mountAsync:r})=>r(t,e,{zoom:false})"));
 
         // Test content asset slugification and copy cleanly using a temp directory.
         let fake_content = out.join("_fake_content");

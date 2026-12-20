@@ -493,7 +493,7 @@ pub fn run_create(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
 
     write_if_absent(
         &project_root.join(".gitignore"),
-        b"public/\n.quartz-preview-*/\n.quartz/\n",
+        b"public/\n.glint-preview-*/\n.glint/\n",
     )?;
 
     println!("Initialized Glint project in {}", project_root.display());
@@ -711,7 +711,7 @@ mod tests {
         assert!(!root.join("static").exists());
         assert!(!root.join("assets-pack").exists());
         let gi = fs::read_to_string(root.join(".gitignore")).unwrap();
-        assert!(gi.contains("public/") && gi.contains(".quartz-preview-*/"));
+        assert!(gi.contains("public/") && gi.contains(".glint-preview-*/"));
 
         let config: serde_json::Value =
             serde_yaml::from_str(&fs::read_to_string(root.join("glint.config.yaml")).unwrap())
@@ -776,8 +776,8 @@ mod tests {
         assert!(index_html.contains(r#"<meta name="generator" content="Glint"/>"#));
         assert!(index_html.contains("My Digital Garden"));
         let article = fs::read_to_string(root.join("out/example.html")).unwrap();
-        assert!(!article.contains(r#"data-quartz-plugin="tag-list""#));
-        assert!(!index_html.contains(r#"data-quartz-plugin="tag-list""#));
+        assert!(!article.contains(r#"data-glint-plugin="tag-list""#));
+        assert!(!index_html.contains(r#"data-glint-plugin="tag-list""#));
         assert!(!article.contains("stacked-pages-container") && !article.contains("recent-ul"));
 
         // Verify custom SCSS was compiled in pure Rust and reflected in output CSS.
@@ -879,7 +879,7 @@ mod tests {
         assert!(
             !fs::read_to_string(root.join("out/last.html"))
                 .unwrap()
-                .contains(r#"data-quartz-plugin="tag-list""#)
+                .contains(r#"data-glint-plugin="tag-list""#)
         );
 
         let _ = fs::remove_dir_all(&root);

@@ -497,7 +497,10 @@ struct PackedCssLayers<'a> {
 impl<'a> PackedCssLayers<'a> {
     fn parse(css: &'a str) -> io::Result<Self> {
         let invalid = || io::Error::new(io::ErrorKind::InvalidData, "unsupported packed theme CSS");
-        let after_layer = css.strip_prefix("@layer quartz-base{").unwrap_or(css);
+        let after_layer = css
+            .strip_prefix("@layer quartz-base{")
+            .or_else(|| css.strip_prefix("@layer glint-base{"))
+            .unwrap_or(css);
         let callouts_start = after_layer
             .find("span{color:var(--shiki-dark)}")
             .map(|i| i + "span{color:var(--shiki-dark)}".len())
@@ -529,7 +532,7 @@ impl<'a> PackedCssLayers<'a> {
     }
 
     fn assemble(prelude: &str, callouts: &str, base: &str, tokens: &str, custom: &str) -> String {
-        format!("@layer quartz-base{{{prelude}{callouts}{base}{tokens}}}{custom}")
+        format!("@layer glint-base{{{prelude}{callouts}{base}{tokens}}}{custom}")
     }
 }
 
@@ -903,7 +906,7 @@ pub(super) fn fonts_layered_css(config: &Value, fallbacks: &Fallbacks) -> io::Re
     }
     let faces = &fallbacks.css;
     Ok(format!(
-        "@layer quartz-fonts{{:root{{--titleFont:{title};--bodyFont:{body};--headerFont:{header};--codeFont:{code};--font-text:{body};--font-interface:{iface};--font-monospace:{code}{heading_vars}}}}}{faces}"
+        "@layer glint-fonts{{:root{{--titleFont:{title};--bodyFont:{body};--headerFont:{header};--codeFont:{code};--font-text:{body};--font-interface:{iface};--font-monospace:{code}{heading_vars}}}}}{faces}"
     ))
 }
 
@@ -1573,7 +1576,7 @@ mod tests {
             stylesheet(packed_css, &custom_cfg, Some(&tmp), &Fallbacks::default()).unwrap();
         std::fs::remove_dir_all(&tmp).unwrap();
 
-        assert!(layered.starts_with("@layer quartz-base{"));
+        assert!(layered.starts_with("@layer glint-base{"));
         assert!(layered.contains("--secondary:#ff0000;"));
         assert!(layered.contains("--headerFont:\"Space Grotesk\""));
         assert!(layered.contains("--titleFont:\"Space Grotesk\""));

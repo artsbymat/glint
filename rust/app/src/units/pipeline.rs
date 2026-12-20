@@ -438,7 +438,7 @@ impl PipelineConfig {
             url_scheme: url.scheme().to_string(),
             site_base_path,
             site_home_href,
-            page_title: cfg["pageTitle"].as_str().unwrap_or("Quartz").to_string(),
+            page_title: cfg["pageTitle"].as_str().unwrap_or("Glint").to_string(),
             page_title_suffix: cfg["pageTitleSuffix"].as_str().unwrap_or("").to_string(),
             dir: label(&locale, "dir").into(),
             locale,
@@ -531,8 +531,8 @@ impl PipelineConfig {
             "t": "footer",
             "p": {
                 "className": "",
-                "data-quartz-plugin": "footer",
-                "data-quartz-component": "Footer"
+                "data-glint-plugin": "footer",
+                "data-glint-component": "Footer"
             },
             "c": children
         });
@@ -608,7 +608,7 @@ impl PipelineConfig {
         };
 
         let mut content_index_script = format!(
-            "const fetchData = fetch({}).then(r => {{ if (!r.ok) throw new Error(\"HTTP \" + r.status); return r.json() }}).catch(e => {{ console.warn({} + e.message + \"); is configuration.contentIndex disabled?\"); return {{}} }});window.quartzStaticUrl = new URL({}, location.href).href",
+            "const fetchData = fetch({}).then(r => {{ if (!r.ok) throw new Error(\"HTTP \" + r.status); return r.json() }}).catch(e => {{ console.warn({} + e.message + \"); is configuration.contentIndex disabled?\"); return {{}} }});window.glintStaticUrl = new URL({}, location.href).href",
             serde_json::to_string(&content_index_href)?.replace('<', "\\u003c"),
             serde_json::to_string(&format!("[Quartz] Could not load {content_index_href} ("))?
                 .replace('<', "\\u003c"),
@@ -1127,11 +1127,11 @@ mod tests {
         let vnodes = cfg.footer_vnodes(2026, "content");
         assert_eq!(vnodes.len(), 1);
         assert_eq!(vnodes[0]["t"], "footer");
-        assert_eq!(vnodes[0]["p"]["data-quartz-plugin"], "footer");
-        assert_eq!(vnodes[0]["p"]["data-quartz-component"], "Footer");
+        assert_eq!(vnodes[0]["p"]["data-glint-plugin"], "footer");
+        assert_eq!(vnodes[0]["p"]["data-glint-component"], "Footer");
 
         let html = cfg.render_not_found_html().unwrap();
-        assert!(html.contains(r#"data-quartz-plugin="footer""#));
+        assert!(html.contains(r#"data-glint-plugin="footer""#));
         assert!(html.contains("Created with"));
         assert!(html.contains(concat!("Glint v", env!("CARGO_PKG_VERSION"))));
         assert!(html.contains("CC BY 4.0"));

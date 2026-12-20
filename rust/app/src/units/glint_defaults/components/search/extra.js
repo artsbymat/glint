@@ -19,7 +19,7 @@ const previewObserver = new MutationObserver((records) => {
     for (const preview of addedNodes) {
       if (!(preview instanceof HTMLElement) || !preview.matches(".preview-inner")) continue;
       const originalScroll = panel.scrollTop;
-      // Quartz queues its own scroll in the same frame before the observer runs.
+      // Search queues its own scroll in the same frame before the observer runs.
       requestAnimationFrame(() => {
         if (!panel.isConnected || preview.parentElement !== panel || !panel.clientHeight) return;
         const first = preview.querySelector(".highlight")?.getClientRects()[0];
@@ -91,7 +91,7 @@ document.addEventListener("mouseover", (event) => {
 
   event.stopPropagation();
   pendingResult = result;
-  // Quartz already waits 150 ms before loading the selected preview.
+  // Search already waits 150 ms before loading the selected preview.
   hoverTimer = setTimeout(() => {
     pendingResult = undefined;
     if (result.matches(".search-container.active .result-card:hover")) {

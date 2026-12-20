@@ -59,7 +59,7 @@ fn listing_pages_keep_their_authored_table_of_contents() {
         assert!(html.contains("page-listing"), "{page}");
         for plugin in ["graph", "backlinks", "reader-mode"] {
             assert!(
-                !html.contains(&format!("data-quartz-plugin=\"{plugin}\"")),
+                !html.contains(&format!("data-glint-plugin=\"{plugin}\"")),
                 "{page}"
             );
         }
@@ -148,7 +148,7 @@ fn docs_pages() {
             && base.contains("bases-view-container")
     );
     let embedded_canvas = fs::read_to_string(out.join("features/canvas.html")).unwrap();
-    assert!(embedded_canvas.contains(r#"<article class="canvas-page" data-quartz-plugin="canvas-page" data-quartz-component="CanvasPage">"#));
+    assert!(embedded_canvas.contains(r#"<article class="canvas-page" data-glint-plugin="canvas-page" data-glint-component="CanvasPage">"#));
     let arrows = embedded_canvas.split(r#" marker-end="url(#"#).skip(1);
     assert_eq!(arrows.clone().count(), 9);
     for arrow in arrows {
@@ -426,7 +426,7 @@ fn dynamic_browser_assets() {
     }
     assert!(html.contains("Test%20Sans"));
     for name in ["graph", "explorer", "search", "reader-mode"] {
-        assert!(!html.contains(&format!("data-quartz-plugin=\"{name}\"")));
+        assert!(!html.contains(&format!("data-glint-plugin=\"{name}\"")));
     }
     let post = read("postscript-");
     assert!(post.contains("await import("));
@@ -494,7 +494,7 @@ fn dynamic_browser_assets() {
         .unwrap()
         .path();
     let pf_js = fs::read_to_string(pf_path).unwrap();
-    assert!(pf_js.contains("window.__quartzSpa = false;"));
+    assert!(pf_js.contains("window.__glintSpa = false;"));
 
     fs::write(
         pack.join(manifest["named"]["index.css"].as_str().unwrap()),
@@ -695,6 +695,12 @@ fn glint_builds_bases_map_view_standalone_and_embed() {
 
     let base_page = fs::read_to_string(out.join("places.base.html")).unwrap();
     assert!(base_page.contains(r#"data-view-type="map""#));
+    assert!(base_page.contains(r#"data-frame="canvas""#));
+    assert!(base_page.contains(r#"class="canvas-sidebar-toggle""#));
+    assert!(base_page.contains(r#"data-glint-base-map="true""#));
+    assert!(base_page.contains(r#"id="glint-body""#));
+    assert!(!base_page.contains("quartz-body"));
+    assert!(!base_page.contains("data-quartz-"));
     assert!(base_page.contains(r#"data-map-inline="false""#));
     assert!(base_page.contains(r#"class="internal bases-map-pin-link""#));
     assert!(base_page.contains(r#"data-icon="landmark""#));
@@ -702,6 +708,7 @@ fn glint_builds_bases_map_view_standalone_and_embed() {
 
     let index_html = fs::read_to_string(out.join("index.html")).unwrap();
     assert_eq!(index_html.matches(r#"data-map-inline="true""#).count(), 2);
+    assert!(!index_html.contains("data-glint-base-map"));
     assert!(index_html.contains(r#"data-slug="tokyo""#));
 
     let index_css = fs::read_dir(&out)
@@ -715,6 +722,7 @@ fn glint_builds_bases_map_view_standalone_and_embed() {
         })
         .unwrap();
     let css = fs::read_to_string(index_css).unwrap();
+    assert!(!css.contains("#quartz-body"));
     let badge_css = css
         .split(".glint-bases .bases-map-pin-badge{")
         .nth(1)

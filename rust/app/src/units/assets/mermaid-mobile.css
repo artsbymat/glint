@@ -1,0 +1,24 @@
+@media (max-width: 800px), (pointer: coarse) {
+  :is(.mermaid-diagram, pre:has(> #mermaid-container)) > .expand-button {
+    opacity: 1;
+    touch-action: manipulation;
+  }
+
+  #mermaid-container {
+    height: 100dvh;
+  }
+
+  #mermaid-container > #mermaid-space {
+    box-sizing: border-box;
+    height: 80dvh;
+  }
+
+  #mermaid-container > #mermaid-space > .mermaid-content svg {
+    max-width: calc(100% - 16px);
+    max-height: calc(80dvh - 96px);
+  }
+
+  #mermaid-container .mermaid-control-button {
+    touch-action: manipulation;
+  }
+}

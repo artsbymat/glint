@@ -3956,7 +3956,8 @@ fn render_views(
         let (entries, total) = resolve_bases_entries(data, Some(v), ctx);
         entries.iter().for_each(&mut record);
         let active_cls = if i == 0 { " is-active" } else { "" };
-        let inner = if entries.is_empty() {
+        let standalone_map = ctx.glint && inline_prefix.is_none() && v.view_type == "map";
+        let inner = if entries.is_empty() && !standalone_map {
             r#"<div class="bases-empty">No data found.</div>"#.into()
         } else {
             match v.view_type.as_str() {

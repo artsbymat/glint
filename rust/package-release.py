@@ -89,7 +89,9 @@ def main():
     stripped = Path("stripped")
     notices = sorted(Path("rust/app/baseline/licenses").glob("*"))
     notices += [
-        Path("rust/app/src/units/og_fonts/PlusJakartaSans-OFL.txt"),
+        *sorted(Path("rust/app/src/units/fonts").glob("*-OFL.txt")),
+        Path("rust/app/src/units/og_fonts/SchibstedGrotesk-OFL.txt"),
+        Path("rust/app/src/units/og_fonts/SourceSansPro-OFL.md"),
         Path("rust/app/baseline/components/FlexSearch-LICENSE"),
         *sorted(Path("rust/app/shiki").glob("*LICENSE")),
         Path("rust/paths-rs/github-slugger-LICENSE"),

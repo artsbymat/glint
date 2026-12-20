@@ -172,7 +172,7 @@ pub(crate) fn protect_output(config: &Path, out: &Path) -> io::Result<()> {
     let dest = out.canonicalize()?;
     for name in DIRS
         .into_iter()
-        .chain([".quartz", "assets-pack", "overrides"])
+        .chain([".glint", ".quartz", "assets-pack", "overrides"])
     {
         let source = root.join(name);
         if dest.starts_with(&source) || source.starts_with(&dest) {
@@ -239,7 +239,7 @@ fn style(root: &Path, path: &Path) -> io::Result<String> {
         return compile();
     }
     let key = sha256_hex(format!("scss-v1\n{text}").as_bytes());
-    let cache = root.join(".quartz/cache");
+    let cache = root.join(".glint/cache");
     let file = cache.join(format!("{key}.css"));
     validate(root, &file)?;
     if let Ok(bytes) = fs::read_to_string(&file)
@@ -249,7 +249,7 @@ fn style(root: &Path, path: &Path) -> io::Result<String> {
         return Ok(css.into());
     }
     let css = compile()?;
-    if safe_dir(&root.join(".quartz")).is_ok()
+    if safe_dir(&root.join(".glint")).is_ok()
         && safe_dir(&cache).is_ok()
         && let Ok(mut f) = fs::File::create_new(file)
     {
