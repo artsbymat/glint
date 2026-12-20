@@ -798,6 +798,44 @@ fn locale_sidebar_and_footer() {
 }
 
 #[test]
+fn hard_line_breaks_are_opt_in_and_only_change_text_line_endings() {
+    let p = Project::new("hard-line-breaks");
+    p.write(
+        "content/index.md",
+        "First line\r\nSecond line\n\nThird line  \nFourth line\n\n```\nCode line\nCode continuation\n```\n",
+    );
+    for (settings, enabled) in [
+        ("  obsidian-flavored-markdown: true", true),
+        ("  obsidian-flavored-markdown: false", false),
+        (
+            "  obsidian-flavored-markdown: {strictLineBreaks: true}",
+            false,
+        ),
+        (
+            "  obsidian-flavored-markdown: {strictLineBreaks: false}",
+            true,
+        ),
+        (
+            "  obsidian-flavored-markdown: false\n  hard-line-breaks: true",
+            true,
+        ),
+    ] {
+        p.write(
+            "glint.config.yaml",
+            &format!(
+                "configuration:\n  pageTitle: Line breaks\n  baseUrl: example.com\nplugins:\n{settings}\n"
+            ),
+        );
+        p.run("build --no-og");
+        let html = p.read("public/index.html");
+        assert_eq!(html.contains("First line<br"), enabled, "{settings}");
+        assert!(html.contains("Third line<br"), "{settings}");
+        assert!(html.contains("Code line\nCode continuation"), "{settings}");
+        assert!(html.contains("Second line</p>"), "{settings}");
+    }
+}
+
+#[test]
 fn omits_description_metadata_when_a_page_has_no_description() {
     let p = Project::new("missing-description");
     create_legacy_site(&p);

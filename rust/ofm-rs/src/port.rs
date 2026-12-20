@@ -569,6 +569,22 @@ impl<'a> Document<'a> {
     fn byte(&self, n: &V, side: &str) -> usize {
         self.units.partition_point(|x| *x < offset(n, side))
     }
+    fn restore_soft_line_endings(&self, node: &mut V) {
+        if typ(node) == "break" {
+            let start = self.byte(node, "start");
+            let end = self.byte(node, "end").min(self.eol(start));
+            let marker = self.slice(start, end);
+            if !marker.ends_with("  ") && !marker.ends_with('\\') {
+                node["type"] = json!("text");
+                node["value"] = json!("\n");
+            }
+        }
+        if let Some(children) = node.get_mut("children").and_then(V::as_array_mut) {
+            for child in children {
+                self.restore_soft_line_endings(child);
+            }
+        }
+    }
     fn comment_block(&self, start: usize, end: usize) -> V {
         let inner = self.slice(start + 2, end);
         let mut children = vec![];
@@ -1585,6 +1601,16 @@ pub fn parse_markdown(source: String, math: bool, ofm: bool, gfm: bool) -> Resul
 /// Markdown to MDAST, as a value. The build used to serialize the tree here only to parse
 /// it right back.
 pub fn parse_markdown_value(source: &str, math: bool, ofm: bool, gfm: bool) -> Result<V, String> {
+    parse_markdown_value_with_line_breaks(source, math, ofm, gfm, false)
+}
+
+pub fn parse_markdown_value_with_line_breaks(
+    source: &str,
+    math: bool,
+    ofm: bool,
+    gfm: bool,
+    strict_line_breaks: bool,
+) -> Result<V, String> {
     let src = source.strip_prefix('\u{feff}').unwrap_or(source);
     let mut opts = if gfm {
         markdown::ParseOptions::gfm()
@@ -1602,6 +1628,9 @@ pub fn parse_markdown_value(source: &str, math: bool, ofm: bool, gfm: bool) -> R
     }
     let mut doc = Document::new(src);
     let mut root = doc.node(tree, "").pop().ok_or("no tree")?;
+    if strict_line_breaks {
+        doc.restore_soft_line_endings(&mut root);
+    }
     sorted(&mut root);
     Ok(root)
 }

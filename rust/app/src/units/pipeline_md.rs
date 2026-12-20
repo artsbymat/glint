@@ -14,7 +14,7 @@ use hast_rs::port::{
 };
 use markdown_rs::port::{callout, heading_ids, outline, wiki_display, wiki_parts};
 use metadata_rs::port::describe;
-use ofm_rs::port::parse_markdown_value;
+use ofm_rs::port::parse_markdown_value_with_line_breaks;
 use paths_rs::port::{path_to_root, resolve_relative, slugify_file_path, slugify_path};
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
@@ -2448,6 +2448,31 @@ pub fn transform_markdown_document_with_syntax(
     )
 }
 
+fn apply_hard_line_breaks(node: &mut Value) {
+    let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for mut child in std::mem::take(children) {
+        if child["type"] == "text"
+            && let Some(text) = child["value"].as_str()
+            && text.contains(['\r', '\n'])
+        {
+            let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+            for (index, line) in normalized.split('\n').enumerate() {
+                if index != 0 {
+                    children.push(json!({"type": "break"}));
+                }
+                if !line.is_empty() {
+                    children.push(json!({"type": "text", "value": line}));
+                }
+            }
+        } else {
+            apply_hard_line_breaks(&mut child);
+            children.push(child);
+        }
+    }
+}
+
 pub fn transform_markdown_document_with_options(
     doc: &ParsedDocMeta,
     slug_graph: &SlugGraph,
@@ -2468,20 +2493,31 @@ pub fn transform_markdown_document_with_options(
     } else {
         known_tags
     };
-    let active = |name: &str| {
-        config["plugins"].as_array().is_none_or(|entries| {
+    let entries = config["plugins"].as_array();
+    let enabled_plugin = |name: &str| {
+        entries.and_then(|entries| {
             let source = format!("@quartz-community/{name}");
             entries
                 .iter()
-                .any(|p| p["source"] == source && p["enabled"] != false)
+                .find(|p| p["source"] == source && p["enabled"] != false)
         })
     };
-    let ofm = active("obsidian-flavored-markdown");
+    let active = |name| entries.is_none() || enabled_plugin(name).is_some();
+    let ofm_plugin = enabled_plugin("obsidian-flavored-markdown");
+    let ofm = entries.is_none() || ofm_plugin.is_some();
     let gfm = active("github-flavored-markdown");
+    let hard_line_breaks = enabled_plugin("hard-line-breaks").is_some();
+    let strict_line_breaks = !hard_line_breaks
+        && ofm_plugin.is_some_and(|plugin| plugin["options"]["strictLineBreaks"] == true);
     let links = &config["configuration"]["links"];
-    let mut mdast: Value =
-        parse_markdown_value(&doc.body, latex_cfg.enabled, ofm, gfm).map_err(io::Error::other)?;
-
+    let mut mdast = parse_markdown_value_with_line_breaks(
+        &doc.body,
+        latex_cfg.enabled,
+        ofm,
+        gfm,
+        strict_line_breaks,
+    )
+    .map_err(io::Error::other)?;
     let mut labels = Vec::new();
     let mut depths = Vec::new();
     let mut paths = Vec::new();
@@ -2570,6 +2606,9 @@ pub fn transform_markdown_document_with_options(
         .unwrap_or_default();
     let mut has_math = false;
     let mut bases_blocks = Vec::new();
+    if hard_line_breaks {
+        apply_hard_line_breaks(&mut mdast);
+    }
     // Build a pre-math MDAST clone so Description (`order: 70`) extracts clean text tokens
     // without KaTeX HTML spans (`order: 80`).
     let mdast_before_math = mdast.clone();

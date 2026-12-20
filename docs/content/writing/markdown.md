@@ -46,6 +46,14 @@ With `obsidian-flavored-markdown: true` (on by default), Glint adds:
 - **HTML embeds**. Wikilinks and embeds work inside inline HTML blocks too when `enableInHtmlEmbed` is enabled.
 
 > [!info] Line breaks
-> By default, a single Enter in Markdown continues the same paragraph (standard Markdown behavior). Enable `hard-line-breaks` in `glint.config.yaml` to render a line break as `<br>`.
+> With Obsidian Flavored Markdown enabled, a single Enter renders as `<br>`. To make single line endings wrap like standard Markdown, add this under `plugins` in `glint.config.yaml`:
+>
+> ```yaml
+> plugins:
+>   obsidian-flavored-markdown:
+>     strictLineBreaks: true
+> ```
+>
+> If you publish without Obsidian Flavored Markdown, use `hard-line-breaks: true` under `plugins` for the same behavior.
 
 [^1]: Footnotes automatically jump back and forth between the reference and the bottom of the page.

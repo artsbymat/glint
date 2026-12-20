@@ -213,7 +213,10 @@ fn expand_plugins(cfg: &mut Value) -> io::Result<()> {
         } else {
             if let Some(local) = name.strip_prefix("./plugins/") {
                 check_name(local)?;
-            } else if !matches!(name, "remove-draft" | "content-index" | "crawl-links") {
+            } else if !matches!(
+                name,
+                "remove-draft" | "content-index" | "crawl-links" | "hard-line-breaks"
+            ) {
                 return Err(io::Error::other(format!(
                     "Unknown plugin {name}. Use ./plugins/name for a local plugin"
                 )));
