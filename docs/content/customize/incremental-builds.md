@@ -57,7 +57,7 @@ distinct prefix for each site or target in a monorepo.
 
 GitHub can expose the default branch's caches to pull request jobs. For
 sensitive content, use storage with access controls that enforce the intended
-scope. [GitHub dependency caching reference](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching) · [actions/cache](https://github.com/actions/cache)
+scope. See [GitHub dependency caching reference](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching) and [actions/cache](https://github.com/actions/cache).
 
 ## Vercel
 
@@ -65,7 +65,7 @@ Set the Build Command to `glint build --cache-dir .vercel/cache/glint --output p
 and the Output Directory to `public`. With Glint available on `PATH`, Vercel
 restores `.vercel/cache` before the build and saves it after a successful build.
 Use separate projects for targets that require cache isolation. Vercel can seed
-a new preview branch from the production cache. [Vercel build cache paths and scope](https://vercel.com/docs/deployments/troubleshoot-a-build#understanding-build-cache)
+a new preview branch from the production cache. See [Vercel build cache paths and scope](https://vercel.com/docs/deployments/troubleshoot-a-build#understanding-build-cache).
 
 ## Netlify
 
@@ -106,7 +106,7 @@ module.exports = {
 };
 ```
 
-[Netlify Build Plugin development guide](https://docs.netlify.com/extend/develop-and-share/develop-build-plugins/) · [Netlify cache API examples](https://www.npmjs.com/package/@netlify/cache-utils)
+See the [Netlify Build Plugin development guide](https://docs.netlify.com/extend/develop-and-share/develop-build-plugins/) and the [Netlify cache API examples](https://www.npmjs.com/package/@netlify/cache-utils).
 
 ## Cloudflare Pages
 
@@ -126,7 +126,7 @@ credentials and project name in the GitHub environment.
   run: wrangler pages deploy public --project-name "$PAGES_PROJECT" --branch "$GITHUB_REF_NAME"
 ```
 
-[Pages build caching](https://developers.cloudflare.com/pages/configuration/build-caching/) · [Pages Direct Upload guide](https://developers.cloudflare.com/pages/get-started/direct-upload/)
+See [Pages build caching](https://developers.cloudflare.com/pages/configuration/build-caching/) and the [Pages Direct Upload guide](https://developers.cloudflare.com/pages/get-started/direct-upload/).
 
 Pages Free allows 20,000 files per site. Count generated pages, OG images,
 redirects, and static assets together when checking whether a 10,000-note site

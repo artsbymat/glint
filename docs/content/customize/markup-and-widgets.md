@@ -29,15 +29,15 @@ URL-bearing attributes should use a Glint-generated URL or a trusted project
 option. Template files and SVG overrides are project source and can contain
 literal HTML. Triple braces are reserved for the generated HTML slots below.
 
-| Field | Value |
-| --- | --- |
-| `title`, `siteTitle` | Page title before the site title suffix and the configured site title |
-| `slug`, `pageType` | Output slug and one of `content`, `folder`, `tag`, `canvas`, `bases`, or `404` |
-| `locale`, `lang`, `dir` | Locale, document language, and text direction |
-| `base`, `homeHref` | Deployment base path and page-relative home link |
-| `frameKind` | `default`, `canvas`, or `minimal` for 404 |
-| `labels.<key>` | Localized labels and configured label overrides |
-| `options.<key>` | Merged manifest and site configuration options for a local widget |
+| Field                   | Value                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------ |
+| `title`, `siteTitle`    | Page title before the site title suffix and the configured site title          |
+| `slug`, `pageType`      | Output slug and one of `content`, `folder`, `tag`, `canvas`, `bases`, or `404` |
+| `locale`, `lang`, `dir` | Locale, document language, and text direction                                  |
+| `base`, `homeHref`      | Deployment base path and page-relative home link                               |
+| `frameKind`             | `default`, `canvas`, or `minimal` for 404                                      |
+| `labels.<key>`          | Localized labels and configured label overrides                                |
+| `options.<key>`         | Merged manifest and site configuration options for a local widget              |
 
 Most built-in components export a template that reassembles the generated root.
 `{{{open}}}` contains its opening tag and attributes, `{{{content}}}` its inner
@@ -80,15 +80,15 @@ stylesheet or replace the icon in the HTML template.
 Keep the generated markup via `{{{default}}}` or retain the applicable hooks
 when rebuilding a component.
 
-| Feature | Markup to retain |
-| --- | --- |
-| SPA and navigation | The body `data-slug` and `data-basepath`, `#glint-root`, `#glint-body`, frame attributes, and generated head and scripts |
-| Sidebar and responsive layout | `.left.sidebar`, `.right.sidebar`, `.center`, and sidebar mode attributes where applicable |
-| Search and popovers | `.search-button`, `.search-container`, `.search-bar`, `.search-layout`, and page `.popover-hint` roots |
-| Explorer and graph | Explorer toggle buttons, matching controls and list IDs, `.graph-container` with its data attributes, and the global graph controls |
-| Outline and reading controls | ToC buttons, lists and matching ARIA IDs, mobile toggle and panel IDs, and `.darkmode` / `.readermode` buttons |
-| Canvas | `.canvas-container`, its data attributes, viewport, nodes, edges, and control classes. Keep the Canvas frame for the sidebar toggle and frame CSS |
-| Bases | `.bases-page`, its initial-view data attribute, and generated view controls, rows, and data attributes |
+| Feature                       | Markup to retain                                                                                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SPA and navigation            | The body `data-slug` and `data-basepath`, `#glint-root`, `#glint-body`, frame attributes, and generated head and scripts                          |
+| Sidebar and responsive layout | `.left.sidebar`, `.right.sidebar`, `.center`, and sidebar mode attributes where applicable                                                        |
+| Search and popovers           | `.search-button`, `.search-container`, `.search-bar`, `.search-layout`, and page `.popover-hint` roots                                            |
+| Explorer and graph            | Explorer toggle buttons, matching controls and list IDs, `.graph-container` with its data attributes, and the global graph controls               |
+| Outline and reading controls  | ToC buttons, lists and matching ARIA IDs, mobile toggle and panel IDs, and `.darkmode` / `.readermode` buttons                                    |
+| Canvas                        | `.canvas-container`, its data attributes, viewport, nodes, edges, and control classes. Keep the Canvas frame for the sidebar toggle and frame CSS |
+| Bases                         | `.bases-page`, its initial-view data attribute, and generated view controls, rows, and data attributes                                            |
 
 ## Render a local widget during the build
 

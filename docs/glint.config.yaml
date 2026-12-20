@@ -27,7 +27,9 @@ configuration:
 plugins:
   created-modified-date: true
   syntax-highlighting: true
-  obsidian-flavored-markdown: true
+  obsidian-flavored-markdown:
+    enabled: true
+    strictLineBreaks: true
   github-flavored-markdown: true
   table-of-contents:
     mobile: true

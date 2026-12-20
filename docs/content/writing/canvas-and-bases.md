@@ -172,7 +172,7 @@ If `coordinates`, `markerIcon`, or `markerColor` are omitted from the view, Glin
 
 ```yaml
 formulas:
-  coords: 'if(note.coordinates, note.coordinates, if(note.location, note.location, [note.latitude, note.longitude]))'
+  coords: "if(note.coordinates, note.coordinates, if(note.location, note.location, [note.latitude, note.longitude]))"
 ```
 
 This works in both Obsidian and Glint, so a note can use the fallback `location` key:
@@ -202,14 +202,14 @@ tags:
 ---
 ```
 
-**Example `.base` or ```` ```base ```` configuration:**
+**Example `.base` or ` ```base ` configuration:**
 
 ```yaml
 filters:
   and:
     - file.hasTag("places")
 formulas:
-  coords: 'if(note.coordinates, note.coordinates, if(note.location, note.location, [note.latitude, note.longitude]))'
+  coords: "if(note.coordinates, note.coordinates, if(note.location, note.location, [note.latitude, note.longitude]))"
 views:
   - type: map
     name: Places Map
