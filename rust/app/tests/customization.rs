@@ -668,7 +668,6 @@ const key = 1
         "<del",
         "<table",
         "min read",
-        "No description provided",
         "const key",
     ] {
         assert!(html.contains(marker), "{marker}");
@@ -679,6 +678,8 @@ const key = 1
         "article:modified_time",
         "<time ",
         "tags/inline",
+        "No description provided",
+        "name=\"description\"",
     ] {
         assert!(!html.contains(marker), "{marker}");
     }
@@ -797,6 +798,56 @@ fn locale_sidebar_and_footer() {
 }
 
 #[test]
+fn omits_description_metadata_when_a_page_has_no_description() {
+    let p = Project::new("missing-description");
+    create_legacy_site(&p);
+    p.write(
+        "content/index.md",
+        "---\ntitle: Start\ntags: [example]\n---\nGenerated text.",
+    );
+    p.write("content/diagram.canvas", r#"{"nodes":[],"edges":[]}"#);
+    p.write(
+        "content/detail.md",
+        "---\ntitle: Details\ndescription: Own\nsocialDescription: Social & preview\n---\nBody text.",
+    );
+    p.run("build --no-og");
+
+    for path in ["diagram.canvas.html", "tags/example.html"] {
+        let html = p.read(&format!("public/{path}"));
+        let title = html
+            .split_once("<title>")
+            .unwrap()
+            .1
+            .split_once("</title>")
+            .unwrap()
+            .0;
+        for name in [
+            "name=\"description\"",
+            "name=\"twitter:description\"",
+            "property=\"og:description\"",
+        ] {
+            assert!(!html.contains(name), "{path}: unexpected {name}");
+        }
+        assert!(
+            html.contains(&format!("property=\"og:image:alt\" content=\"{title}\"")),
+            "{path}"
+        );
+    }
+    let detail = p.read("public/detail.html");
+    for name in [
+        "name=\"description\"",
+        "name=\"twitter:description\"",
+        "property=\"og:description\"",
+    ] {
+        assert!(detail.contains(&format!("{name} content=\"Social &amp; preview\"")));
+    }
+    assert!(
+        p.read("public/index.html")
+            .contains("name=\"description\" content=\"Generated text.\"")
+    );
+}
+
+#[test]
 fn font_sources_and_plugin_roles() {
     let p = Project::new("fonts");
     create_legacy_site(&p);
@@ -847,6 +898,13 @@ fn font_sources_and_plugin_roles() {
         ),
     );
     assert!(html.contains("family=Lora") && styles().contains("--font-text-override:Lora"));
+    let css = styles();
+    assert!(css.contains(r#"--font-text-override:Lora, "Lora Fallback", serif"#));
+    assert!(css.contains(r#"font-family:"Lora Fallback";src:local("Times New Roman")"#));
+    assert!(css.contains("font-weight:550 900;ascent-override:"));
+    assert!(css.contains("line-gap-override:") && css.contains("size-adjust:"));
+    build(base.replace("fontOrigin: googleFonts", "fontOrigin: local"));
+    assert!(!styles().contains("size-adjust:"));
     let html = build(base.replace(
         "configuration:",
         "configuration:\n  fonts: {enabled: false, body: Lora}",

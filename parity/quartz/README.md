@@ -24,6 +24,12 @@ from Search 1.1.6. These backports change the hashed CSS and SPA script
 filenames relative to the pinned reference. Build and serve
 `fixtures/layout-and-spa/` to run `node rust/layout-and-spa-test.mjs <base-url>`.
 
+Glint also backports [description metadata for generated pages](https://github.com/jackyzha0/quartz/commit/0094f1de)
+and [metric-adjusted fallback fonts](https://github.com/jackyzha0/quartz/commit/e56ac230).
+Pages without a description omit the description tags and use the title for
+`og:image:alt`. The fallback rules change the hashed font stylesheet filenames and
+can change the layout before the web fonts load.
+
 ## Tweet embeds
 
 A normal Glint build emits a `glint-tweet` element with a link and indexes the fallback label. The browser loads the X widget on demand. To test lazy loading, SPA navigation, transclusion and blocked widgets, serve `fixtures/tweets/content` with the default configuration and run `node rust/tweets-test.mjs <base-url>`. The browser test supplies a local widget stub.

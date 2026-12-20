@@ -1909,12 +1909,11 @@ fn render_site_doc_html(
         .unwrap_or("Untitled");
     let title = format!("{raw_title}{}", cfg.page_title_suffix);
     let fm_val = Value::Object(doc.frontmatter.clone());
-    let default_desc = label(locale, "desc");
     let description = og(json!([
         "description",
         {
             "fileData": {"frontmatter": fm_val, "description": doc.description},
-            "opts": {"defaultDescription": default_desc, "useGeneratedDescription": true}
+            "opts": {"useGeneratedDescription": true}
         }
     ])
     .to_string())

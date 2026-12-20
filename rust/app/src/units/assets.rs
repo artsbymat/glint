@@ -322,6 +322,7 @@ pub fn emit_favicon_portable(
 }
 
 mod dynamic;
+mod font_fallbacks;
 pub(crate) mod local;
 
 pub(super) fn font_name(font: &serde_json::Value) -> Option<&str> {
@@ -350,6 +351,11 @@ pub(super) fn is_community_plugin_source(source: &serde_json::Value, name: &str)
 fn is_fonts_plugin_source(source: &serde_json::Value) -> bool {
     is_community_plugin_source(source, "fonts")
         || is_community_plugin_source(source, "quartz-fonts")
+}
+
+fn fonts_enabled(config: &serde_json::Value) -> bool {
+    let fonts = &config["configuration"]["fonts"];
+    fonts != false && fonts["enabled"] != false
 }
 
 /// Returns explicit font plugin options from `configuration.fonts` or an enabled
@@ -681,8 +687,14 @@ pub fn emit_component_resources_portable(
     let mut extra = 0;
     let mut config = super::pipeline::parse_config(&raw)?;
     let glint = super::pipeline::glint_design(&config);
-    if changed || edited || local || glint {
-        let theme = local::theme(root, &mut config)?;
+    let customize = changed || edited || local || glint;
+    let theme = if customize {
+        local::theme(root, &mut config)?
+    } else {
+        None
+    };
+    let font_fallbacks = font_fallbacks::Fallbacks::for_config(&config)?;
+    if customize {
         let css = files
             .get_mut(&res.index_css)
             .ok_or(io::ErrorKind::InvalidData)?;
@@ -693,6 +705,7 @@ pub fn emit_component_resources_portable(
             std::str::from_utf8(css).map_err(io::Error::other)?,
             &config,
             if edited { styles_path.as_deref() } else { None },
+            &font_fallbacks,
         )?
         .into_bytes();
         if changed || theme.is_some() {
@@ -712,27 +725,6 @@ pub fn emit_component_resources_portable(
                 res.resource_styles
                     .push("static/fonts/quartz-fonts.css".into());
             }
-            for rel_path in &mut res.resource_styles {
-                let text =
-                    std::str::from_utf8(files.get(rel_path).ok_or(io::ErrorKind::InvalidData)?)
-                        .map_err(io::Error::other)?;
-                let updated = if text.starts_with("@layer quartz-fonts{") {
-                    Some(dynamic::fonts_layered_css(&config)?)
-                } else if text.starts_with("h1,h2,h3,h4,h5,h6{font-family:") {
-                    Some(dynamic::fonts_unlayered_css(&config)?)
-                } else {
-                    None
-                };
-                if let Some(css_text) = updated {
-                    let bytes = css_text.into_bytes();
-                    let hash = sha256_hex(&bytes);
-                    if manifest.files.get(rel_path).map(String::as_str) != Some(hash.as_str()) {
-                        files.remove(rel_path);
-                        *rel_path = format!("static/resource-style-{}.css", &hash[..8]);
-                        files.insert(rel_path.clone(), bytes);
-                    }
-                }
-            }
         }
         if local
             || glint
@@ -750,6 +742,28 @@ pub fn emit_component_resources_portable(
         }
         if dynamic::plugin_enabled(&config, "short-permalinks") {
             dynamic::short_assets(&mut files, &res)?;
+        }
+    }
+    if changed || theme.is_some() || !font_fallbacks.css.is_empty() {
+        for rel_path in &mut res.resource_styles {
+            let text = std::str::from_utf8(files.get(rel_path).ok_or(io::ErrorKind::InvalidData)?)
+                .map_err(io::Error::other)?;
+            let updated = if text.starts_with("@layer quartz-fonts{") {
+                Some(dynamic::fonts_layered_css(&config, &font_fallbacks)?)
+            } else if text.starts_with("h1,h2,h3,h4,h5,h6{font-family:") {
+                Some(dynamic::fonts_unlayered_css(&config, &font_fallbacks)?)
+            } else {
+                None
+            };
+            if let Some(css_text) = updated {
+                let bytes = css_text.into_bytes();
+                let hash = sha256_hex(&bytes);
+                if manifest.files.get(rel_path).map(String::as_str) != Some(hash.as_str()) {
+                    files.remove(rel_path);
+                    *rel_path = format!("static/resource-style-{}.css", &hash[..8]);
+                    files.insert(rel_path.clone(), bytes);
+                }
+            }
         }
     }
     if !config["configuration"]["multilingual"].is_null() {
@@ -1023,18 +1037,27 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
-        let css = dynamic::stylesheet(packed_css, &split_cfg, None).unwrap();
+        let css = dynamic::stylesheet(
+            packed_css,
+            &split_cfg,
+            None,
+            &font_fallbacks::Fallbacks::default(),
+        )
+        .unwrap();
         assert!(css.contains(r#"--titleFont:"Playfair Display""#));
         assert!(css.contains(r#"--headerFont:"Outfit""#));
         assert!(css.contains(r#"--bodyFont:"Lora""#));
         assert!(css.contains(r#"--font-interface:"Plus Jakarta Sans""#));
-        let layered = dynamic::fonts_layered_css(&split_cfg).unwrap();
+        let layered =
+            dynamic::fonts_layered_css(&split_cfg, &font_fallbacks::Fallbacks::default()).unwrap();
         assert!(layered.contains("--titleFont:Playfair Display"));
         assert!(layered.contains("--headerFont:Outfit"));
         assert!(layered.contains("--bodyFont:Lora"));
         assert!(layered.contains("--font-interface:Plus Jakarta Sans"));
         assert!(layered.contains("--h1-font:Fraunces"));
-        let unlayered = dynamic::fonts_unlayered_css(&split_cfg).unwrap();
+        let unlayered =
+            dynamic::fonts_unlayered_css(&split_cfg, &font_fallbacks::Fallbacks::default())
+                .unwrap();
         assert!(unlayered.contains("h1{font-family:Fraunces}"));
         assert!(unlayered.contains("h2{font-family:Outfit}"));
 

@@ -42,6 +42,7 @@ node rust/prepare-components.mjs
 node rust/prepare-unit-assets.mjs
 node rust/prepare-navigation.mjs
 node rust/prepare-default-assets.mjs
+node rust/prepare-font-metrics.mjs
 node --import ./packages/quartz/node_modules/tsx/dist/loader.mjs rust/prepare-locales.mjs
 bash rust/prepare-browser-assets.sh
 node rust/prepare-oracles.mjs

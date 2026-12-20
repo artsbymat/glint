@@ -671,9 +671,16 @@ const glintLocalizedData = fetchData.then(index => {{
         children.extend([
             json!({"t": "meta", "p": {"name": "twitter:card", "content": "summary_large_image"}}),
             json!({"t": "meta", "p": {"name": "twitter:title", "content": title}}),
-            json!({"t": "meta", "p": {"name": "twitter:description", "content": description}}),
-            json!({"t": "meta", "p": {"property": "og:description", "content": description}}),
-            json!({"t": "meta", "p": {"property": "og:image:alt", "content": description}}),
+        ]);
+        let has_description = !description.trim().is_empty();
+        if has_description {
+            children.extend([
+                json!({"t": "meta", "p": {"name": "twitter:description", "content": description}}),
+                json!({"t": "meta", "p": {"property": "og:description", "content": description}}),
+            ]);
+        }
+        children.extend([
+            json!({"t": "meta", "p": {"property": "og:image:alt", "content": if has_description { description } else { title }}}),
             json!({"t": "meta", "p": {"property": "twitter:domain", "content": self.base_url}}),
             json!({"t": "meta", "p": {"property": "og:url", "content": page_url}}),
             json!({"t": "meta", "p": {"property": "twitter:url", "content": page_url}}),
@@ -690,7 +697,10 @@ const glintLocalizedData = fetchData.then(index => {{
         }
 
         children.push(json!({"t": "link", "p": {"rel": "icon", "href": icon_href}}));
-        children.push(json!({"t": "meta", "p": {"name": "description", "content": description}}));
+        if has_description {
+            children
+                .push(json!({"t": "meta", "p": {"name": "description", "content": description}}));
+        }
         children.push(json!({"t": "meta", "p": {"name": "generator", "content": "Glint"}}));
         children.push(json!({"t": "link", "p": {"href": index_css_href, "rel": "stylesheet", "type": "text/css", "data-persist": true}}));
         children.push(json!({"t": "link", "p": {"href": component_css_href, "rel": "stylesheet", "type": "text/css", "data-persist": true}}));

@@ -1,4 +1,5 @@
 use super::super::embedded;
+use super::font_fallbacks::Fallbacks;
 use super::*;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -763,7 +764,7 @@ fn write_obsidian_theme_vars(
     );
 }
 
-fn build_theme_tokens_css(config: &Value) -> io::Result<String> {
+fn build_theme_tokens_css(config: &Value, fallbacks: &Fallbacks) -> io::Result<String> {
     use std::fmt::Write;
     const SANS_FALLBACK: &str = r#"system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol""#;
     const MONO_FALLBACK: &str = "ui-monospace, SFMono-Regular, SF Mono, Menlo, monospace";
@@ -783,11 +784,11 @@ fn build_theme_tokens_css(config: &Value) -> io::Result<String> {
     let code_raw = resolved_role_font_name(config, "code", "JetBrains Mono");
     let _ = write!(
         &mut out,
-        ";--titleFont:{}, {SANS_FALLBACK};--headerFont:{}, {SANS_FALLBACK};--bodyFont:{}, {SANS_FALLBACK};--codeFont:{}, {MONO_FALLBACK}}}",
-        quote_css_font(title_raw)?,
-        quote_css_font(header_raw)?,
-        quote_css_font(body_raw)?,
-        quote_css_font(code_raw)?,
+        ";--titleFont:{};--headerFont:{};--bodyFont:{};--codeFont:{}}}",
+        fallbacks.stack(title_raw, quote_css_font(title_raw)?, Some(SANS_FALLBACK)),
+        fallbacks.stack(header_raw, quote_css_font(header_raw)?, Some(SANS_FALLBACK)),
+        fallbacks.stack(body_raw, quote_css_font(body_raw)?, Some(SANS_FALLBACK)),
+        fallbacks.stack(code_raw, quote_css_font(code_raw)?, Some(MONO_FALLBACK)),
     );
 
     out.push_str(":root[saved-theme=dark]{");
@@ -797,9 +798,10 @@ fn build_theme_tokens_css(config: &Value) -> io::Result<String> {
 
     let iface_value = match super::resolve_font_spec(config, "interface").and_then(super::font_name)
     {
-        Some(iface) => format!(
-            "{}, system-ui, -apple-system, sans-serif",
-            quote_css_font(iface)?
+        Some(iface) => fallbacks.stack(
+            iface,
+            quote_css_font(iface)?,
+            Some("system-ui, -apple-system, sans-serif"),
         ),
         None => "var(--bodyFont)".to_string(),
     };
@@ -826,9 +828,14 @@ pub(super) fn use_stock_styles(css: &mut Vec<u8>) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn stylesheet(css: &str, config: &Value, styles: Option<&Path>) -> io::Result<String> {
+pub(super) fn stylesheet(
+    css: &str,
+    config: &Value,
+    styles: Option<&Path>,
+    fallbacks: &Fallbacks,
+) -> io::Result<String> {
     let layers = PackedCssLayers::parse(css)?;
-    let tokens = build_theme_tokens_css(config)?;
+    let tokens = build_theme_tokens_css(config, fallbacks)?;
     if let Some(dir) = styles {
         compile_pure_rust(&layers, dir, &tokens)
     } else {
@@ -842,7 +849,7 @@ pub(super) fn stylesheet(css: &str, config: &Value, styles: Option<&Path>) -> io
     }
 }
 
-fn quote_css_font(name: &str) -> io::Result<String> {
+pub(super) fn quote_css_font(name: &str) -> io::Result<String> {
     if name.chars().any(char::is_control) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -872,36 +879,41 @@ fn resolved_role_font_name<'a>(config: &'a Value, role: &str, fallback: &'a str)
         .unwrap_or(fallback)
 }
 
-pub(super) fn fonts_layered_css(config: &Value) -> io::Result<String> {
+pub(super) fn fonts_layered_css(config: &Value, fallbacks: &Fallbacks) -> io::Result<String> {
+    let stack =
+        |name| -> io::Result<String> { Ok(fallbacks.stack(name, css_font_value(name)?, None)) };
     let header_raw = resolved_role_font_name(config, "header", "Inter");
     let body_raw = resolved_role_font_name(config, "body", "Inter");
     let code_raw = resolved_role_font_name(config, "code", "JetBrains Mono");
     let title_raw = resolved_role_font_name(config, "title", header_raw);
 
-    let header = css_font_value(header_raw)?;
-    let body = css_font_value(body_raw)?;
-    let code = css_font_value(code_raw)?;
-    let title = css_font_value(title_raw)?;
+    let header = stack(header_raw)?;
+    let body = stack(body_raw)?;
+    let code = stack(code_raw)?;
+    let title = stack(title_raw)?;
     let iface = match super::resolve_font_spec(config, "interface").and_then(super::font_name) {
-        Some(name) => css_font_value(name)?,
+        Some(name) => stack(name)?,
         None => r#"ui-sans-serif, -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, "Inter", "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", sans-serif"#.to_string(),
     };
     let mut heading_vars = String::new();
     for level in ["h1", "h2", "h3", "h4", "h5", "h6"] {
-        let h_css = css_font_value(resolved_role_font_name(config, level, header_raw))?;
+        let h_css = stack(resolved_role_font_name(config, level, header_raw))?;
         use std::fmt::Write;
         let _ = write!(&mut heading_vars, ";--{level}-font:{h_css}");
     }
+    let faces = &fallbacks.css;
     Ok(format!(
-        "@layer quartz-fonts{{:root{{--titleFont:{title};--bodyFont:{body};--headerFont:{header};--codeFont:{code};--font-text:{body};--font-interface:{iface};--font-monospace:{code}{heading_vars}}}}}"
+        "@layer quartz-fonts{{:root{{--titleFont:{title};--bodyFont:{body};--headerFont:{header};--codeFont:{code};--font-text:{body};--font-interface:{iface};--font-monospace:{code}{heading_vars}}}}}{faces}"
     ))
 }
 
-pub(super) fn fonts_unlayered_css(config: &Value) -> io::Result<String> {
+pub(super) fn fonts_unlayered_css(config: &Value, fallbacks: &Fallbacks) -> io::Result<String> {
+    let stack =
+        |name| -> io::Result<String> { Ok(fallbacks.stack(name, css_font_value(name)?, None)) };
     let header_raw = resolved_role_font_name(config, "header", "Inter");
     let mut levels = Vec::with_capacity(6);
     for level in ["h1", "h2", "h3", "h4", "h5", "h6"] {
-        let font = css_font_value(resolved_role_font_name(config, level, header_raw))?;
+        let font = stack(resolved_role_font_name(config, level, header_raw))?;
         levels.push((level, font));
     }
     use std::fmt::Write;
@@ -921,7 +933,7 @@ pub(super) fn fonts_unlayered_css(config: &Value) -> io::Result<String> {
             ("code", "monospace"),
         ] {
             if let Some(name) = super::font_name(&opts[role]) {
-                overrides.push(format!("--font-{var}-override:{}", css_font_value(name)?));
+                overrides.push(format!("--font-{var}-override:{}", stack(name)?));
             }
         }
         if !overrides.is_empty() {
@@ -959,10 +971,7 @@ fn owner_enabled(owner: &str, config: &Value) -> bool {
             )
         }
         "plugin:latex" => super::super::latex_render::LatexConfig::from_config(config).enabled,
-        "plugin:fonts" => {
-            config["configuration"]["fonts"] != false
-                && config["configuration"]["fonts"]["enabled"] != false
-        }
+        "plugin:fonts" => super::fonts_enabled(config),
         rest if rest.starts_with("plugin:") => plugin_enabled(config, &rest["plugin:".len()..]),
         _ => true,
     }
@@ -1504,7 +1513,13 @@ mod tests {
                 }
             }
         });
-        let compiled = stylesheet(packed_css, &config, Some(&styles_dir)).unwrap();
+        let compiled = stylesheet(
+            packed_css,
+            &config,
+            Some(&styles_dir),
+            &Fallbacks::default(),
+        )
+        .unwrap();
         assert!(
             compiled.contains("data-callout=example")
                 || compiled.contains(r#"data-callout="example""#)
@@ -1524,7 +1539,7 @@ mod tests {
                 }
             }
         });
-        let rebuilt = stylesheet(packed_css, &default_cfg, None).unwrap();
+        let rebuilt = stylesheet(packed_css, &default_cfg, None, &Fallbacks::default()).unwrap();
         let original = PackedCssLayers::parse(packed_css).unwrap();
         let regenerated = PackedCssLayers::parse(&rebuilt).unwrap();
         assert_eq!(regenerated.base, original.base);
@@ -1554,7 +1569,8 @@ mod tests {
         std::fs::write(tmp.join("custom.scss"), "body{color:var(--dark)}").unwrap();
         std::fs::write(tmp.join("_partial.scss"), ".ignored{display:none}").unwrap();
         std::fs::write(tmp.join("extra.css"), ".extra-card{padding:1rem}").unwrap();
-        let layered = stylesheet(packed_css, &custom_cfg, Some(&tmp)).unwrap();
+        let layered =
+            stylesheet(packed_css, &custom_cfg, Some(&tmp), &Fallbacks::default()).unwrap();
         std::fs::remove_dir_all(&tmp).unwrap();
 
         assert!(layered.starts_with("@layer quartz-base{"));
