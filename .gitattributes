@@ -1,0 +1,2 @@
+# Keep text files in LF so embedded assets match their checksums on Windows.
+* text=auto eol=lf
