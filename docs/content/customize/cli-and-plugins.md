@@ -43,7 +43,7 @@ glint build [OPTIONS]
 | Flag                     | Default                    | Description                                                                               |
 | :----------------------- | :------------------------- | :---------------------------------------------------------------------------------------- |
 | `-d, --directory <DIR>`  | `content`                  | Folder containing your notes and media.                                                   |
-| `-c, --config <FILE>`    | `glint.config.yaml`        | Config path. Glint falls back to `quartz.config.yaml`, then `quartz.config.default.yaml`. |
+| `-c, --config <FILE>`    | `glint.config.yaml`        | Path to the site configuration. |
 | `-o, --output <DIR>`     | `public`                   | Output directory for the generated site.                                                  |
 | `-j, --jobs <N>`         | CPUs (up to 4)             | Number of parallel build workers.                                                         |
 | `--serve`                | off                        | Start a local HTTP preview server with live reload.                                       |
@@ -58,7 +58,6 @@ glint build [OPTIONS]
 | `--no-og`                | off                        | Skip Open Graph image generation for faster builds.                                       |
 | `--overrides <DIR>`      | auto-detected              | Directory containing custom `styles/` or `static/`.                                       |
 | `--static <DIR>`         | embedded                   | Custom static assets folder overriding embedded assets.                                   |
-| `--assets-pack <DIR>`    | embedded / `./assets-pack` | Local assets-pack directory overriding embedded assets.                                   |
 | `-v, --verbose`          | off                        | Print extra diagnostic details about paths and config.                                    |
 
 ## `glint create`
@@ -77,7 +76,6 @@ glint create [OPTIONS]
 | `--title <TITLE>`       | `"Glint"` / prompt  | Sets `pageTitle` in the generated config.               |
 | `--baseUrl <URL>`       | `example.com`       | Sets `baseUrl` in the generated config.                 |
 | `--force`               | off                 | Overwrite an existing `glint.config.yaml`.              |
-| `--with-assets-pack`    | off                 | Export the embedded `assets-pack` into `./assets-pack`. |
 
 ## `glint info`
 

@@ -5,7 +5,7 @@ use std::io;
 use serde::Deserialize;
 use serde_json::Value;
 
-const FONT_METRICS: &str = include_str!("../../../../.parity/default-assets/font-metrics.json");
+const FONT_METRICS: &str = include_str!("../../../baseline/resources/font-metrics.json");
 
 const FONT_ROLES: [&str; 11] = [
     "header",

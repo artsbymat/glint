@@ -1739,9 +1739,6 @@ fn parse_tweet_url(src: &str) -> Option<(&str, &str)> {
     Some((user, status_id))
 }
 
-#[cfg(feature = "quartz-html-parity")]
-mod quartz_tweets;
-
 fn apply_tweet_embeds(node: &mut Value) {
     let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) else {
         return;
@@ -1752,15 +1749,10 @@ fn apply_tweet_embeds(node: &mut Value) {
             && let Some(src) = ch["properties"]["src"].as_str()
             && let Some((user, id)) = parse_tweet_url(src)
         {
-            #[cfg(feature = "quartz-html-parity")]
-            if let Some(html) = quartz_tweets::fetch_tweet_oembed_html(src) {
-                *ch = json!({"type": "raw", "value": html});
-                continue;
-            }
-            let mut embed = json!({
+            *ch = json!({
                 "type": "element",
-                "tagName": "blockquote",
-                "properties": {"className": ["external-embed", "twitter"]},
+                "tagName": "glint-tweet",
+                "properties": {"className": ["external-embed", "twitter"], "data-id": id},
                 "children": [{
                     "type": "element",
                     "tagName": "a",
@@ -1768,11 +1760,6 @@ fn apply_tweet_embeds(node: &mut Value) {
                     "children": [{"type": "text", "value": format!("Tweet by @{user}")}]
                 }]
             });
-            if !cfg!(feature = "quartz-html-parity") {
-                embed["tagName"] = json!("glint-tweet");
-                embed["properties"]["data-id"] = json!(id);
-            }
-            *ch = embed;
         } else {
             apply_tweet_embeds(ch);
         }
@@ -2817,7 +2804,7 @@ mod tests {
     #[test]
     fn transforms_docs_latex_and_syntax_end_to_end_in_pure_rust() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let docs_dir = repo.join("packages/quartz/docs");
+        let docs_dir = repo.join("fixtures/site/content");
         let mut cache = GitRepoCache::default();
         let priority = [
             DateSource::Frontmatter,
@@ -2868,7 +2855,7 @@ mod tests {
                 .body_html
                 .contains(r#"data-token-type="keyword""#)
         );
-        assert!(syntax_doc.body_html.contains("quartz/path.ts"));
+        assert!(syntax_doc.body_html.contains("src/example.ts"));
         assert!(!syntax_doc.toc.is_empty());
 
         let mermaid_doc =
@@ -2892,18 +2879,15 @@ mod tests {
         assert!(compat_doc.body_html.contains(
             r#"<iframe class="external-embed youtube" allow="fullscreen" frameborder="0" width="600px" src="https://www.youtube.com/embed/v5LGaczJaf0"></iframe>"#
         ));
-        let tweet = if cfg!(feature = "quartz-html-parity") {
-            r#"<blockquote class="external-embed twitter"><a "#
-        } else {
-            r#"<glint-tweet class="external-embed twitter" data-id="1882142872826442145"><a "#
-        };
+        let tweet =
+            r#"<glint-tweet class="external-embed twitter" data-id="1234567890123456789"><a "#;
         assert!(compat_doc.body_html.contains(tweet));
         assert!(
             compat_doc
                 .body_html
-                .contains(r#"href="https://x.com/kepano/status/1882142872826442145""#)
+                .contains(r#"href="https://x.com/example/status/1234567890123456789""#)
         );
-        assert!(compat_doc.body_html.contains("Tweet by @kepano"));
+        assert!(compat_doc.body_html.contains("Tweet by @example"));
     }
 
     #[test]
@@ -2929,8 +2913,8 @@ mod tests {
             None
         );
         assert_eq!(
-            parse_tweet_url("https://x.com/kepano/status/1882142872826442145"),
-            Some(("kepano", "1882142872826442145"))
+            parse_tweet_url("https://x.com/example/status/1234567890123456789"),
+            Some(("example", "1234567890123456789"))
         );
         assert_eq!(
             parse_tweet_url("https://twitter.com/user/status/12345"),

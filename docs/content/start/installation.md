@@ -37,15 +37,13 @@ The release workflow tests Windows Server 2025 x64, Windows 11 ARM64, macOS 15 o
 To compile Glint from source on a fresh checkout, make sure you have:
 
 - **Rust** (stable toolchain with `cargo`)
-- **Git** and **Bash**
-- **Node.js 22.22+** and **npm 10.9.2+** (used by the setup script)
+- **A C toolchain** for native Cargo dependencies
 
 ### Setup and compile
 
-Clone the repository, prepare the embedded asset pack, and build the binary:
+Clone the repository and build the binary:
 
 ```sh
-bash parity/quartz/setup-quartz.sh
 cargo build --locked --manifest-path rust/app/Cargo.toml --bin glint
 ```
 
@@ -60,8 +58,7 @@ The compiled executable will be at:
 - Debug build: `rust/app/target/debug/glint`
 - Release build: `rust/app/target/release/glint`
 
-> [!note] Why does setup need Node.js if Glint doesn't?
-> `setup-quartz.sh` prepares the browser scripts, styles, and locale files embedded in the binary. The compiled binary runs on a compatible OS and architecture without Node.js.
+The source tree supplies the assets embedded in the executable.
 
 ### Verify the build
 

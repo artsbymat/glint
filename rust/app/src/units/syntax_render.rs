@@ -48,7 +48,7 @@ fn is_syntax_highlighting_source(source: &Value) -> bool {
 }
 
 impl SyntaxHighlightConfig {
-    /// Extracts syntax-highlighting theme and behavior options from `quartz.config.yaml`.
+    /// Extracts syntax-highlighting theme and behavior options from `glint.config.yaml`.
     pub fn from_config(config: &Value) -> Self {
         let mut out = Self {
             keep_background: false,
@@ -1588,19 +1588,19 @@ mod tests {
     #[test]
     fn renders_official_syntax_highlighting_docs_features_in_pure_rust() {
         let doc = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../packages/quartz/docs/features/syntax highlighting.md");
+            .join("../../fixtures/site/content/features/syntax highlighting.md");
         let md = std::fs::read_to_string(doc).unwrap();
-        assert!(md.contains("title=\"quartz/path.ts\""));
+        assert!(md.contains("title=\"src/example.ts\""));
 
         let ts_html = render_code_block_html(
             "export function trimPathSuffix(fp: string): string {\n  return fp\n}\n",
             "ts",
-            r#"title="quartz/path.ts" {2} showLineNumbers{20}"#,
+            r#"title="src/example.ts" {2} showLineNumbers{20}"#,
             true,
         );
         assert!(ts_html.contains("data-rehype-pretty-code-figure="));
         assert!(ts_html.contains("data-rehype-pretty-code-title="));
-        assert!(ts_html.contains("quartz/path.ts</figcaption>"));
+        assert!(ts_html.contains("src/example.ts</figcaption>"));
         assert!(ts_html.contains("counter-set: line 19;display: grid;"));
         assert!(ts_html.contains(r#"data-line-numbers-max-digits="2""#));
         assert!(ts_html.contains("data-highlighted-line="));
@@ -1626,7 +1626,7 @@ mod tests {
     #[test]
     fn released_quartz_grammar_handles_template_declarations_and_css_math() {
         // The npm plugin and the rebuilt workspace resolve different grammar versions.
-        let fixture = include_str!("../../../../fixtures/code-parity-fixture.md");
+        let fixture = include_str!("../../../../fixtures/code-highlighting.md");
         let block = |lang| {
             let (_, tail) = fixture.split_once(&format!("```{lang}\n")).unwrap();
             let (code, _) = tail.split_once("\n```").unwrap();

@@ -165,8 +165,10 @@ fn clamp_and_shape(
     weight: Weight,
     max_lines: Option<usize>,
 ) -> (Buffer, usize, f32) {
-    let mut attrs = Attrs::new().family(Family::Name("Inter")).weight(weight);
-    // Match Quartz's glyph advances without changing Inter or user fonts.
+    let mut attrs = Attrs::new()
+        .family(Family::Name(OG_FONT_FAMILY))
+        .weight(weight);
+    // Match Quartz's glyph advances without changing the built-in or user fonts.
     if font_system.db().faces().any(|face| {
         face.weight == weight
             && matches!(
@@ -443,6 +445,8 @@ impl OgCache {
     }
 }
 
+const OG_FONT_FAMILY: &str = "Plus Jakarta Sans";
+
 pub struct OgFontBank {
     custom: Option<fontdb::Database>,
     font_hash: Hash,
@@ -467,28 +471,11 @@ impl OgFontBank {
         }
     }
 
-    pub fn from_assets_pack(pack_dir: &Path) -> io::Result<Self> {
-        let regular_path = pack_dir.join("fonts/Inter-400.ttf");
-        let bold_path = pack_dir.join("fonts/Inter-700.ttf");
-        if regular_path.is_file() && bold_path.is_file() {
-            let regular = std::fs::read(regular_path)?;
-            let bold = std::fs::read(bold_path)?;
-            return Ok(Self::from_ttf_bytes(&[&regular, &bold]));
-        }
-        Self::from_embedded()
-    }
-
-    pub fn from_embedded() -> io::Result<Self> {
-        let regular =
-            super::embedded::lookup(super::embedded::PACKED_ASSETS, "fonts/Inter-400.ttf")
-                .ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::NotFound, "missing embedded Inter-400.ttf")
-                })?;
-        let bold = super::embedded::lookup(super::embedded::PACKED_ASSETS, "fonts/Inter-700.ttf")
-            .ok_or_else(|| {
-            io::Error::new(io::ErrorKind::NotFound, "missing embedded Inter-700.ttf")
-        })?;
-        Ok(Self::from_ttf_bytes(&[regular, bold]))
+    pub fn from_embedded() -> Self {
+        Self::from_ttf_bytes(&[
+            include_bytes!("og_fonts/PlusJakartaSans-400.ttf"),
+            include_bytes!("og_fonts/PlusJakartaSans-700.ttf"),
+        ])
     }
 
     pub(crate) fn worker(&self) -> OgWorker {
@@ -780,8 +767,8 @@ mod tests {
     #[test]
     fn renders_og_webp_and_jpeg_cards_at_exact_dimensions() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let bank = OgFontBank::from_assets_pack(&repo.join("rust/assets-pack")).unwrap();
-        let icon = std::fs::read(repo.join("packages/quartz/quartz/static/icon.png")).unwrap();
+        let bank = OgFontBank::from_embedded();
+        let icon = std::fs::read(repo.join("rust/app/src/units/brand/icon.png")).unwrap();
 
         let card = OgCardInput {
             base_url: "example.com".into(),

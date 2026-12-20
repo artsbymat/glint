@@ -1,8 +1,4 @@
 //! Markdown hooks run in the staged parser through the markdown-rs N-API addon.
-use std::process::ExitCode;
-pub fn run(command: &str, matches: &clap::ArgMatches) -> ExitCode {
-    super::metadata::run(command, matches, "--rust-ast")
-}
 
 #[cfg(test)]
 mod tests {

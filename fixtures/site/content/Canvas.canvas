@@ -1,0 +1,96 @@
+{
+  "nodes": [
+    {
+      "id": "title",
+      "type": "text",
+      "text": "# Start\n\nA synthetic diagram.",
+      "x": 0,
+      "y": 0,
+      "width": 240,
+      "height": 100
+    },
+    {
+      "id": "finish",
+      "type": "text",
+      "text": "# Finish\n\nAnother node.\n\n[Start](#node-title--start)",
+      "x": 400,
+      "y": 220,
+      "width": 240,
+      "height": 100
+    }
+  ],
+  "edges": [
+    {
+      "id": "edge-0",
+      "fromNode": "title",
+      "toNode": "finish",
+      "fromSide": "right",
+      "toSide": "left",
+      "toEnd": "arrow"
+    },
+    {
+      "id": "edge-1",
+      "fromNode": "title",
+      "toNode": "finish",
+      "fromSide": "top",
+      "toSide": "left",
+      "toEnd": "arrow"
+    },
+    {
+      "id": "edge-2",
+      "fromNode": "title",
+      "toNode": "finish",
+      "fromSide": "bottom",
+      "toSide": "left",
+      "toEnd": "arrow"
+    },
+    {
+      "id": "edge-3",
+      "fromNode": "title",
+      "toNode": "finish",
+      "fromSide": "left",
+      "toSide": "right",
+      "toEnd": "arrow"
+    },
+    {
+      "id": "edge-4",
+      "fromNode": "title",
+      "toNode": "finish",
+      "fromSide": "right",
+      "toSide": "bottom",
+      "toEnd": "arrow"
+    },
+    {
+      "id": "edge-5",
+      "fromNode": "title",
+      "toNode": "finish",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "toEnd": "arrow"
+    },
+    {
+      "id": "edge-6",
+      "fromNode": "title",
+      "toNode": "finish",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "toEnd": "arrow"
+    },
+    {
+      "id": "edge-7",
+      "fromNode": "title",
+      "toNode": "finish",
+      "fromSide": "top",
+      "toSide": "top",
+      "toEnd": "arrow"
+    },
+    {
+      "id": "edge-8",
+      "fromNode": "title",
+      "toNode": "finish",
+      "fromSide": "bottom",
+      "toSide": "bottom",
+      "toEnd": "arrow"
+    }
+  ]
+}

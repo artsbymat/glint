@@ -1,9 +1,3 @@
-use std::process::ExitCode;
-
-pub fn run(command: &str, matches: &clap::ArgMatches) -> ExitCode {
-    super::layout::run(command, matches)
-}
-
 #[cfg(test)]
 mod tests {
     use latex_rs::port::latex;

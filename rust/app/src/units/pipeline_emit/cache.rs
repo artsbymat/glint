@@ -241,7 +241,7 @@ pub(crate) fn run(
         spec.base_url_override.as_ref(),
         spec.preview_base_path.as_deref(),
     )?;
-    if cfg.multilingual.is_some() || spec.check_links || cfg!(feature = "quartz-html-parity") {
+    if cfg.multilingual.is_some() || spec.check_links {
         return clean_build(spec, output, report, "configuration requires a clean build");
     }
     let build = match build_key(spec) {

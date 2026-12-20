@@ -105,7 +105,7 @@ pub fn emit_static_portable(
         overrides_static_dir,
         ignore_patterns,
         output_dir,
-        super::embedded::QUARTZ_STATIC_ASSETS,
+        super::embedded::GLINT_STATIC_ASSETS,
     )
 }
 
@@ -316,7 +316,7 @@ pub fn emit_favicon_portable(
     if let Some(p) = icon_path.filter(|p| p.is_file()) {
         return emit_favicon(p, output_dir);
     }
-    let bytes = super::embedded::lookup(super::embedded::QUARTZ_STATIC_ASSETS, "icon.png")
+    let bytes = super::embedded::lookup(super::embedded::GLINT_STATIC_ASSETS, "icon.png")
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "missing embedded icon.png"))?;
     emit_favicon_bytes(bytes, output_dir)
 }
@@ -786,7 +786,6 @@ pub fn emit_component_resources_portable(
             .extend_from_slice(include_bytes!("assets/mobile-toc.js"));
     }
     // SPA navigation keeps the initial postscript, even when the first page has no Tweets.
-    #[cfg(not(feature = "quartz-html-parity"))]
     files
         .get_mut(&res.postscript_js)
         .ok_or(io::ErrorKind::InvalidData)?
@@ -823,7 +822,7 @@ pub fn emit_component_resources(
 ) -> io::Result<HashedResources> {
     emit_component_resources_portable(
         Some(pack_dir),
-        &fixture_dir.join("quartz.config.yaml"),
+        &fixture_dir.join("glint.config.yaml"),
         Some(&fixture_dir.join("overrides")),
         output_dir,
     )
@@ -878,7 +877,7 @@ mod tests {
         fs::create_dir_all(&out).unwrap();
 
         let static_files = emit_static(
-            &repo.join("packages/quartz/quartz/static"),
+            &repo.join("rust/app/src/units/brand"),
             Some(&fixture.join("overrides/static")),
             &[],
             &out,
@@ -891,15 +890,15 @@ mod tests {
         );
         assert_eq!(
             fs::read(out.join("static/icon.png")).unwrap(),
-            fs::read(repo.join("packages/quartz/quartz/static/icon.png")).unwrap()
+            fs::read(repo.join("rust/app/src/units/brand/icon.png")).unwrap()
         );
         assert_eq!(
             fs::read(out.join("static/og-image.png")).unwrap(),
-            fs::read(repo.join("packages/quartz/quartz/static/og-image.png")).unwrap()
+            fs::read(repo.join("rust/app/src/units/brand/og-image.png")).unwrap()
         );
-        assert!(!out.join("static/glint.svg").exists());
+        assert!(out.join("static/glint.svg").is_file());
 
-        let pele_dir = repo.join("packages/quartz/node_modules/pele/dist/esm");
+        let pele_dir = repo.join("rust/app/baseline/pele");
         let plugin_files =
             emit_plugin_assets(&[(&pele_dir, "obsidian-flavored-markdown/pele")], &out).unwrap();
         assert!(!plugin_files.is_empty());
@@ -908,10 +907,16 @@ mod tests {
                 .is_file()
         );
 
-        let fav = emit_favicon(&repo.join("packages/quartz/quartz/static/icon.png"), &out).unwrap();
-        assert_eq!(fs::metadata(fav).unwrap().len(), 2837);
+        let fav = emit_favicon(&repo.join("rust/app/src/units/brand/icon.png"), &out).unwrap();
+        assert_eq!(
+            image::load_from_memory(&fs::read(fav).unwrap())
+                .unwrap()
+                .width(),
+            48
+        );
 
-        let res = emit_component_resources(&repo.join("rust/assets-pack"), &fixture, &out).unwrap();
+        let res =
+            emit_component_resources(&repo.join("rust/app/baseline/pack"), &fixture, &out).unwrap();
         assert!(out.join(&res.index_css).is_file());
         assert!(out.join(&res.component_css).is_file());
         assert!(out.join(&res.prescript_js).is_file());
@@ -947,7 +952,6 @@ mod tests {
     fn default_static_assets_use_glint_brand() {
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
         let brand = manifest.join("src/units/brand");
-        let upstream = manifest.join("../../packages/quartz/quartz/static");
         let out = std::env::temp_dir().join(format!("quartz-brand-{}", std::process::id()));
         let _ = fs::remove_dir_all(&out);
         fs::create_dir_all(&out).unwrap();
@@ -967,14 +971,6 @@ mod tests {
             fs::read(brand.join("glint.svg")).unwrap()
         );
         assert!(out.join("static/giscus/dark.css").is_file());
-        assert_ne!(
-            fs::read(brand.join("icon.png")).unwrap(),
-            fs::read(upstream.join("icon.png")).unwrap()
-        );
-        assert_ne!(
-            fs::read(brand.join("og-image.png")).unwrap(),
-            fs::read(upstream.join("og-image.png")).unwrap()
-        );
 
         let fav = emit_favicon_portable(None, None, &out).unwrap();
         let fav_bytes = fs::read(fav).unwrap();
@@ -989,8 +985,7 @@ mod tests {
     fn builds_google_fonts_urls_and_applies_fonts_plugin_overrides() {
         let fixture_cfg: serde_json::Value = serde_yaml::from_str(
             &fs::read_to_string(
-                Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../fixtures/site/quartz.config.yaml"),
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/site/glint.config.yaml"),
             )
             .unwrap(),
         )

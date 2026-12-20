@@ -1,0 +1,1832 @@
+{
+  "ar-SA": {
+    "dir": "rtl",
+    "months": [
+      "{d} يناير {y}",
+      "{d} فبراير {y}",
+      "{d} مارس {y}",
+      "{d} أبريل {y}",
+      "{d} مايو {y}",
+      "{d} يونيو {y}",
+      "{d} يوليو {y}",
+      "{d} أغسطس {y}",
+      "{d} سبتمبر {y}",
+      "{d} أكتوبر {y}",
+      "{d} نوفمبر {y}",
+      "{d} ديسمبر {y}"
+    ],
+    "copy": "Copy short link",
+    "copied": "Copied",
+    "desc": "لم يتم تقديم أي وصف",
+    "footer": "أُنشئ باستخدام",
+    "dark": "الوضع الليلي",
+    "light": "الوضع النهاري",
+    "reader": "وضع القارئ",
+    "toc": "فهرس المحتويات",
+    "backlinks": "وصلات العودة",
+    "original": "وصلة للملاحظة الرئيسة",
+    "recent": "آخر الملاحظات",
+    "remaining": [
+      "تصفح {} أكثر →",
+      "تصفح {} أكثر →",
+      "تصفح {} أكثر →"
+    ],
+    "minutes": [
+      "دقيقة أو أقل للقراءة",
+      "دقيقتان للقراءة",
+      "{} دقائق للقراءة"
+    ],
+    "rss": "آخر 10 ملاحظة",
+    "title": "غير موجود",
+    "notFound": "إما أن هذه الصفحة خاصة أو غير موجودة.",
+    "home": "العوده للصفحة الرئيسية",
+    "folder": "مجلد",
+    "tag": "الوسم",
+    "tagIndex": "مؤشر الوسم",
+    "underFolder": [
+      "يوجد عنصر واحد فقط تحت هذا المجلد",
+      "يوجد {} عناصر تحت هذا المجلد.",
+      "يوجد {} عناصر تحت هذا المجلد."
+    ],
+    "underTag": [
+      "يوجد عنصر واحد فقط تحت هذا الوسم",
+      "يوجد {} عناصر تحت هذا الوسم.",
+      "يوجد {} عناصر تحت هذا الوسم."
+    ],
+    "total": [
+      "يوجد {} أوسمة.",
+      "يوجد {} أوسمة.",
+      "يوجد {} أوسمة."
+    ],
+    "first": "إظهار أول 10 أوسمة."
+  },
+  "ca-ES": {
+    "dir": "ltr",
+    "months": [
+      "{d} de gen. del {y}",
+      "{d} de febr. del {y}",
+      "{d} de març del {y}",
+      "{d} d’abr. del {y}",
+      "{d} de maig del {y}",
+      "{d} de juny del {y}",
+      "{d} de jul. del {y}",
+      "{d} d’ag. del {y}",
+      "{d} de set. del {y}",
+      "{d} d’oct. del {y}",
+      "{d} de nov. del {y}",
+      "{d} de des. del {y}"
+    ],
+    "copy": "Copy short link",
+    "copied": "Copied",
+    "desc": "Sense descripció",
+    "footer": "Creat amb",
+    "dark": "Mode fosc",
+    "light": "Mode clar",
+    "reader": "Mode lector",
+    "toc": "Taula de Continguts",
+    "backlinks": "Retroenllaç",
+    "original": "Enllaç a l'original",
+    "recent": "Notes Recents",
+    "remaining": [
+      "Vegi {} més →",
+      "Vegi {} més →",
+      "Vegi {} més →"
+    ],
+    "minutes": [
+      "Es llegeix en {} min",
+      "Es llegeix en {} min",
+      "Es llegeix en {} min"
+    ],
+    "rss": "Últimes 10 notes",
+    "title": "No s'ha trobat.",
+    "notFound": "Aquesta pàgina és privada o no existeix.",
+    "home": "Torna a la pàgina principal",
+    "folder": "Carpeta",
+    "tag": "Etiqueta",
+    "tagIndex": "índex d'Etiquetes",
+    "underFolder": [
+      "{} article en aquesta carpeta.",
+      "{} articles en esta carpeta.",
+      "{} articles en esta carpeta."
+    ],
+    "underTag": [
+      "{} article amb aquesta etiqueta.",
+      "{} article amb aquesta etiqueta.",
+      "{} article amb aquesta etiqueta."
+    ],
+    "total": [
+      "S'han trobat {} etiquetes en total.",
+      "S'han trobat {} etiquetes en total.",
+      "S'han trobat {} etiquetes en total."
+    ],
+    "first": "Mostrant les primeres 10 etiquetes."
+  },
+  "cs-CZ": {
+    "dir": "ltr",
+    "months": [
+      "{d}. 1. {y}",
+      "{d}. 2. {y}",
+      "{d}. 3. {y}",
+      "{d}. 4. {y}",
+      "{d}. 5. {y}",
+      "{d}. 6. {y}",
+      "{d}. 7. {y}",
+      "{d}. 8. {y}",
+      "{d}. 9. {y}",
+      "{d}. 10. {y}",
+      "{d}. 11. {y}",
+      "{d}. 12. {y}"
+    ],
+    "copy": "Copy short link",
+    "copied": "Copied",
+    "desc": "Nebyl uveden žádný popis",
+    "footer": "Vytvořeno pomocí",
+    "dark": "Tmavý režim",
+    "light": "Světlý režim",
+    "reader": "Režim čtečky",
+    "toc": "Obsah",
+    "backlinks": "Příchozí odkazy",
+    "original": "Odkaz na původní dokument",
+    "recent": "Nejnovější poznámky",
+    "remaining": [
+      "Zobraz {} dalších →",
+      "Zobraz {} dalších →",
+      "Zobraz {} dalších →"
+    ],
+    "minutes": [
+      "{} min čtení",
+      "{} min čtení",
+      "{} min čtení"
+    ],
+    "rss": "Posledních 10 poznámek",
+    "title": "Nenalezeno",
+    "notFound": "Tato stránka je buď soukromá, nebo neexistuje.",
+    "home": "Návrat na domovskou stránku",
+    "folder": "Složka",
+    "tag": "Tag",
+    "tagIndex": "Rejstřík tagů",
+    "underFolder": [
+      "{} položka v této složce.",
+      "{} položek v této složce.",
+      "{} položek v této složce."
+    ],
+    "underTag": [
+      "{} položka s tímto tagem.",
+      "{} položek s tímto tagem.",
+      "{} položek s tímto tagem."
+    ],
+    "total": [
+      "Nalezeno celkem {} tagů.",
+      "Nalezeno celkem {} tagů.",
+      "Nalezeno celkem {} tagů."
+    ],
+    "first": "Zobrazují se první 10 tagy."
+  },
+  "de-DE": {
+    "dir": "ltr",
+    "months": [
+      "{d}. Jan. {y}",
+      "{d}. Feb. {y}",
+      "{d}. März {y}",
+      "{d}. Apr. {y}",
+      "{d}. Mai {y}",
+      "{d}. Juni {y}",
+      "{d}. Juli {y}",
+      "{d}. Aug. {y}",
+      "{d}. Sept. {y}",
+      "{d}. Okt. {y}",
+      "{d}. Nov. {y}",
+      "{d}. Dez. {y}"
+    ],
+    "copy": "Kurzlink kopieren",
+    "copied": "Kopiert",
+    "desc": "Keine Beschreibung angegeben",
+    "footer": "Erstellt mit",
+    "dark": "Dunkler Modus",
+    "light": "Heller Modus",
+    "reader": "Lesemodus",
+    "toc": "Inhaltsverzeichnis",
+    "backlinks": "Backlinks",
+    "original": "Link zum Original",
+    "recent": "Zuletzt bearbeitete Seiten",
+    "remaining": [
+      "{} weitere ansehen →",
+      "{} weitere ansehen →",
+      "{} weitere ansehen →"
+    ],
+    "minutes": [
+      "{} Min. Lesezeit",
+      "{} Min. Lesezeit",
+      "{} Min. Lesezeit"
+    ],
+    "rss": "Letzte 10 Seiten",
+    "title": "Nicht gefunden",
+    "notFound": "Diese Seite ist entweder nicht öffentlich oder existiert nicht.",
+    "home": "Zur Startseite",
+    "folder": "Ordner",
+    "tag": "Tag",
+    "tagIndex": "Tag-Übersicht",
+    "underFolder": [
+      "{} Datei in diesem Ordner.",
+      "{} Dateien in diesem Ordner.",
+      "{} Dateien in diesem Ordner."
+    ],
+    "underTag": [
+      "{} Datei mit diesem Tag.",
+      "{} Dateien mit diesem Tag.",
+      "{} Dateien mit diesem Tag."
+    ],
+    "total": [
+      "{} Tags insgesamt.",
+      "{} Tags insgesamt.",
+      "{} Tags insgesamt."
+    ],
+    "first": "Die ersten 10 Tags werden angezeigt."
+  },
+  "en-GB": {
+    "dir": "ltr",
+    "months": [
+      "{d} Jan {y}",
+      "{d} Feb {y}",
+      "{d} Mar {y}",
+      "{d} Apr {y}",
+      "{d} May {y}",
+      "{d} Jun {y}",
+      "{d} Jul {y}",
+      "{d} Aug {y}",
+      "{d} Sept {y}",
+      "{d} Oct {y}",
+      "{d} Nov {y}",
+      "{d} Dec {y}"
+    ],
+    "copy": "Copy short link",
+    "copied": "Copied",
+    "desc": "No description provided",
+    "footer": "Created with",
+    "dark": "Dark mode",
+    "light": "Light mode",
+    "reader": "Reader mode",
+    "toc": "Table of Contents",
+    "backlinks": "Backlinks",
+    "original": "Link to original",
+    "recent": "Recent Notes",
+    "remaining": [
+      "See {} more →",
+      "See {} more →",
+      "See {} more →"
+    ],
+    "minutes": [
+      "{} min read",
+      "{} min read",
+      "{} min read"
+    ],
+    "rss": "Last 10 notes",
+    "title": "Not Found",
+    "notFound": "Either this page is private or doesn't exist.",
+    "home": "Return to Homepage",
+    "folder": "Folder",
+    "tag": "Tag",
+    "tagIndex": "Tag Index",
+    "underFolder": [
+      "{} item under this folder.",
+      "{} items under this folder.",
+      "{} items under this folder."
+    ],
+    "underTag": [
+      "{} item with this tag.",
+      "{} items with this tag.",
+      "{} items with this tag."
+    ],
+    "total": [
+      "Found {} total tags.",
+      "Found {} total tags.",
+      "Found {} total tags."
+    ],
+    "first": "Showing first 10 tags."
+  },
+  "en-US": {
+    "dir": "ltr",
+    "months": [
+      "Jan {d}, {y}",
+      "Feb {d}, {y}",
+      "Mar {d}, {y}",
+      "Apr {d}, {y}",
+      "May {d}, {y}",
+      "Jun {d}, {y}",
+      "Jul {d}, {y}",
+      "Aug {d}, {y}",
+      "Sep {d}, {y}",
+      "Oct {d}, {y}",
+      "Nov {d}, {y}",
+      "Dec {d}, {y}"
+    ],
+    "copy": "Copy short link",
+    "copied": "Copied",
+    "desc": "No description provided",
+    "footer": "Created with",
+    "dark": "Dark mode",
+    "light": "Light mode",
+    "reader": "Reader mode",
+    "toc": "Table of Contents",
+    "backlinks": "Backlinks",
+    "original": "Link to original",
+    "recent": "Recent Notes",
+    "remaining": [
+      "See {} more →",
+      "See {} more →",
+      "See {} more →"
+    ],
+    "minutes": [
+      "{} min read",
+      "{} min read",
+      "{} min read"
+    ],
+    "rss": "Last 10 notes",
+    "title": "Not Found",
+    "notFound": "Either this page is private or doesn't exist.",
+    "home": "Return to Homepage",
+    "folder": "Folder",
+    "tag": "Tag",
+    "tagIndex": "Tag Index",
+    "underFolder": [
+      "{} item under this folder.",
+      "{} items under this folder.",
+      "{} items under this folder."
+    ],
+    "underTag": [
+      "{} item with this tag.",
+      "{} items with this tag.",
+      "{} items with this tag."
+    ],
+    "total": [
+      "Found {} total tags.",
+      "Found {} total tags.",
+      "Found {} total tags."
+    ],
+    "first": "Showing first 10 tags."
+  },
+  "es-ES": {
+    "dir": "ltr",
+    "months": [
+      "{d} ene {y}",
+      "{d} feb {y}",
+      "{d} mar {y}",
+      "{d} abr {y}",
+      "{d} may {y}",
+      "{d} jun {y}",
+      "{d} jul {y}",
+      "{d} ago {y}",
+      "{d} sept {y}",
+      "{d} oct {y}",
+      "{d} nov {y}",
+      "{d} dic {y}"
+    ],
+    "copy": "Copiar enlace corto",
+    "copied": "Copiado",
+    "desc": "Sin descripción",
+    "footer": "Creado con",
+    "dark": "Modo oscuro",
+    "light": "Modo claro",
+    "reader": "Modo lector",
+    "toc": "Tabla de Contenidos",
+    "backlinks": "Retroenlaces",
+    "original": "Enlace al original",
+    "recent": "Notas Recientes",
+    "remaining": [
+      "Vea {} más →",
+      "Vea {} más →",
+      "Vea {} más →"
+    ],
+    "minutes": [
+      "Se lee en {} min",
+      "Se lee en {} min",
+      "Se lee en {} min"
+    ],
+    "rss": "Últimas 10 notas",
+    "title": "No se ha encontrado.",
+    "notFound": "Esta página es privada o no existe.",
+    "home": "Regresa a la página principal",
+    "folder": "Carpeta",
+    "tag": "Etiqueta",
+    "tagIndex": "Índice de Etiquetas",
+    "underFolder": [
+      "{} artículo en esta carpeta.",
+      "{} artículos en esta carpeta.",
+      "{} artículos en esta carpeta."
+    ],
+    "underTag": [
+      "{} artículo con esta etiqueta.",
+      "{} artículos con esta etiqueta.",
+      "{} artículos con esta etiqueta."
+    ],
+    "total": [
+      "Se han encontrado {} etiquetas en total.",
+      "Se han encontrado {} etiquetas en total.",
+      "Se han encontrado {} etiquetas en total."
+    ],
+    "first": "Mostrando las primeras 10 etiquetas."
+  },
+  "fa-IR": {
+    "dir": "rtl",
+    "months": [
+      "{d} فروردین {y}",
+      "{d} اردیبهشت {y}",
+      "{d} خرداد {y}",
+      "{d} تیر {y}",
+      "{d} مرداد {y}",
+      "{d} شهریور {y}",
+      "{d} مهر {y}",
+      "{d} آبان {y}",
+      "{d} آذر {y}",
+      "{d} دی {y}",
+      "{d} بهمن {y}",
+      "{d} اسفند {y}"
+    ],
+    "copy": "Copy short link",
+    "copied": "Copied",
+    "desc": "توضیح خاصی اضافه نشده است",
+    "footer": "ساخته شده با",
+    "dark": "حالت تاریک",
+    "light": "حالت روشن",
+    "reader": "حالت خواندن",
+    "toc": "فهرست",
+    "backlinks": "بک‌لینک‌ها",
+    "original": "پیوند به اصلی",
+    "recent": "یادداشت‌های اخیر",
+    "remaining": [
+      "{} یادداشت دیگر →",
+      "{} یادداشت دیگر →",
+      "{} یادداشت دیگر →"
+    ],
+    "minutes": [
+      "زمان تقریبی مطالعه: {} دقیقه",
+      "زمان تقریبی مطالعه: {} دقیقه",
+      "زمان تقریبی مطالعه: {} دقیقه"
+    ],
+    "rss": "10 یادداشت اخیر",
+    "title": "یافت نشد",
+    "notFound": "این صفحه یا خصوصی است یا وجود ندارد",
+    "home": "بازگشت به صفحه اصلی",
+    "folder": "پوشه",
+    "tag": "برچسب",
+    "tagIndex": "فهرست برچسب‌ها",
+    "underFolder": [
+      ".یک مطلب در این پوشه است",
+      "{} مطلب در این پوشه است.",
+      "{} مطلب در این پوشه است."
+    ],
+    "underTag": [
+      "یک مطلب با این برچسب",
+      "{} مطلب با این برچسب.",
+      "{} مطلب با این برچسب."
+    ],
+    "total": [
+      "{} برچسب یافت شد.",
+      "{} برچسب یافت شد.",
+      "{} برچسب یافت شد."
+    ],
+    "first": "در حال نمایش 10 برچسب."
+  },
+  "fi-FI": {
+    "dir": "ltr",
+    "months": [
+      "{d}.1.{y}",
+      "{d}.2.{y}",
+      "{d}.3.{y}",
+      "{d}.4.{y}",
+      "{d}.5.{y}",
+      "{d}.6.{y}",
+      "{d}.7.{y}",
+      "{d}.8.{y}",
+      "{d}.9.{y}",
+      "{d}.10.{y}",
+      "{d}.11.{y}",
+      "{d}.12.{y}"
+    ],
+    "copy": "Copy short link",
+    "copied": "Copied",
+    "desc": "Ei kuvausta saatavilla",
+    "footer": "Luotu käyttäen",
+    "dark": "Tumma tila",
+    "light": "Vaalea tila",
+    "reader": "Lukijatila",
+    "toc": "Sisällysluettelo",
+    "backlinks": "Takalinkit",
+    "original": "Linkki alkuperäiseen",
+    "recent": "Viimeisimmät muistiinpanot",
+    "remaining": [
+      "Näytä {} lisää →",
+      "Näytä {} lisää →",
+      "Näytä {} lisää →"
+    ],
+    "minutes": [
+      "{} min lukuaika",
+      "{} min lukuaika",
+      "{} min lukuaika"
+    ],
+    "rss": "Viimeiset 10 muistiinpanoa",
+    "title": "Ei löytynyt",
+    "notFound": "Tämä sivu on joko yksityinen tai sitä ei ole olemassa.",
+    "home": "Palaa etusivulle",
+    "folder": "Kansio",
+    "tag": "Tunniste",
+    "tagIndex": "Tunnisteluettelo",
+    "underFolder": [
+      "{} kohde tässä kansiossa.",
+      "{} kohdetta tässä kansiossa.",
+      "{} kohdetta tässä kansiossa."
+    ],
+    "underTag": [
+      "{} kohde tällä tunnisteella.",
+      "{} kohdetta tällä tunnisteella.",
+      "{} kohdetta tällä tunnisteella."
+    ],
+    "total": [
+      "Löytyi yhteensä {} tunnistetta.",
+      "Löytyi yhteensä {} tunnistetta.",
+      "Löytyi yhteensä {} tunnistetta."
+    ],
+    "first": "Näytetään ensimmäiset 10 tunnistetta."
+  },
+  "fr-FR": {
+    "dir": "ltr",
+    "months": [
+      "{d} janv. {y}",
+      "{d} févr. {y}",
+      "{d} mars {y}",
+      "{d} avr. {y}",
+      "{d} mai {y}",
+      "{d} juin {y}",
+      "{d} juil. {y}",
+      "{d} août {y}",
+      "{d} sept. {y}",
+      "{d} oct. {y}",
+      "{d} nov. {y}",
+      "{d} déc. {y}"
+    ],
+    "copy": "Copier le lien court",
+    "copied": "Copié",
+    "desc": "Aucune description fournie",
+    "footer": "Créé avec",
+    "dark": "Mode sombre",
+    "light": "Mode clair",
+    "reader": "Mode lecture",
+    "toc": "Table des matières",
+    "backlinks": "Liens retour",
+    "original": "Lien vers l'original",
+    "recent": "Notes Récentes",
+    "remaining": [
+      "Voir {} de plus →",
+      "Voir {} de plus →",
+      "Voir {} de plus →"
+    ],
+    "minutes": [
+      "{} min de lecture",
+      "{} min de lecture",
+      "{} min de lecture"
+    ],
+    "rss": "Les dernières 10 notes",
+    "title": "Introuvable",
+    "notFound": "Cette page est soit privée, soit elle n'existe pas.",
+    "home": "Retour à la page d'accueil",
+    "folder": "Dossier",
+    "tag": "Étiquette",
+    "tagIndex": "Index des étiquettes",
+    "underFolder": [
+      "{} élément sous ce dossier.",
+      "{} éléments sous ce dossier.",
+      "{} éléments sous ce dossier."
+    ],
+    "underTag": [
+      "{} élément avec cette étiquette.",
+      "{} éléments avec cette étiquette.",
+      "{} éléments avec cette étiquette."
+    ],
+    "total": [
+      "Trouvé {} étiquettes au total.",
+      "Trouvé {} étiquettes au total.",
+      "Trouvé {} étiquettes au total."
+    ],
+    "first": "Affichage des premières 10 étiquettes."
+  },
+  "he-IL": {
+    "dir": "rtl",
+    "months": [
+      "{d} בינו׳ {y}",
+      "{d} בפבר׳ {y}",
+      "{d} במרץ {y}",
+      "{d} באפר׳ {y}",
+      "{d} במאי {y}",
+      "{d} ביוני {y}",
+      "{d} ביולי {y}",
+      "{d} באוג׳ {y}",
+      "{d} בספט׳ {y}",
+      "{d} באוק׳ {y}",
+      "{d} בנוב׳ {y}",
+      "{d} בדצמ׳ {y}"
+    ],
+    "copy": "Copy short link",
+    "copied": "Copied",
+    "desc": "לא סופק תיאור",
+    "footer": "נוצר באמצעות",
+    "dark": "מצב כהה",
+    "light": "מצב בהיר",
+    "reader": "מצב קריאה",
+    "toc": "תוכן עניינים",
+    "backlinks": "קישורים חוזרים",
+    "original": "קישור למקורי",
+    "recent": "הערות אחרונות",
+    "remaining": [
+      "עיין ב {} נוספים →",
+      "עיין ב {} נוספים →",
+      "עיין ב {} נוספים →"
+    ],
+    "minutes": [
+      "{} דקות קריאה",
+      "{} דקות קריאה",
+      "{} דקות קריאה"
+    ],
+    "rss": "10 הערות אחרונות",
+    "title": "לא נמצא",
+    "notFound": "העמוד הזה פרטי או לא קיים.",
+    "home": "חזרה לעמוד הבית",
+    "folder": "תיקייה",
+    "tag": "תגית",
+    "tagIndex": "מפתח התגיות",
+    "underFolder": [
+      "פריט אחד תחת תיקייה זו.",
+      "{} פריטים תחת תיקייה זו.",
+      "{} פריטים תחת תיקייה זו."
+    ],
+    "underTag": [
+      "פריט אחד עם תגית זו.",
+      "{} פריטים עם תגית זו.",
+      "{} פריטים עם תגית זו."
+    ],
+    "total": [
+      "{} תגיות נמצאו סך הכל.",
+      "{} תגיות נמצאו סך הכל.",
+      "{} תגיות נמצאו סך הכל."
+    ],
+    "first": "מראה את ה-10 תגיות הראשונות."
+  },
+  "hu-HU": {
+    "dir": "ltr",
+    "months": [
+      "{y}. jan. {d}.",
+      "{y}. febr. {d}.",
+      "{y}. márc. {d}.",
+      "{y}. ápr. {d}.",
+      "{y}. máj. {d}.",
+      "{y}. jún. {d}.",
+      "{y}. júl. {d}.",
+      "{y}. aug. {d}.",
+      "{y}. szept. {d}.",
+      "{y}. okt. {d}.",
+      "{y}. nov. {d}.",
+      "{y}. dec. {d}."
+    ],
+    "copy": "Copy short link",
+    "copied": "Copied",
+    "desc": "Nincs leírás",
+    "footer": "Készítve ezzel:",
+    "dark": "Sötét mód",
+    "light": "Világos mód",
+    "reader": "Olvasó mód",
+    "toc": "Tartalomjegyzék",
+    "backlinks": "Visszautalások",
+    "original": "Hivatkozás az eredetire",
+    "recent": "Legutóbbi jegyzetek",
+    "remaining": [
+      "{} további megtekintése →",
+      "{} további megtekintése →",
+      "{} további megtekintése →"
+    ],
+    "minutes": [
+      "{} perces olvasás",
+      "{} perces olvasás",
+      "{} perces olvasás"
+    ],
+    "rss": "Legutóbbi 10 jegyzet",
+    "title": "Nem található",
+    "notFound": "Ez a lap vagy privát vagy nem létezik.",
+    "home": "Vissza a kezdőlapra",
+    "folder": "Mappa",
+    "tag": "Címke",
+    "tagIndex": "Címke index",
+    "underFolder": [
+      "Ebben a mappában {} elem található.",
+      "Ebben a mappában {} elem található.",
+      "Ebben a mappában {} elem található."
+    ],
+    "underTag": [
+      "{} elem található ezzel a címkével.",
+      "{} elem található ezzel a címkével.",
+      "{} elem található ezzel a címkével."
+    ],
+    "total": [
+      "Összesen {} címke található.",
+      "Összesen {} címke található.",
+      "Összesen {} címke található."
+    ],
+    "first": "Első 10 címke megjelenítve."
+  },
+  "id-ID": {
+    "dir": "ltr",
+    "months": [
+      "{d} Jan {y}",
+      "{d} Feb {y}",
+      "{d} Mar {y}",
+      "{d} Apr {y}",
+      "{d} Mei {y}",
+      "{d} Jun {y}",
+      "{d} Jul {y}",
+      "{d} Agu {y}",
+      "{d} Sep {y}",
+      "{d} Okt {y}",
+      "{d} Nov {y}",
+      "{d} Des {y}"
+    ],
+    "copy": "Copy short link",
+    "copied": "Copied",
+    "desc": "Tidak ada deskripsi",
+    "footer": "Dibuat dengan",
+    "dark": "Mode Gelap",
+    "light": "Mode Terang",
+    "reader": "Mode Pembaca",
+    "toc": "Daftar Isi",
+    "backlinks": "Tautan Balik",
+    "original": "Tautan ke asli",
+    "recent": "Catatan Terbaru",
+    "remaining": [
+      "Lihat {} lagi →",
+      "Lihat {} lagi →",
+      "Lihat {} lagi →"
+    ],
+    "minutes": [
+      "{} menit baca",
+      "{} menit baca",
+      "{} menit baca"
+    ],
+    "rss": "10 catatan terakhir",
+    "title": "Tidak Ditemukan",
+    "notFound": "Halaman ini bersifat privat atau tidak ada.",
+    "home": "Kembali ke Beranda",
+    "folder": "Folder",
+    "tag": "Tag",
+    "tagIndex": "Indeks Tag",
+    "underFolder": [
+      "{} item di bawah folder ini.",
+      "{} item di bawah folder ini.",
+      "{} item di bawah folder ini."
+    ],
+    "underTag": [
+      "{} item dengan tag ini.",
+      "{} item dengan tag ini.",
+      "{} item dengan tag ini."
+    ],
+    "total": [
+      "Ditemukan total {} tag.",
+      "Ditemukan total {} tag.",
+      "Ditemukan total {} tag."
+    ],
+    "first": "Menampilkan 10 tag pertama."
+  },
+  "it-IT": {
+    "dir": "ltr",
+    "months": [
+      "{d} gen {y}",
+      "{d} feb {y}",
+      "{d} mar {y}",
+      "{d} apr {y}",
+      "{d} mag {y}",
+      "{d} giu {y}",
+      "{d} lug {y}",
+      "{d} ago {y}",
+      "{d} set {y}",
+      "{d} ott {y}",
+      "{d} nov {y}",
+      "{d} dic {y}"
+    ],
+    "copy": "Copia link breve",
+    "copied": "Copiato",
+    "desc": "Nessuna descrizione",
+    "footer": "Creato con",
+    "dark": "Tema scuro",
+    "light": "Tema chiaro",
+    "reader": "Modalità lettura",
+    "toc": "Indice",
+    "backlinks": "Link entranti",
+    "original": "Link all'originale",
+    "recent": "Note recenti",
+    "remaining": [
+      "Vedi {} altra →",
+      "Vedi altre {} →",
+      "Vedi altre {} →"
+    ],
+    "minutes": [
+      "{} minuto",
+      "{} minuti",
+      "{} minuti"
+    ],
+    "rss": "Ultime 10 note",
+    "title": "Non trovato",
+    "notFound": "Questa pagina è privata o non esiste.",
+    "home": "Ritorna alla home page",
+    "folder": "Cartella",
+    "tag": "Etichetta",
+    "tagIndex": "Indice etichette",
+    "underFolder": [
+      "{} oggetto in questa cartella.",
+      "{} oggetti in questa cartella.",
+      "{} oggetti in questa cartella."
+    ],
+    "underTag": [
+      "{} oggetto con questa etichetta.",
+      "{} oggetti con questa etichetta.",
+      "{} oggetti con questa etichetta."
+    ],
+    "total": [
+      "Trovata {} etichetta in totale.",
+      "Trovate {} etichette totali.",
+      "Trovate {} etichette totali."
+    ],
+    "first": "Prime 10 etichette."
+  },
+  "ja-JP": {
+    "dir": "ltr",
+    "months": [
+      "{y}年1月{d}日",
+      "{y}年2月{d}日",
+      "{y}年3月{d}日",
+      "{y}年4月{d}日",
+      "{y}年5月{d}日",
+      "{y}年6月{d}日",
+      "{y}年7月{d}日",
+      "{y}年8月{d}日",
+      "{y}年9月{d}日",
+      "{y}年10月{d}日",
+      "{y}年11月{d}日",
+      "{y}年12月{d}日"
+    ],
+    "copy": "短縮リンクをコピー",
+    "copied": "コピーしました",
+    "desc": "説明なし",
+    "footer": "作成",
+    "dark": "ダークモード",
+    "light": "ライトモード",
+    "reader": "リーダーモード",
+    "toc": "目次",
+    "backlinks": "バックリンク",
+    "original": "元記事へのリンク",
+    "recent": "最近の記事",
+    "remaining": [
+      "さらに{}件 →",
+      "さらに{}件 →",
+      "さらに{}件 →"
+    ],
+    "minutes": [
+      "{} min read",
+      "{} min read",
+      "{} min read"
+    ],
+    "rss": "最新の10件",
+    "title": "Not Found",
+    "notFound": "ページが存在しないか、非公開設定になっています。",
+    "home": "ホームページに戻る",
+    "folder": "フォルダ",
+    "tag": "タグ",
+    "tagIndex": "タグ一覧",
+    "underFolder": [
+      "{}件のページ",
+      "{}件のページ",
+      "{}件のページ"
+    ],
+    "underTag": [
+      "{}件のページ",
+      "{}件のページ",
+      "{}件のページ"
+    ],
+    "total": [
+      "全{}個のタグを表示中",
+      "全{}個のタグを表示中",
+      "全{}個のタグを表示中"
+    ],
+    "first": "のうち最初の10件を表示しています"
+  },
+  "kk-KZ": {
+    "dir": "ltr",
+    "months": [
+      "{y} ж. {d} қаң.",
+      "{y} ж. {d} ақп.",
+      "{y} ж. {d} нау.",
+      "{y} ж. {d} сәу.",
+      "{y} ж. {d} мам.",
+      "{y} ж. {d} мау.",
+      "{y} ж. {d} шіл.",
+      "{y} ж. {d} там.",
+      "{y} ж. {d} қыр.",
+      "{y} ж. {d} қаз.",
+      "{y} ж. {d} қар.",
+      "{y} ж. {d} жел."
+    ],
+    "copy": "Copy short link",
+    "copied": "Copied",
+    "desc": "Сипаттама берілмеген",
+    "footer": "Құрастырылған құрал:",
+    "dark": "Қараңғы режим",
+    "light": "Жарық режимі",
+    "reader": "Оқу режимі",
+    "toc": "Мазмұны",
+    "backlinks": "Артқа сілтемелер",
+    "original": "Бастапқыға сілтеме",
+    "recent": "Соңғы жазбалар",
+    "remaining": [
+      "Тағы {} жазбаны қарау →",
+      "Тағы {} жазбаны қарау →",
+      "Тағы {} жазбаны қарау →"
+    ],
+    "minutes": [
+      "{} мин оқу",
+      "{} мин оқу",
+      "{} мин оқу"
+    ],
+    "rss": "Соңғы 10 жазба",
+    "title": "Табылмады",
+    "notFound": "Бұл бет жеке немесе жоқ болуы мүмкін.",
+    "home": "Басты бетке оралу",
+    "folder": "Қалта",
+    "tag": "Тег",
+    "tagIndex": "Тегтер индексі",
+    "underFolder": [
+      "Бұл қалтада {} элемент бар.",
+      "Бұл қалтада {} элемент бар.",
+      "Бұл қалтада {} элемент бар."
+    ],
+    "underTag": [
+      "Бұл тегпен {} элемент.",
+      "Бұл тегпен {} элемент.",
+      "Бұл тегпен {} элемент."
+    ],
+    "total": [
+      "Барлығы {} тег табылды.",
+      "Барлығы {} тег табылды.",
+      "Барлығы {} тег табылды."
+    ],
+    "first": "Алғашқы 10 тег көрсетілуде."
+  },
+  "ko-KR": {
+    "dir": "ltr",
+    "months": [
+      "{y}년 1월 {d}일",
+      "{y}년 2월 {d}일",
+      "{y}년 3월 {d}일",
+      "{y}년 4월 {d}일",
+      "{y}년 5월 {d}일",
+      "{y}년 6월 {d}일",
+      "{y}년 7월 {d}일",
+      "{y}년 8월 {d}일",
+      "{y}년 9월 {d}일",
+      "{y}년 10월 {d}일",
+      "{y}년 11월 {d}일",
+      "{y}년 12월 {d}일"
+    ],
+    "copy": "짧은 링크 복사",
+    "copied": "복사됨",
+    "desc": "설명 없음",
+    "footer": "Created with",
+    "dark": "다크 모드",
+    "light": "라이트 모드",
+    "reader": "리더 모드",
+    "toc": "목차",
+    "backlinks": "백링크",
+    "original": "원본 링크",
+    "recent": "최근 게시글",
+    "remaining": [
+      "{}건 더보기 →",
+      "{}건 더보기 →",
+      "{}건 더보기 →"
+    ],
+    "minutes": [
+      "{} min read",
+      "{} min read",
+      "{} min read"
+    ],
+    "rss": "최근 10 건",
+    "title": "Not Found",
+    "notFound": "페이지가 존재하지 않거나 비공개 설정이 되어 있습니다.",
+    "home": "홈페이지로 돌아가기",
+    "folder": "폴더",
+    "tag": "태그",
+    "tagIndex": "태그 목록",
+    "underFolder": [
+      "{}건의 항목",
+      "{}건의 항목",
+      "{}건의 항목"
+    ],
+    "underTag": [
+      "{}건의 항목",
+      "{}건의 항목",
+      "{}건의 항목"
+    ],
+    "total": [
+      "총 {}개의 태그를 찾았습니다.",
+      "총 {}개의 태그를 찾았습니다.",
+      "총 {}개의 태그를 찾았습니다."
+    ],
+    "first": "처음 10개의 태그"
+  },
+  "lt-LT": {
+    "dir": "ltr",
+    "months": [
+      "{y}-01-{d}",
+      "{y}-02-{d}",
+      "{y}-03-{d}",
+      "{y}-04-{d}",
+      "{y}-05-{d}",
+      "{y}-06-{d}",
+      "{y}-07-{d}",
+      "{y}-08-{d}",
+      "{y}-09-{d}",
+      "{y}-10-{d}",
+      "{y}-11-{d}",
+      "{y}-12-{d}"
+    ],
+    "copy": "Copy short link",
+    "copied": "Copied",
+    "desc": "Aprašymas Nepateiktas",
+    "footer": "Sukurta Su",
+    "dark": "Tamsus Režimas",
+    "light": "Šviesus Režimas",
+    "reader": "Modalità lettore",
+    "toc": "Turinys",
+    "backlinks": "Atgalinės Nuorodos",
+    "original": "Nuoroda į originalą",
+    "recent": "Naujausi Užrašai",
+    "remaining": [
+      "Peržiūrėti dar {} →",
+      "Peržiūrėti dar {} →",
+      "Peržiūrėti dar {} →"
+    ],
+    "minutes": [
+      "{} min skaitymo",
+      "{} min skaitymo",
+      "{} min skaitymo"
+    ],
+    "rss": "Paskutiniai 10 užrašų",
+    "title": "Nerasta",
+    "notFound": "Arba šis puslapis yra pasiekiamas tik tam tikriems vartotojams, arba tokio puslapio nėra.",
+    "home": "Grįžti į pagrindinį puslapį",
+    "folder": "Aplankas",
+    "tag": "Žyma",
+    "tagIndex": "Žymų indeksas",
+    "underFolder": [
+      "{} elementas šiame aplanke.",
+      "{} elementai šiame aplanke.",
+      "{} elementų šiame aplanke."
+    ],
+    "underTag": [
+      "{} elementas su šia žyma.",
+      "{} elementai su šia žyma.",
+      "{} elementų su šia žyma."
+    ],
+    "total": [
+      "Rasta iš viso {} žyma.",
+      "Rasta iš viso {} žymos.",
+      "Rasta iš viso {} žymų."
+    ],
+    "first": "Rodomos pirmosios 10 žymų."
+  },
+  "nb-NO": {
+    "dir": "ltr",
+    "months": [
+      "{d}. jan. {y}",
+      "{d}. feb. {y}",
+      "{d}. mars {y}",
+      "{d}. apr. {y}",
+      "{d}. mai {y}",
+      "{d}. juni {y}",
+      "{d}. juli {y}",
+      "{d}. aug. {y}",
+      "{d}. sep. {y}",
+      "{d}. okt. {y}",
+      "{d}. nov. {y}",
+      "{d}. des. {y}"
+    ],
+    "copy": "Copy short link",
+    "copied": "Copied",
+    "desc": "Ingen beskrivelse angitt",
+    "footer": "Laget med",
+    "dark": "Mørk modus",
+    "light": "Lys modus",
+    "reader": "Læsemodus",
+    "toc": "Oversikt",
+    "backlinks": "Tilbakekoblinger",
+    "original": "Lenke til original",
+    "recent": "Nylige notater",
+    "remaining": [
+      "Se {} til →",
+      "Se {} til →",
+      "Se {} til →"
+    ],
+    "minutes": [
+      "{} min lesning",
+      "{} min lesning",
+      "{} min lesning"
+    ],
+    "rss": "Siste 10 notat",
+    "title": "Ikke funnet",
+    "notFound": "Enten er denne siden privat eller så finnes den ikke.",
+    "home": "Returner til hovedsiden",
+    "folder": "Mappe",
+    "tag": "Tagg",
+    "tagIndex": "Tagg Indeks",
+    "underFolder": [
+      "{} gjenstand i denne mappen.",
+      "{} gjenstander i denne mappen.",
+      "{} gjenstander i denne mappen."
+    ],
+    "underTag": [
+      "{} gjenstand med denne taggen.",
+      "{} gjenstander med denne taggen.",
+      "{} gjenstander med denne taggen."
+    ],
+    "total": [
+      "Fant totalt {} tagger.",
+      "Fant totalt {} tagger.",
+      "Fant totalt {} tagger."
+    ],
+    "first": "Viser første 10 tagger."
+  },
+  "nl-NL": {
+    "dir": "ltr",
+    "months": [
+      "{d} jan {y}",
+      "{d} feb {y}",
+      "{d} mrt {y}",
+      "{d} apr {y}",
+      "{d} mei {y}",
+      "{d} jun {y}",
+      "{d} jul {y}",
+      "{d} aug {y}",
+      "{d} sep {y}",
+      "{d} okt {y}",
+      "{d} nov {y}",
+      "{d} dec {y}"
+    ],
+    "copy": "Korte link kopiëren",
+    "copied": "Gekopieerd",
+    "desc": "Geen beschrijving gegeven.",
+    "footer": "Gemaakt met",
+    "dark": "Donkere modus",
+    "light": "Lichte modus",
+    "reader": "Leesmodus",
+    "toc": "Inhoudsopgave",
+    "backlinks": "Backlinks",
+    "original": "Link naar origineel",
+    "recent": "Recente notities",
+    "remaining": [
+      "Zie {} meer →",
+      "Zie {} meer →",
+      "Zie {} meer →"
+    ],
+    "minutes": [
+      "{} minuut leestijd",
+      "{} minuten leestijd",
+      "{} minuten leestijd"
+    ],
+    "rss": "Laatste 10 notities",
+    "title": "Niet gevonden",
+    "notFound": "Deze pagina is niet zichtbaar of bestaat niet.",
+    "home": "Keer terug naar de start pagina",
+    "folder": "Map",
+    "tag": "Label",
+    "tagIndex": "Label-index",
+    "underFolder": [
+      "{} item in deze map.",
+      "{} items in deze map.",
+      "{} items in deze map."
+    ],
+    "underTag": [
+      "{} item met dit label.",
+      "{} items met dit label.",
+      "{} items met dit label."
+    ],
+    "total": [
+      "{} labels gevonden.",
+      "{} labels gevonden.",
+      "{} labels gevonden."
+    ],
+    "first": "Eerste 10 labels tonen."
+  },
+  "pl-PL": {
+    "dir": "ltr",
+    "months": [
+      "{d} sty {y}",
+      "{d} lut {y}",
+      "{d} mar {y}",
+      "{d} kwi {y}",
+      "{d} maj {y}",
+      "{d} cze {y}",
+      "{d} lip {y}",
+      "{d} sie {y}",
+      "{d} wrz {y}",
+      "{d} paź {y}",
+      "{d} lis {y}",
+      "{d} gru {y}"
+    ],
+    "copy": "Kopiuj krótki link",
+    "copied": "Skopiowano",
+    "desc": "Brak opisu",
+    "footer": "Stworzone z użyciem",
+    "dark": "Tryb ciemny",
+    "light": "Trzyb jasny",
+    "reader": "Tryb czytania",
+    "toc": "Spis treści",
+    "backlinks": "Odnośniki zwrotne",
+    "original": "Łącze do oryginału",
+    "recent": "Najnowsze notatki",
+    "remaining": [
+      "Zobacz {} nastepnych →",
+      "Zobacz {} nastepnych →",
+      "Zobacz {} nastepnych →"
+    ],
+    "minutes": [
+      "{} min. czytania ",
+      "{} min. czytania ",
+      "{} min. czytania "
+    ],
+    "rss": "Ostatnie 10 notatek",
+    "title": "Nie znaleziono",
+    "notFound": "Ta strona jest prywatna lub nie istnieje.",
+    "home": "Powrót do strony głównej",
+    "folder": "Folder",
+    "tag": "Znacznik",
+    "tagIndex": "Spis znaczników",
+    "underFolder": [
+      "W tym folderze jest {} element.",
+      "Elementów w folderze: {}.",
+      "Elementów w folderze: {}."
+    ],
+    "underTag": [
+      "Oznaczony {} element.",
+      "Elementów z tym znacznikiem: {}.",
+      "Elementów z tym znacznikiem: {}."
+    ],
+    "total": [
+      "Znalezionych wszystkich znaczników: {}.",
+      "Znalezionych wszystkich znaczników: {}.",
+      "Znalezionych wszystkich znaczników: {}."
+    ],
+    "first": "Pokazuje 10 pierwszych znaczników."
+  },
+  "pt-BR": {
+    "dir": "ltr",
+    "months": [
+      "{d} de jan. de {y}",
+      "{d} de fev. de {y}",
+      "{d} de mar. de {y}",
+      "{d} de abr. de {y}",
+      "{d} de mai. de {y}",
+      "{d} de jun. de {y}",
+      "{d} de jul. de {y}",
+      "{d} de ago. de {y}",
+      "{d} de set. de {y}",
+      "{d} de out. de {y}",
+      "{d} de nov. de {y}",
+      "{d} de dez. de {y}"
+    ],
+    "copy": "Copiar link curto",
+    "copied": "Copiado",
+    "desc": "Sem descrição",
+    "footer": "Criado com",
+    "dark": "Tema escuro",
+    "light": "Tema claro",
+    "reader": "Modo leitor",
+    "toc": "Sumário",
+    "backlinks": "Backlinks",
+    "original": "Link ao original",
+    "recent": "Notas recentes",
+    "remaining": [
+      "Veja mais {} →",
+      "Veja mais {} →",
+      "Veja mais {} →"
+    ],
+    "minutes": [
+      "Leitura de {} min",
+      "Leitura de {} min",
+      "Leitura de {} min"
+    ],
+    "rss": "Últimas 10 notas",
+    "title": "Não encontrado",
+    "notFound": "Esta página é privada ou não existe.",
+    "home": "Retornar a página inicial",
+    "folder": "Arquivo",
+    "tag": "Tag",
+    "tagIndex": "Sumário de Tags",
+    "underFolder": [
+      "{} item neste arquivo.",
+      "{} items neste arquivo.",
+      "{} items neste arquivo."
+    ],
+    "underTag": [
+      "{} item com esta tag.",
+      "{} items com esta tag.",
+      "{} items com esta tag."
+    ],
+    "total": [
+      "Encontradas {} tags.",
+      "Encontradas {} tags.",
+      "Encontradas {} tags."
+    ],
+    "first": "Mostrando as 10 primeiras tags."
+  },
+  "ro-RO": {
+    "dir": "ltr",
+    "months": [
+      "{d} ian. {y}",
+      "{d} feb. {y}",
+      "{d} mar. {y}",
+      "{d} apr. {y}",
+      "{d} mai {y}",
+      "{d} iun. {y}",
+      "{d} iul. {y}",
+      "{d} aug. {y}",
+      "{d} sept. {y}",
+      "{d} oct. {y}",
+      "{d} nov. {y}",
+      "{d} dec. {y}"
+    ],
+    "copy": "Copy short link",
+    "copied": "Copied",
+    "desc": "Nici o descriere furnizată",
+    "footer": "Creat cu",
+    "dark": "Modul întunecat",
+    "light": "Modul luminos",
+    "reader": "Modul de citire",
+    "toc": "Cuprins",
+    "backlinks": "Legături înapoi",
+    "original": "Legătură către original",
+    "recent": "Notițe recente",
+    "remaining": [
+      "Vezi încă {} →",
+      "Vezi încă {} →",
+      "Vezi încă {} →"
+    ],
+    "minutes": [
+      "lectură de {} minut",
+      "lectură de {} minute",
+      "lectură de {} minute"
+    ],
+    "rss": "Ultimele 10 notițe",
+    "title": "Pagina nu a fost găsită",
+    "notFound": "Fie această pagină este privată, fie nu există.",
+    "home": "Reveniți la pagina de pornire",
+    "folder": "Dosar",
+    "tag": "Etichetă",
+    "tagIndex": "Indexul etichetelor",
+    "underFolder": [
+      "{} articol în acest dosar.",
+      "{} elemente în acest dosar.",
+      "{} elemente în acest dosar."
+    ],
+    "underTag": [
+      "{} articol cu această etichetă.",
+      "{} articole cu această etichetă.",
+      "{} articole cu această etichetă."
+    ],
+    "total": [
+      "Au fost găsite {} etichete în total.",
+      "Au fost găsite {} etichete în total.",
+      "Au fost găsite {} etichete în total."
+    ],
+    "first": "Se afișează primele 10 etichete."
+  },
+  "ru-RU": {
+    "dir": "ltr",
+    "months": [
+      "{d} янв. {y} г.",
+      "{d} февр. {y} г.",
+      "{d} мар. {y} г.",
+      "{d} апр. {y} г.",
+      "{d} мая {y} г.",
+      "{d} июн. {y} г.",
+      "{d} июл. {y} г.",
+      "{d} авг. {y} г.",
+      "{d} сент. {y} г.",
+      "{d} окт. {y} г.",
+      "{d} нояб. {y} г.",
+      "{d} дек. {y} г."
+    ],
+    "copy": "Копировать короткую ссылку",
+    "copied": "Скопировано",
+    "desc": "Описание отсутствует",
+    "footer": "Создано с помощью",
+    "dark": "Тёмный режим",
+    "light": "Светлый режим",
+    "reader": "Режим чтения",
+    "toc": "Оглавление",
+    "backlinks": "Обратные ссылки",
+    "original": "Ссылка на оригинал",
+    "recent": "Недавние заметки",
+    "remaining": [
+      "Посмотреть оставшуюся {} →",
+      "Посмотреть оставшиеся {} →",
+      "Посмотреть оставшиеся {} →"
+    ],
+    "minutes": [
+      "время чтения ~{} мин.",
+      "время чтения ~{} мин.",
+      "время чтения ~{} мин."
+    ],
+    "rss": "Последние 10 заметок",
+    "title": "Страница не найдена",
+    "notFound": "Эта страница приватная или не существует",
+    "home": "Вернуться на главную страницу",
+    "folder": "Папка",
+    "tag": "Тег",
+    "tagIndex": "Индекс тегов",
+    "underFolder": [
+      "в этой папке {} элемент",
+      "в этой папке {} элемента",
+      "в этой папке {} элементов"
+    ],
+    "underTag": [
+      "с этим тегом {} элемент",
+      "с этим тегом {} элемента",
+      "с этим тегом {} элементов"
+    ],
+    "total": [
+      "Всего {} тег",
+      "Всего {} тега",
+      "Всего {} тегов"
+    ],
+    "first": "Показываются 10 тегов"
+  },
+  "th-TH": {
+    "dir": "ltr",
+    "months": [
+      "{d} ม.ค. {y}",
+      "{d} ก.พ. {y}",
+      "{d} มี.ค. {y}",
+      "{d} เม.ย. {y}",
+      "{d} พ.ค. {y}",
+      "{d} มิ.ย. {y}",
+      "{d} ก.ค. {y}",
+      "{d} ส.ค. {y}",
+      "{d} ก.ย. {y}",
+      "{d} ต.ค. {y}",
+      "{d} พ.ย. {y}",
+      "{d} ธ.ค. {y}"
+    ],
+    "copy": "Copy short link",
+    "copied": "Copied",
+    "desc": "ไม่ได้ระบุคำอธิบายย่อ",
+    "footer": "สร้างด้วย",
+    "dark": "โหมดมืด",
+    "light": "โหมดสว่าง",
+    "reader": "โหมดอ่าน",
+    "toc": "สารบัญ",
+    "backlinks": "หน้าที่กล่าวถึง",
+    "original": "ดูหน้าต้นทาง",
+    "recent": "บันทึกล่าสุด",
+    "remaining": [
+      "ดูเพิ่มอีก {} รายการ →",
+      "ดูเพิ่มอีก {} รายการ →",
+      "ดูเพิ่มอีก {} รายการ →"
+    ],
+    "minutes": [
+      "อ่านราว {} นาที",
+      "อ่านราว {} นาที",
+      "อ่านราว {} นาที"
+    ],
+    "rss": "10 บันทึกล่าสุด",
+    "title": "ไม่มีหน้านี้",
+    "notFound": "หน้านี้อาจตั้งค่าเป็นส่วนตัวหรือยังไม่ถูกสร้าง",
+    "home": "กลับหน้าหลัก",
+    "folder": "โฟลเดอร์",
+    "tag": "แท็ก",
+    "tagIndex": "แท็กทั้งหมด",
+    "underFolder": [
+      "มี {} รายการในโฟลเดอร์นี้",
+      "มี {} รายการในโฟลเดอร์นี้",
+      "มี {} รายการในโฟลเดอร์นี้"
+    ],
+    "underTag": [
+      "มี {} รายการในแท็กนี้",
+      "มี {} รายการในแท็กนี้",
+      "มี {} รายการในแท็กนี้"
+    ],
+    "total": [
+      "มีทั้งหมด {} แท็ก",
+      "มีทั้งหมด {} แท็ก",
+      "มีทั้งหมด {} แท็ก"
+    ],
+    "first": "แสดง 10 แท็กแรก"
+  },
+  "tr-TR": {
+    "dir": "ltr",
+    "months": [
+      "{d} Oca {y}",
+      "{d} Şub {y}",
+      "{d} Mar {y}",
+      "{d} Nis {y}",
+      "{d} May {y}",
+      "{d} Haz {y}",
+      "{d} Tem {y}",
+      "{d} Ağu {y}",
+      "{d} Eyl {y}",
+      "{d} Eki {y}",
+      "{d} Kas {y}",
+      "{d} Ara {y}"
+    ],
+    "copy": "Copy short link",
+    "copied": "Copied",
+    "desc": "Herhangi bir açıklama eklenmedi",
+    "footer": "Şununla oluşturuldu",
+    "dark": "Koyu mod",
+    "light": "Açık mod",
+    "reader": "Okuma modu",
+    "toc": "İçindekiler",
+    "backlinks": "Backlinkler",
+    "original": "Orijinal bağlantı",
+    "recent": "Son Notlar",
+    "remaining": [
+      "{} tane daha gör →",
+      "{} tane daha gör →",
+      "{} tane daha gör →"
+    ],
+    "minutes": [
+      "{} dakika okuma süresi",
+      "{} dakika okuma süresi",
+      "{} dakika okuma süresi"
+    ],
+    "rss": "Son 10 not",
+    "title": "Bulunamadı",
+    "notFound": "Bu sayfa ya özel ya da mevcut değil.",
+    "home": "Anasayfaya geri dön",
+    "folder": "Klasör",
+    "tag": "Etiket",
+    "tagIndex": "Etiket Sırası",
+    "underFolder": [
+      "Bu klasör altında {} öğe.",
+      "Bu klasör altındaki {} öğe.",
+      "Bu klasör altındaki {} öğe."
+    ],
+    "underTag": [
+      "Bu etikete sahip {} öğe.",
+      "Bu etiket altındaki {} öğe.",
+      "Bu etiket altındaki {} öğe."
+    ],
+    "total": [
+      "Toplam {} adet etiket bulundu.",
+      "Toplam {} adet etiket bulundu.",
+      "Toplam {} adet etiket bulundu."
+    ],
+    "first": "İlk 10 etiket gösteriliyor."
+  },
+  "uk-UA": {
+    "dir": "ltr",
+    "months": [
+      "{d} січ. {y} р.",
+      "{d} лют. {y} р.",
+      "{d} бер. {y} р.",
+      "{d} квіт. {y} р.",
+      "{d} трав. {y} р.",
+      "{d} черв. {y} р.",
+      "{d} лип. {y} р.",
+      "{d} серп. {y} р.",
+      "{d} вер. {y} р.",
+      "{d} жовт. {y} р.",
+      "{d} лист. {y} р.",
+      "{d} груд. {y} р."
+    ],
+    "copy": "Copy short link",
+    "copied": "Copied",
+    "desc": "Опис не надано",
+    "footer": "Створено за допомогою",
+    "dark": "Темний режим",
+    "light": "Світлий режим",
+    "reader": "Режим читання",
+    "toc": "Зміст",
+    "backlinks": "Зворотні посилання",
+    "original": "Посилання на оригінал",
+    "recent": "Останні нотатки",
+    "remaining": [
+      "Переглянути ще {} →",
+      "Переглянути ще {} →",
+      "Переглянути ще {} →"
+    ],
+    "minutes": [
+      "{} хв читання",
+      "{} хв читання",
+      "{} хв читання"
+    ],
+    "rss": "Останні нотатки: 10",
+    "title": "Не знайдено",
+    "notFound": "Ця сторінка або приватна, або не існує.",
+    "home": "Повернутися на головну сторінку",
+    "folder": "Тека",
+    "tag": "Мітка",
+    "tagIndex": "Індекс мітки",
+    "underFolder": [
+      "У цій теці {} елемент.",
+      "Елементів у цій теці: {}.",
+      "Елементів у цій теці: {}."
+    ],
+    "underTag": [
+      "{} елемент з цією міткою.",
+      "Елементів з цією міткою: {}.",
+      "Елементів з цією міткою: {}."
+    ],
+    "total": [
+      "Всього знайдено міток: {}.",
+      "Всього знайдено міток: {}.",
+      "Всього знайдено міток: {}."
+    ],
+    "first": "Показ перших 10 міток."
+  },
+  "vi-VN": {
+    "dir": "ltr",
+    "months": [
+      "{d} thg 1, {y}",
+      "{d} thg 2, {y}",
+      "{d} thg 3, {y}",
+      "{d} thg 4, {y}",
+      "{d} thg 5, {y}",
+      "{d} thg 6, {y}",
+      "{d} thg 7, {y}",
+      "{d} thg 8, {y}",
+      "{d} thg 9, {y}",
+      "{d} thg 10, {y}",
+      "{d} thg 11, {y}",
+      "{d} thg 12, {y}"
+    ],
+    "copy": "Copy short link",
+    "copied": "Copied",
+    "desc": "Không có mô tả",
+    "footer": "Được tạo bằng",
+    "dark": "Chế độ tối",
+    "light": "Chế độ sáng",
+    "reader": "Chế độ đọc",
+    "toc": "Mục lục",
+    "backlinks": "Liên kết ngược",
+    "original": "Xem trang gốc",
+    "recent": "Ghi chú gần đây",
+    "remaining": [
+      "Xem thêm {} ghi chú →",
+      "Xem thêm {} ghi chú →",
+      "Xem thêm {} ghi chú →"
+    ],
+    "minutes": [
+      "{} phút đọc",
+      "{} phút đọc",
+      "{} phút đọc"
+    ],
+    "rss": "10 Trang gần đây",
+    "title": "Không tìm thấy",
+    "notFound": "Trang này riêng tư hoặc không tồn tại.",
+    "home": "Về trang chủ",
+    "folder": "Thư mục",
+    "tag": "Thẻ",
+    "tagIndex": "Danh sách thẻ",
+    "underFolder": [
+      "Có {} trang trong thư mục này.",
+      "Có {} trang trong thư mục này.",
+      "Có {} trang trong thư mục này."
+    ],
+    "underTag": [
+      "Có {} trang gắn thẻ này.",
+      "Có {} trang gắn thẻ này.",
+      "Có {} trang gắn thẻ này."
+    ],
+    "total": [
+      "Có tổng cộng {} thẻ.",
+      "Có tổng cộng {} thẻ.",
+      "Có tổng cộng {} thẻ."
+    ],
+    "first": "Đang hiển thị 10 trang đầu tiên."
+  },
+  "zh-CN": {
+    "dir": "ltr",
+    "months": [
+      "{y}年1月{d}日",
+      "{y}年2月{d}日",
+      "{y}年3月{d}日",
+      "{y}年4月{d}日",
+      "{y}年5月{d}日",
+      "{y}年6月{d}日",
+      "{y}年7月{d}日",
+      "{y}年8月{d}日",
+      "{y}年9月{d}日",
+      "{y}年10月{d}日",
+      "{y}年11月{d}日",
+      "{y}年12月{d}日"
+    ],
+    "copy": "复制短链接",
+    "copied": "已复制",
+    "desc": "无描述",
+    "footer": "Created with",
+    "dark": "暗色模式",
+    "light": "亮色模式",
+    "reader": "阅读模式",
+    "toc": "目录",
+    "backlinks": "反向链接",
+    "original": "指向原始笔记的链接",
+    "recent": "最近的笔记",
+    "remaining": [
+      "查看更多{}篇笔记 →",
+      "查看更多{}篇笔记 →",
+      "查看更多{}篇笔记 →"
+    ],
+    "minutes": [
+      "{}分钟阅读",
+      "{}分钟阅读",
+      "{}分钟阅读"
+    ],
+    "rss": "最近的10条笔记",
+    "title": "无法找到",
+    "notFound": "私有笔记或笔记不存在。",
+    "home": "返回首页",
+    "folder": "文件夹",
+    "tag": "标签",
+    "tagIndex": "标签索引",
+    "underFolder": [
+      "此文件夹下有{}条笔记。",
+      "此文件夹下有{}条笔记。",
+      "此文件夹下有{}条笔记。"
+    ],
+    "underTag": [
+      "此标签下有{}条笔记。",
+      "此标签下有{}条笔记。",
+      "此标签下有{}条笔记。"
+    ],
+    "total": [
+      "总共有{}个标签。",
+      "总共有{}个标签。",
+      "总共有{}个标签。"
+    ],
+    "first": "显示前10个标签。"
+  },
+  "zh-TW": {
+    "dir": "ltr",
+    "months": [
+      "{y}年1月{d}日",
+      "{y}年2月{d}日",
+      "{y}年3月{d}日",
+      "{y}年4月{d}日",
+      "{y}年5月{d}日",
+      "{y}年6月{d}日",
+      "{y}年7月{d}日",
+      "{y}年8月{d}日",
+      "{y}年9月{d}日",
+      "{y}年10月{d}日",
+      "{y}年11月{d}日",
+      "{y}年12月{d}日"
+    ],
+    "copy": "複製短網址",
+    "copied": "已複製",
+    "desc": "無描述",
+    "footer": "Created with",
+    "dark": "暗色模式",
+    "light": "亮色模式",
+    "reader": "閱讀模式",
+    "toc": "目錄",
+    "backlinks": "反向連結",
+    "original": "指向原始筆記的連結",
+    "recent": "最近的筆記",
+    "remaining": [
+      "查看更多 {} 篇筆記 →",
+      "查看更多 {} 篇筆記 →",
+      "查看更多 {} 篇筆記 →"
+    ],
+    "minutes": [
+      "閱讀時間約 {} 分鐘",
+      "閱讀時間約 {} 分鐘",
+      "閱讀時間約 {} 分鐘"
+    ],
+    "rss": "最近的 10 條筆記",
+    "title": "無法找到",
+    "notFound": "私人筆記或筆記不存在。",
+    "home": "返回首頁",
+    "folder": "資料夾",
+    "tag": "標籤",
+    "tagIndex": "標籤索引",
+    "underFolder": [
+      "此資料夾下有 {} 條筆記。",
+      "此資料夾下有 {} 條筆記。",
+      "此資料夾下有 {} 條筆記。"
+    ],
+    "underTag": [
+      "此標籤下有 {} 條筆記。",
+      "此標籤下有 {} 條筆記。",
+      "此標籤下有 {} 條筆記。"
+    ],
+    "total": [
+      "總共有 {} 個標籤。",
+      "總共有 {} 個標籤。",
+      "總共有 {} 個標籤。"
+    ],
+    "first": "顯示前 10 個標籤。"
+  }
+}

@@ -1,26 +1,18 @@
 [package]
-name = "quartz-fixture"
+name = "glint"
 version = "0.1.5"
 edition = "2024"
 publish = false
 default-run = "glint"
-description = "Pure Rust Quartz v5 static site generator (`glint`) and fixture front door (`quartz-fixture`)"
+description = "Glint static site generator"
 
 [lib]
-name = "quartz_fixture"
+name = "glint"
 path = "src/lib.rs"
 
 [[bin]]
 name = "glint"
 path = "src/bin/glint.rs"
-
-[[bin]]
-name = "quartz-fixture"
-path = "src/main.rs"
-
-[features]
-# Only the upstream HTML comparison needs build-time Tweet oEmbed.
-quartz-html-parity = []
 
 [dependencies]
 roxmltree = "0.20"
@@ -62,6 +54,3 @@ clap_complete = "4"
 webp = { version = "0.3.1", default-features = false }
 
 [workspace]
-
-[build-dependencies]
-serde_yaml = "0.9"

@@ -192,7 +192,7 @@ impl Template {
                 };
                 let mut face = db.face(*id).unwrap().clone();
                 db.remove_face(*id);
-                face.families[0].0 = "Inter".into();
+                face.families[0].0 = super::OG_FONT_FAMILY.into();
                 face.weight = weight;
                 db.push_face_info(face);
             }

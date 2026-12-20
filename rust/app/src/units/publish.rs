@@ -1,9 +1,3 @@
-use std::process::ExitCode;
-
-pub fn run(command: &str, matches: &clap::ArgMatches) -> ExitCode {
-    super::hast::run(command, matches)
-}
-
 #[cfg(test)]
 mod tests {
     use publish_rs::port::publish;

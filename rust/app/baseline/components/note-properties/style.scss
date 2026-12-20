@@ -1,0 +1,185 @@
+/*!
+MIT License
+
+Copyright (c) 2021 jackyzha0
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Copyright (c) 2015, Dan Flettre <fletd01@yahoo.com>
+
+Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+*/
+.note-properties {
+  border: 1px solid var(--lightgray);
+  border-radius: 5px;
+  margin: 0.5rem 0 1rem;
+  font-size: 0.9rem;
+}
+.note-properties[open] > .note-properties-header {
+  border-bottom: 1px solid var(--lightgray);
+}
+.note-properties .note-properties-header {
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  color: var(--darkgray);
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.8rem;
+  font-weight: 600;
+  list-style: none;
+  display: flex;
+}
+.note-properties .note-properties-header::-webkit-details-marker {
+  display: none;
+}
+.note-properties .note-properties-header .collapse-indicator {
+  color: var(--darkgray);
+  display: flex;
+}
+.note-properties .note-properties-header .collapse-indicator svg {
+  width: 0.8em;
+  height: 0.8em;
+  transition: transform 0.2s;
+}
+.note-properties:not([open]) > .note-properties-header .collapse-indicator svg {
+  transform: rotate(-90deg);
+}
+.note-properties .note-properties-count {
+  color: var(--gray);
+  margin-left: auto;
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+.note-properties .note-properties-row {
+  border-bottom: 1px solid var(--lightgray);
+  display: flex;
+}
+.note-properties .note-properties-row:last-child {
+  border-bottom: none;
+}
+.note-properties .note-properties-key {
+  box-sizing: border-box;
+  color: var(--gray);
+  word-break: break-word;
+  flex: 0 0 35%;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.35rem 0.8rem;
+  font-size: 0.85rem;
+  display: flex;
+}
+.note-properties .metadata-property-icon {
+  flex-shrink: 0;
+  display: flex;
+}
+.note-properties .metadata-property-icon svg {
+  width: 1em;
+  height: 1em;
+}
+.note-properties .note-properties-value {
+  word-break: break-word;
+  flex: auto;
+  min-width: 0;
+  padding: 0.35rem 0.8rem;
+}
+.note-properties .note-properties-empty {
+  color: var(--gray);
+  font-style: italic;
+}
+.note-properties .note-properties-boolean {
+  pointer-events: none;
+  vertical-align: middle;
+  margin: 0;
+}
+.note-properties .note-properties-number {
+  font-family: var(--codeFont);
+  font-size: 0.85em;
+}
+.note-properties .note-properties-link {
+  color: var(--secondary);
+  text-decoration: none;
+}
+.note-properties .note-properties-link:hover {
+  text-decoration: underline;
+}
+.note-properties .multi-select-container {
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  display: flex;
+}
+.note-properties .multi-select-pill {
+  background: var(--highlight);
+  border-radius: 3px;
+  max-width: 100%;
+  padding: 0.1rem 0.4rem;
+  font-size: 0.85em;
+  display: inline-flex;
+}
+.note-properties .multi-select-pill-content {
+  word-break: break-word;
+  min-width: 0;
+}
+.note-properties.has-max-value-height .note-properties-value {
+  max-height: var(--note-properties-max-value-height);
+  --fade-top: 0px;
+  --fade-bottom: 0px;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 var(--fade-top),
+    #000 calc(100% - var(--fade-bottom)),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 var(--fade-top),
+    #000 calc(100% - var(--fade-bottom)),
+    transparent
+  );
+  overflow-y: auto;
+}
+.note-properties.has-max-value-height .note-properties-value.has-more-above {
+  --fade-top: 0.75em;
+}
+.note-properties.has-max-value-height .note-properties-value.has-more-below {
+  --fade-bottom: 0.75em;
+}
+.note-properties .note-properties-tag {
+  color: var(--secondary);
+  text-decoration: none;
+}
+.note-properties .multi-select-pill:has(a.note-properties-tag):hover {
+  background: var(--secondary);
+}
+.note-properties
+  .multi-select-pill:has(a.note-properties-tag):hover
+  .note-properties-tag {
+  color: var(--light);
+}
+.note-properties .note-properties-object code {
+  background: var(--highlight);
+  word-break: break-all;
+  border-radius: 3px;
+  padding: 0.1rem 0.3rem;
+  font-size: 0.85em;
+}

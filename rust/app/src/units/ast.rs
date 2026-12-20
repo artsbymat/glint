@@ -1,9 +1,4 @@
 // The gated addon is loaded in the single-worker staged Quartz process.
-use std::process::ExitCode;
-
-pub fn run(command: &str, matches: &clap::ArgMatches) -> ExitCode {
-    super::markdown::run(command, matches)
-}
 
 #[cfg(test)]
 mod tests {

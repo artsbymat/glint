@@ -1,0 +1,22 @@
+filters:
+  and:
+    - file.ext == "md"
+formulas:
+  label: file.name
+  category: file.folder
+  updated: file.mtime
+views:
+  - type: table
+    name: All Notes
+    order: [file.name, formula.label]
+    groupBy:
+      property: file.folder
+      direction: ASC
+  - type: board
+    name: Board
+  - type: gallery
+    name: Gallery
+  - type: cards
+    name: Cards
+  - type: list
+    name: List

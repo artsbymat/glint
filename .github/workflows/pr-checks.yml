@@ -1,174 +1,26 @@
-name: Glint PR checks
+name: Glint checks
 
 on:
   pull_request:
+  push:
     branches: [main]
 
 permissions:
   contents: read
 
-defaults:
-  run:
-    shell: bash
-
-concurrency:
-  group: glint-pr-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 jobs:
-  plan:
-    runs-on: ubuntu-24.04
-    outputs:
-      rust: ${{ steps.paths.outputs.rust }}
-      parity: ${{ steps.paths.outputs.parity }}
-      promotion: ${{ steps.paths.outputs.promotion }}
-      units: ${{ steps.paths.outputs.units }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: paths
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: python3 parity/quartz/classify-pr.py "$BASE" HEAD --github-output >> "$GITHUB_OUTPUT"
-
   rust:
-    needs: plan
-    if: needs.plan.outputs.rust == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22.22'
-          package-manager-cache: false
-      - run: bash parity/quartz/setup-quartz.sh
       - run: cargo fmt --manifest-path rust/app/Cargo.toml --all -- --check
       - run: cargo test --locked --manifest-path rust/app/Cargo.toml
-      - name: Check incremental builds across workspaces
+      - run: cargo build --locked --manifest-path rust/app/Cargo.toml --bin glint
+      - run: python3 tests/incremental-cache.py rust/app/target/debug/glint --og
+      - name: Smoke test the CLI
         run: |
-          cargo build --locked --manifest-path rust/app/Cargo.toml --bin glint
-          python3 parity/quartz/test-incremental-cache.py rust/app/target/debug/glint --og
-      - name: Test changed port crates
-        env:
-          UNITS: ${{ needs.plan.outputs.units }}
-        run: |
-          python3 - <<'PY'
-          import json
-          import os
-          import subprocess
-          from pathlib import Path
-
-          for unit in json.loads(os.environ["UNITS"]):
-              manifest = Path("rust", unit, "Cargo.toml")
-              if manifest.is_file():
-                  subprocess.run(["cargo", "test", "--locked", "--manifest-path", str(manifest)], check=True)
-          PY
-
-  parity:
-    needs: plan
-    if: needs.plan.outputs.parity == 'true'
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        side: [base, head]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ matrix.side == 'base' && github.event.pull_request.base.sha || github.sha }}
-          path: rust/.parity/pr-subject
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22.22'
-          package-manager-cache: false
-      - name: Install comparison dependencies
-        run: |
-          python3 -m venv .venv
-          .venv/bin/python -m pip install -r parity/quartz/requirements.txt
-          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-      - name: Test the parity gate
-        if: matrix.side == 'head'
-        run: |
-          python3 parity/quartz/test-report-quartz.py
-          python3 parity/quartz/test-pr-checks.py
-      - name: Prepare the pinned Quartz reference
-        working-directory: rust/.parity/pr-subject
-        run: bash rust/setup-quartz.sh
-      - name: Install Chromium
-        if: needs.plan.outputs.promotion == 'true'
-        working-directory: rust/.parity/pr-subject
-        run: npx --no-install playwright install --with-deps chromium
-      - name: Capture both profiles
-        working-directory: rust/.parity/pr-subject
-        env:
-          PROMOTION: ${{ needs.plan.outputs.promotion }}
-        run: |
-          args=()
-          if [[ "$PROMOTION" == true ]]; then args+=(--browser); fi
-          bash "$GITHUB_WORKSPACE/parity/quartz/capture-pr.sh" \
-            "$GITHUB_WORKSPACE/rust/.parity/pr-capture" "${args[@]}"
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: quartz-parity-${{ matrix.side }}
-          path: rust/.parity/pr-capture/
-          include-hidden-files: true
-          if-no-files-found: warn
-
-  gate:
-    name: Glint PR gate
-    needs: [plan, rust, parity]
-    if: always()
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Check required jobs
-        env:
-          PLAN: ${{ needs.plan.result }}
-          RUST: ${{ needs.rust.result }}
-          PARITY: ${{ needs.parity.result }}
-          NEED_RUST: ${{ needs.plan.outputs.rust }}
-          NEED_PARITY: ${{ needs.plan.outputs.parity }}
-        run: |
-          test "$PLAN" = success
-          if [[ "$NEED_RUST" == true ]]; then test "$RUST" = success; fi
-          if [[ "$NEED_PARITY" == true ]]; then test "$PARITY" = success; fi
-      - uses: actions/checkout@v7
-        if: needs.plan.outputs.parity == 'true'
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/download-artifact@v8
-        if: needs.plan.outputs.parity == 'true'
-        with:
-          pattern: quartz-parity-*
-          path: rust/.parity/pr-review/
-      - name: Compare parity with the PR base
-        if: needs.plan.outputs.parity == 'true'
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          APPROVAL_REVISION: ${{ github.event.pull_request.head.sha }}
-          PROMOTION: ${{ needs.plan.outputs.promotion }}
-        run: |
-          review=rust/.parity/pr-review
-          git show "$BASE:parity/quartz/quartz-approved-differences.json" > "$review/approvals.json"
-          args=()
-          if [[ "$PROMOTION" == true ]]; then args+=(--browser); fi
-          python3 parity/quartz/check-pr.py "$review/quartz-parity-base" "$review/quartz-parity-head" \
-            --approvals "$review/approvals.json" --approval-revision "$APPROVAL_REVISION" \
-            --out "$review/regressions.json" "${args[@]}" \
-            | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
-        if: always() && needs.plan.outputs.parity == 'true'
-        with:
-          name: quartz-regressions
-          path: rust/.parity/pr-review/regressions.json
-          include-hidden-files: true
-          if-no-files-found: warn
+          binary="$PWD/rust/app/target/debug/glint"
+          version=$("$binary" --version | cut -d " " -f 2)
+          bash rust/smoke-release.sh "$binary" "$version"

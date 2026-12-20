@@ -1,9 +1,4 @@
 // The CLI runs the OFM addon inside the same single-worker staged build.
-use std::process::ExitCode;
-
-pub fn run(command: &str, matches: &clap::ArgMatches) -> ExitCode {
-    super::ast::run(command, matches)
-}
 
 #[cfg(test)]
 mod tests {

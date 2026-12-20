@@ -2519,14 +2519,13 @@ fn fixture_spec(repo_root: &Path, content_dir: &Path) -> ProjectSpec {
         no_og: false,
         check_links: false,
         fixed_now_ms: None,
-        config_path: fixture_dir.join("quartz.config.yaml"),
+        config_path: fixture_dir.join("glint.config.yaml"),
         content_dir: content_dir.to_path_buf(),
         overrides_dir: Some(fixture_dir.join("overrides")),
-        pack_dir: Some(repo_root.join("rust/assets-pack")),
-        // Fixtures stay on upstream Quartz's logo and static files.
-        static_dir: Some(repo_root.join("packages/quartz/quartz/static")),
-        icon_path: Some(repo_root.join("packages/quartz/quartz/static/icon.png")),
-        pele_dir: Some(repo_root.join("packages/quartz/node_modules/pele/dist/esm")),
+        pack_dir: Some(repo_root.join("rust/app/baseline/pack")),
+        static_dir: None,
+        icon_path: None,
+        pele_dir: Some(repo_root.join("rust/app/baseline/pele")),
         repo_root: Some(repo_root.to_path_buf()),
     }
 }
@@ -2623,7 +2622,7 @@ impl Drop for TrimHeap {
 }
 
 fn footer_year() -> i32 {
-    std::env::var("QUARTZ_FIXED_NOW")
+    std::env::var("GLINT_FIXED_NOW")
         .ok()
         .and_then(|s| s.parse::<i64>().ok())
         .and_then(DateTime::from_timestamp_millis)
@@ -2632,7 +2631,7 @@ fn footer_year() -> i32 {
 }
 
 fn resolve_now_ms() -> i64 {
-    std::env::var("QUARTZ_FIXED_NOW")
+    std::env::var("GLINT_FIXED_NOW")
         .ok()
         .and_then(|s| s.parse::<i64>().ok())
         .unwrap_or_else(|| {
@@ -2682,11 +2681,7 @@ pub(crate) fn build_with_phases(
         .config_path
         .parent()
         .ok_or(io::ErrorKind::InvalidInput)?;
-    let static_defaults = if super::pipeline::glint_design(&cfg.raw_config) {
-        super::embedded::QUARTZ_STATIC_ASSETS
-    } else {
-        super::embedded::UPSTREAM_STATIC_ASSETS
-    };
+    let static_defaults = super::embedded::GLINT_STATIC_ASSETS;
     let local_icon = super::assets::local::icon(project)?;
     let icon_path = local_icon.as_deref().or(spec.icon_path.as_deref());
     let overrides_static = spec
@@ -2699,10 +2694,7 @@ pub(crate) fn build_with_phases(
     let og_assets = if !cfg.generate_og {
         None
     } else {
-        let mut font_bank = match &spec.pack_dir {
-            Some(dir) if dir.is_dir() => OgFontBank::from_assets_pack(dir)?,
-            _ => OgFontBank::from_embedded()?,
-        };
+        let mut font_bank = OgFontBank::from_embedded();
         let mut icon_png = overrides_static
             .as_ref()
             .map(|d| d.join("icon.png"))
@@ -3655,7 +3647,7 @@ fn publication_spec(repo: &Path, root: &Path, explicit: bool) -> ProjectSpec {
             _ => {}
         }
     }
-    spec.config_path = root.join("quartz.config.yaml");
+    spec.config_path = root.join("glint.config.yaml");
     fs::write(&spec.config_path, serde_yaml::to_string(&cfg).unwrap()).unwrap();
     spec
 }
@@ -3708,7 +3700,7 @@ mod tests {
         )
         .unwrap();
         let latex_src =
-            fs::read_to_string(repo.join("packages/quartz/docs/features/Latex.md")).unwrap();
+            fs::read_to_string(repo.join("fixtures/site/content/features/Latex.md")).unwrap();
         let latex_pub = latex_src.replacen("---\n", "---\npublish: true\n", 1);
         fs::write(content.join("features/Latex.md"), latex_pub).unwrap();
         fs::write(

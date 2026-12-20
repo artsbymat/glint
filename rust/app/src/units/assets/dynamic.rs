@@ -96,7 +96,7 @@ fn load_scss_file(
         {
             return Some((s.to_string(), PathBuf::from(key)));
         }
-        if let Some(bytes) = embedded::lookup(embedded::QUARTZ_STYLE_SOURCES, key)
+        if let Some(bytes) = embedded::lookup(embedded::GLINT_STYLE_SOURCES, key)
             && let Ok(s) = std::str::from_utf8(bytes)
         {
             return Some((s.to_string(), PathBuf::from(key)));
@@ -589,7 +589,7 @@ fn compile_pure_rust(
     let custom_src = read_style_source_or_embedded(
         styles,
         "custom.scss",
-        embedded::lookup(embedded::QUARTZ_STYLE_SOURCES, "custom.scss").unwrap_or_default(),
+        embedded::lookup(embedded::GLINT_STYLE_SOURCES, "custom.scss").unwrap_or_default(),
     )?;
     let compiled_custom = compile_scss_entry(&custom_src, styles, styles)?;
     let extra_styles = collect_extra_styles(styles)?;
@@ -605,7 +605,7 @@ fn compile_pure_rust(
         let base_src = read_style_source_or_embedded(
             styles,
             "base.scss",
-            embedded::lookup(embedded::QUARTZ_STYLE_SOURCES, "base.scss").unwrap_or_default(),
+            embedded::lookup(embedded::GLINT_STYLE_SOURCES, "base.scss").unwrap_or_default(),
         )?;
         let compiled_popover = compile_scss_entry(&popover_src, styles, styles)?;
         let compiled_base = compile_scss_entry(&base_src, styles, styles)?;
@@ -819,7 +819,7 @@ pub(super) fn use_stock_styles(css: &mut Vec<u8>) -> io::Result<()> {
     let layers = PackedCssLayers::parse(std::str::from_utf8(css).map_err(io::Error::other)?)?;
     *css = PackedCssLayers::assemble(
         layers.prelude,
-        include_str!("../../../../.parity/default-assets/callouts.css"),
+        include_str!("../../../baseline/resources/callouts.css"),
         layers.base,
         layers.tokens,
         "",
@@ -1272,7 +1272,7 @@ pub(super) fn scripts(
         }
         let quoted = serde_json::to_string(host)?.replace('<', r"\u003c");
         if let Some(pair) = patch_and_rehash_script(files, old, |_| {
-            let script = include_str!("../../../../.parity/default-assets/plausible.js")
+            let script = include_str!("../../../baseline/resources/plausible.js")
                 .replace(r#""https://plausible.io""#, &quoted);
             Ok(format!("{script}    "))
         })? {
@@ -1282,7 +1282,7 @@ pub(super) fn scripts(
         && let Some(tag_id) = analytics["tagId"].as_str()
         && let Some(pair) = patch_and_rehash_script(files, &old, |_| {
             let quoted = serde_json::to_string(tag_id)?.replace('<', r"<");
-            let script = include_str!("../../../../.parity/default-assets/google-analytics.js");
+            let script = include_str!("../../../baseline/resources/google-analytics.js");
             Ok(format!(
                 "{}    ",
                 script.replace(r#""QUARTZ_TAG_ID""#, &quoted)
@@ -1355,7 +1355,7 @@ pub(super) fn short_assets(
         .unwrap_or(css.len());
     css.splice(
         at..at,
-        include_bytes!("../../../../.parity/default-assets/short-permalink.css")
+        include_bytes!("../../../baseline/resources/short-permalink.css")
             .iter()
             .copied(),
     );
@@ -1366,7 +1366,7 @@ pub(super) fn short_assets(
             .ok_or(io::ErrorKind::InvalidData)?,
     )
     .map_err(io::Error::other)?;
-    let code = include_bytes!("../../../../.parity/default-assets/short-permalink.js");
+    let code = include_bytes!("../../../baseline/resources/short-permalink.js");
     let mut output = String::new();
     let mut number = 0;
     let mut moved = Vec::new();

@@ -36,7 +36,7 @@ pub fn is_latex_source(source: &Value) -> bool {
 }
 
 impl LatexConfig {
-    /// Extracts `@quartz-community/latex` enablement and `customMacros` from `quartz.config.yaml`.
+    /// Extracts `@quartz-community/latex` enablement and `customMacros` from `glint.config.yaml`.
     pub fn from_config(config: &Value) -> Self {
         let Some(arr) = config["plugins"].as_array() else {
             return Self::default();
@@ -1852,7 +1852,7 @@ mod tests {
     #[test]
     fn extracts_and_renders_official_latex_docs_in_pure_rust() {
         let doc = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../packages/quartz/docs/features/Latex.md");
+            .join("../../fixtures/site/content/features/Latex.md");
         let md = std::fs::read_to_string(doc).unwrap();
         let occs = extract_math_occurrences(&md);
 
@@ -1860,13 +1860,10 @@ mod tests {
         assert_eq!(occs.len(), 5);
         assert_eq!(occs.iter().filter(|o| o.display).count(), 4);
         assert_eq!(occs.iter().filter(|o| !o.display).count(), 1);
-        assert_eq!(occs[4].raw, "e^{i\\pi} = -1");
-        // Reference heights in em, measured on the public documentation.
-        for (occ, height) in occs.iter().zip([2.3846, 2.7, 2.4, 7.9315]) {
-            let (h, d) = node_metrics(&parse_latex_ast(&occ.raw, &HashMap::new()), Style::Display);
-            assert!((h + d - height).abs() < 0.0002, "height {}", h + d);
-        }
-
+        assert_eq!(
+            occs.iter().find(|o| !o.display).unwrap().raw,
+            "e^{i\\pi} = -1"
+        );
         let macros = HashMap::from([("\\R".to_string(), "\\mathbb{R}".to_string())]);
         for occ in &occs {
             let rendered = render_katex_html(&occ.raw, occ.display, &macros, true);

@@ -23,6 +23,6 @@ for (const name of Object.keys(entireMetricsCollection).sort()) {
 // Quartz measured Source Sans Pro separately because Source Sans 3 has different metrics.
 rows.set("source sans pro", ["Source Sans Pro", "sans-serif", 1000, 984, -273, 0, 418, 443]);
 
-const output = path.resolve(import.meta.dirname, ".parity/default-assets");
+const output = path.resolve(import.meta.dirname, "app/baseline/resources");
 mkdirSync(output, { recursive: true });
 writeFileSync(path.join(output, "font-metrics.json"), JSON.stringify(Object.fromEntries(rows)));

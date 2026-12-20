@@ -15,9 +15,9 @@ fn incremental_matches_clean_build() {
     fs::create_dir_all(overrides.join("styles")).unwrap();
     fs::create_dir(&content).unwrap();
     fs::create_dir(&output).unwrap();
-    let config = root.join("quartz.config.yaml");
+    let config = root.join("glint.config.yaml");
     let raw = fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/site/quartz.config.yaml"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/site/glint.config.yaml"),
     )
     .unwrap();
     let mut cfg: serde_json::Value = serde_yaml::from_str(&raw).unwrap();

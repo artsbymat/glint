@@ -364,6 +364,7 @@ fn publish(
     Ok(())
 }
 
+#[cfg(test)]
 pub(super) fn run(
     m: &ArgMatches,
     fixture: &Path,
@@ -373,7 +374,7 @@ pub(super) fn run(
 ) -> io::Result<()> {
     run_portable(
         m,
-        &fixture.join("quartz.config.yaml"),
+        &fixture.join("glint.config.yaml"),
         Some(&fixture.join("overrides")),
         input,
         output,
@@ -660,11 +661,11 @@ mod tests {
         let input = root.join("content");
         fs::create_dir(&input).unwrap();
         fs::write(
-            root.join("quartz.config.yaml"),
+            root.join("glint.config.yaml"),
             "configuration: {ignorePatterns: []}\nplugins: []",
         )
         .unwrap();
-        let config_path = root.join("quartz.config.yaml");
+        let config_path = root.join("glint.config.yaml");
         let ovr_path = root.join("overrides");
         let initial = snapshot(&config_path, Some(&ovr_path), &input).unwrap();
         let styles = root.join("overrides/styles");
@@ -690,12 +691,12 @@ mod tests {
     #[test]
     fn live_preview() {
         // Run the blocking watcher in a child so the test can shut down both listeners.
-        const ENV: &str = "QUARTZ_TEST_PREVIEW_ROOT";
+        const ENV: &str = "GLINT_TEST_PREVIEW_ROOT";
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         if let Some(dir) = std::env::var_os(ENV) {
             let dir = PathBuf::from(dir);
             let input = dir.join("content");
-            let args = crate::cli::command()
+            let args = crate::standalone_cli::command()
                 .try_get_matches_from([
                     "quartz",
                     "build",

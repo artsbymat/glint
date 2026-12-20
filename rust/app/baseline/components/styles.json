@@ -1,0 +1,69 @@
+{
+  "hash": "67998d8509228affe764ec588754b6b102990bb15983965419775fc23f9e8561",
+  "ranges": {
+    "encrypted-pages": [
+      38419,
+      39679
+    ],
+    "bases-page": [
+      31300,
+      38419
+    ],
+    "footer": [
+      30414,
+      30562
+    ],
+    "backlinks": [
+      30171,
+      30414
+    ],
+    "table-of-contents": [
+      28972,
+      30171
+    ],
+    "graph": [
+      27528,
+      28972
+    ],
+    "explorer": [
+      23771,
+      27528
+    ],
+    "reader-mode": [
+      22821,
+      23771
+    ],
+    "darkmode": [
+      22187,
+      22821
+    ],
+    "search": [
+      15321,
+      22187
+    ],
+    "page-title": [
+      15233,
+      15321
+    ],
+    "canvas-page": [
+      4269,
+      15233
+    ],
+    "content-meta": [
+      3558,
+      4269
+    ],
+    "note-properties": [
+      302,
+      3558
+    ],
+    "article-title": [
+      271,
+      302
+    ],
+    "breadcrumbs": [
+      19,
+      271
+    ]
+  }
+}

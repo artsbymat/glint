@@ -4,7 +4,7 @@ use serde_json::{Value as V, json};
 use std::sync::LazyLock;
 
 static PANELS: LazyLock<V> =
-    LazyLock::new(|| serde_json::from_str(include_str!("../assets.json")).unwrap());
+    LazyLock::new(|| serde_json::from_str(include_str!("../baseline.json")).unwrap());
 
 fn panel(d: &V) -> Option<V> {
     let mut result = PANELS

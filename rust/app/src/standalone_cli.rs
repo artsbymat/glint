@@ -60,7 +60,7 @@ pub fn command() -> Command {
                         .long("config")
                         .value_name("FILE")
                         .value_hint(ValueHint::FilePath)
-                        .help("Config path (default: glint.config.yaml, with legacy filename fallback)"),
+                        .help("Config path (default: glint.config.yaml)"),
                 )
                 .arg(
                     Arg::new("output")
@@ -94,13 +94,6 @@ pub fn command() -> Command {
                         .value_name("DIR")
                         .value_hint(ValueHint::DirPath)
                         .help("Optional static assets directory (overrides embedded assets)"),
-                )
-                .arg(
-                    Arg::new("assets-pack")
-                        .long("assets-pack")
-                        .value_name("DIR")
-                        .value_hint(ValueHint::DirPath)
-                        .help("Optional local assets-pack directory (overrides embedded pack)"),
                 )
                 .arg(
                     Arg::new("base-url")
@@ -208,12 +201,6 @@ pub fn command() -> Command {
                         .long("force")
                         .action(ArgAction::SetTrue)
                         .help("Overwrite an existing config file"),
-                )
-                .arg(
-                    Arg::new("with-assets-pack")
-                        .long("with-assets-pack")
-                        .action(ArgAction::SetTrue)
-                        .help("Export embedded assets-pack into ./assets-pack for diagnostics"),
                 ),
         )
         .subcommand(
@@ -225,7 +212,7 @@ pub fn command() -> Command {
                         .long("config")
                         .value_name("FILE")
                         .value_hint(ValueHint::FilePath)
-                        .help("Config path (default: glint.config.yaml, with legacy filename fallback)"),
+                        .help("Config path (default: glint.config.yaml)"),
                 )
                 .arg(
                     Arg::new("json")
@@ -246,11 +233,7 @@ fn absolutize(cwd: &Path, raw: &str) -> PathBuf {
     }
 }
 
-const CONFIG_NAMES: [&str; 3] = [
-    "glint.config.yaml",
-    "quartz.config.yaml",
-    "quartz.config.default.yaml",
-];
+const CONFIG_NAMES: [&str; 1] = ["glint.config.yaml"];
 
 fn find_config(root: &Path) -> Option<PathBuf> {
     CONFIG_NAMES
@@ -289,34 +272,11 @@ fn resolve_build_spec(cwd: &Path, m: &ArgMatches) -> io::Result<ProjectSpec> {
         Some(o) => Some(absolutize(cwd, o)),
         None => {
             let ovr = project_root.join("overrides");
-            let qtz = project_root.join("quartz");
             if ovr.is_dir() {
                 Some(ovr)
-            } else if qtz.join("styles").is_dir() || qtz.join("static").is_dir() {
-                Some(qtz)
             } else {
                 (m.get_flag("serve") || m.get_flag("watch")).then_some(ovr)
             }
-        }
-    };
-
-    let pack_dir = match m.get_one::<String>("assets-pack") {
-        Some(p) => {
-            let resolved = absolutize(cwd, p);
-            if !resolved.join("manifest.json").is_file() {
-                return Err(io::Error::new(
-                    io::ErrorKind::NotFound,
-                    format!(
-                        "Assets pack manifest.json not found in: {}",
-                        resolved.display()
-                    ),
-                ));
-            }
-            Some(resolved)
-        }
-        None => {
-            let local = project_root.join("assets-pack");
-            local.join("manifest.json").is_file().then_some(local)
         }
     };
 
@@ -366,7 +326,7 @@ fn resolve_build_spec(cwd: &Path, m: &ArgMatches) -> io::Result<ProjectSpec> {
         config_path,
         content_dir,
         overrides_dir,
-        pack_dir,
+        pack_dir: None,
         static_dir,
         icon_path,
         pele_dir: None,
@@ -431,9 +391,6 @@ pub fn run_build(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
             println!("Config: {}", spec.config_path.display());
             println!("Input: {}", spec.content_dir.display());
             println!("Output: {}", out.display());
-            if let Some(pack) = &spec.pack_dir {
-                println!("Assets pack: {}", pack.display());
-            }
         }
         Ok(())
     };
@@ -539,30 +496,10 @@ pub fn run_create(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
         b"public/\n.quartz-preview-*/\n.quartz/\n",
     )?;
 
-    let mut exported_pack: Option<PathBuf> = None;
-    if m.get_flag("with-assets-pack") {
-        let pack_root = project_root.join("assets-pack");
-        for (rel, bytes) in embedded::PACKED_ASSETS {
-            let dst = pack_root.join(rel);
-            if force {
-                if let Some(parent) = dst.parent() {
-                    fs::create_dir_all(parent)?;
-                }
-                fs::write(dst, bytes)?;
-            } else {
-                write_if_absent(&dst, bytes)?;
-            }
-        }
-        exported_pack = Some(pack_root);
-    }
-
     println!("Initialized Glint project in {}", project_root.display());
     println!("  Config:    {}", config_path.display());
     println!("  Content:   {}", content_dir.display());
     println!("Preview with glint build --serve");
-    if let Some(pack) = exported_pack {
-        println!("  Assets:    {}", pack.display());
-    }
     Ok(())
 }
 
@@ -737,21 +674,13 @@ mod tests {
         assert_eq!(*sub.get_one::<u16>("port").unwrap(), 9000);
 
         let c = command()
-            .try_get_matches_from([
-                "glint",
-                "create",
-                "--title",
-                "My Garden",
-                "--force",
-                "--with-assets-pack",
-            ])
+            .try_get_matches_from(["glint", "create", "--title", "My Garden", "--force"])
             .unwrap();
         let ("create", csub) = c.subcommand().unwrap() else {
             panic!("expected create");
         };
         assert_eq!(csub.get_one::<String>("title").unwrap(), "My Garden");
         assert!(csub.get_flag("force"));
-        assert!(csub.get_flag("with-assets-pack"));
     }
 
     #[test]
@@ -875,7 +804,7 @@ mod tests {
     }
 
     #[test]
-    fn builds_with_local_assets_pack_flag_and_optional_plugin_assets() {
+    fn builds_optional_plugin_assets_from_the_embedded_pack() {
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -883,22 +812,8 @@ mod tests {
         let root = std::env::temp_dir().join(format!("glint-pack-override-{stamp}"));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("content")).unwrap();
-        fs::create_dir_all(root.join("custom-pack/optional")).unwrap();
-
-        let pack_src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets-pack");
-        let manifest_text = fs::read_to_string(pack_src.join("manifest.json")).unwrap();
-        let manifest_val: serde_json::Value = serde_json::from_str(&manifest_text).unwrap();
-        fs::write(root.join("custom-pack/manifest.json"), &manifest_text).unwrap();
-        for rel in manifest_val["files"]
-            .as_object()
-            .unwrap()
-            .keys()
-            .chain(manifest_val["optionalFiles"].as_object().unwrap().keys())
-        {
-            let dst = root.join("custom-pack").join(rel);
-            fs::create_dir_all(dst.parent().unwrap()).unwrap();
-            fs::copy(pack_src.join(rel), dst).unwrap();
-        }
+        fs::create_dir(root.join("assets-pack")).unwrap();
+        fs::write(root.join("assets-pack/manifest.json"), "invalid local pack").unwrap();
 
         let mut cfg: serde_json::Value =
             serde_yaml::from_str(embedded::DEFAULT_CONFIG_YAML).unwrap();
@@ -913,7 +828,7 @@ mod tests {
             }
         }
         fs::write(
-            root.join("quartz.config.yaml"),
+            root.join("glint.config.yaml"),
             serde_yaml::to_string(&cfg).unwrap(),
         )
         .unwrap();
@@ -927,22 +842,11 @@ mod tests {
         .unwrap();
 
         let bm = command()
-            .try_get_matches_from([
-                "glint",
-                "build",
-                "--assets-pack",
-                "custom-pack",
-                "-o",
-                "out",
-            ])
+            .try_get_matches_from(["glint", "build", "-o", "out"])
             .unwrap();
         let ("build", bsub) = bm.subcommand().unwrap() else {
             panic!("expected build");
         };
-        assert_eq!(
-            bsub.get_one::<String>("assets-pack").unwrap(),
-            "custom-pack"
-        );
         run_build(&root, bsub).unwrap();
 
         let comp_css = fs::read_dir(root.join("out"))
@@ -977,64 +881,6 @@ mod tests {
                 .unwrap()
                 .contains(r#"data-quartz-plugin="tag-list""#)
         );
-
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn creates_project_with_assets_pack_and_auto_detects_on_build() {
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!("glint-create-pack-{stamp}"));
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&root).unwrap();
-
-        let cm = command()
-            .try_get_matches_from(["glint", "create", "--no-interactive", "--with-assets-pack"])
-            .unwrap();
-        let ("create", csub) = cm.subcommand().unwrap() else {
-            panic!("expected create");
-        };
-        run_create(&root, csub).unwrap();
-        assert!(root.join("assets-pack/manifest.json").is_file());
-        assert!(!root.join("assets").exists());
-        fs::create_dir_all(root.join("assets/styles")).unwrap();
-        assert!(!root.join("static").exists());
-
-        // Existing custom override must survive `create --force` config reset.
-        fs::write(
-            root.join("assets/styles/custom.scss"),
-            ".keep-me{margin:4px}",
-        )
-        .unwrap();
-        let cm2 = command()
-            .try_get_matches_from(["glint", "create", "--no-interactive", "--force"])
-            .unwrap();
-        let ("create", csub2) = cm2.subcommand().unwrap() else {
-            panic!("expected create");
-        };
-        run_create(&root, csub2).unwrap();
-        assert_eq!(
-            fs::read_to_string(root.join("assets/styles/custom.scss")).unwrap(),
-            ".keep-me{margin:4px}"
-        );
-
-        let bm = command()
-            .try_get_matches_from(["glint", "build", "-o", "out"])
-            .unwrap();
-        let ("build", bsub) = bm.subcommand().unwrap() else {
-            panic!("expected build");
-        };
-        let spec = resolve_build_spec(&root, bsub).unwrap();
-        assert_eq!(
-            spec.pack_dir.as_deref(),
-            Some(root.join("assets-pack").as_path())
-        );
-        assert!(spec.overrides_dir.is_none());
-        run_build(&root, bsub).unwrap();
-        assert!(root.join("out/index.html").is_file());
 
         let _ = fs::remove_dir_all(&root);
     }

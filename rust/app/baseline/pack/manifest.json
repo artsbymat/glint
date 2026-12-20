@@ -1,0 +1,118 @@
+{
+  "schema": "glint/assets-pack@2",
+  "configSha256": "6d95c32dc5436c4725c1354a70cce590fcaf521df8ec9c54c4ee3ed21807aba0",
+  "overrides": {},
+  "named": {
+    "component.css": "component-67998d85.css",
+    "index.css": "index-3e272c7b.css",
+    "postscript.js": "postscript-12a9c9e7.js",
+    "prescript.js": "prescript-5f9730b1.js"
+  },
+  "prescriptOwners": [
+    "plugin:darkmode",
+    "plugin:reader-mode"
+  ],
+  "scriptOwners": {
+    "static/scripts/script-0-1c677180.js": "plugin:note-properties",
+    "static/scripts/script-1-567cb176.js": "core:generated-short-permalinks",
+    "static/scripts/script-10-919cc9ec.js": "plugin:bases-page",
+    "static/scripts/script-11-a1dbd1b3.js": "plugin:encrypted-pages",
+    "static/scripts/script-12-2325a7e2.js": "core:popover",
+    "static/scripts/script-13-86066ea7.js": "core:analytics",
+    "static/scripts/script-14-f21363ca.js": "core:prefetch",
+    "static/scripts/script-15-a9299e7a.js": "core:spa",
+    "static/scripts/script-2-1602937e.js": "plugin:canvas-page",
+    "static/scripts/script-3-d040e73d.js": "plugin:search",
+    "static/scripts/script-4-0f6df9cc.js": "plugin:explorer",
+    "static/scripts/script-5-55609f05.js": "plugin:explorer",
+    "static/scripts/script-6-3c22bd59.js": "plugin:graph",
+    "static/scripts/script-7-571db6a9.js": "plugin:table-of-contents",
+    "static/scripts/script-8-40b53c67.js": "plugin:table-of-contents",
+    "static/scripts/script-9-425fa156.js": "plugin:backlinks"
+  },
+  "resourceStyleOwners": {
+    "static/resource-style-12ad65a1.css": "plugin:obsidian-flavored-markdown",
+    "static/resource-style-1f3a175f.css": "plugin:obsidian-flavored-markdown",
+    "static/resource-style-9857b007.css": "plugin:fonts",
+    "static/resource-style-cc3b757c.css": "plugin:obsidian-flavored-markdown",
+    "static/resource-style-d3a1a224.css": "plugin:fonts",
+    "static/resource-style-f58522a5.css": "plugin:syntax-highlighting"
+  },
+  "resourceAfterOwners": {
+    "static/resource-after-4d17ca64.js": "plugin:latex",
+    "static/resource-after-839fec2f.js": "plugin:obsidian-flavored-markdown",
+    "static/resource-after-8b336f9a.js": "plugin:obsidian-flavored-markdown",
+    "static/resource-after-b1b2a1d2.js": "plugin:syntax-highlighting",
+    "static/resource-after-c74fce4e.js": "plugin:obsidian-flavored-markdown"
+  },
+  "optionalStyles": {
+    "plugin:recent-notes": "optional/recent-notes-085b31bd.css"
+  },
+  "optionalScripts": {},
+  "optionalFiles": {
+    "optional/recent-notes-085b31bd.css": "085b31bd9736fd0679726fbfb7216c8c511cf7a556b17f14c6e2dfc3f6770d44"
+  },
+  "resourceStyles": [
+    "static/resource-style-f58522a5.css",
+    "static/resource-style-12ad65a1.css",
+    "static/resource-style-cc3b757c.css",
+    "static/resource-style-1f3a175f.css",
+    "static/resource-style-9857b007.css",
+    "static/resource-style-d3a1a224.css"
+  ],
+  "resourceAfter": [
+    {
+      "path": "static/resource-after-b1b2a1d2.js",
+      "module": false
+    },
+    {
+      "path": "static/resource-after-8b336f9a.js",
+      "module": false
+    },
+    {
+      "path": "static/resource-after-839fec2f.js",
+      "module": false
+    },
+    {
+      "path": "static/resource-after-c74fce4e.js",
+      "module": true
+    },
+    {
+      "path": "static/resource-after-4d17ca64.js",
+      "module": false
+    }
+  ],
+  "files": {
+    "component-67998d85.css": "67998d8509228affe764ec588754b6b102990bb15983965419775fc23f9e8561",
+    "index-3e272c7b.css": "3e272c7b67a7f63f2b0c8471ba16bc2b781a594f20fe2816d7f372932e19663e",
+    "postscript-12a9c9e7.js": "12a9c9e796a3c7ef9f1ac64e3ba8781b83750e4783d6efcce6687a110a8d72ae",
+    "prescript-5f9730b1.js": "5f9730b13f33d6ab4c057bc529fb9ea2386e60ebe6170554522d2797e713d43d",
+    "static/resource-after-4d17ca64.js": "4d17ca64cc0a4dec92c80033cf1844034a78d600cb8859e169457021e6e3c628",
+    "static/resource-after-839fec2f.js": "839fec2fb87032b54ce3bfd8b94c20f7309e1878e8b0955eb457acf82c83bbca",
+    "static/resource-after-8b336f9a.js": "8b336f9ab52938e6f7575a3426f8a3dae8a766dbe772b1d539084ddc205731b0",
+    "static/resource-after-b1b2a1d2.js": "b1b2a1d2eb40aa21dfd5825f130d5937b6d40b5b9b0ee17df6142bd69aa06f51",
+    "static/resource-after-c74fce4e.js": "c74fce4ee2a6b8f949432879b0c277f4daed8ee530f0350f496fdac57689aace",
+    "static/resource-style-12ad65a1.css": "12ad65a116803921870e6ac3790cb735546a81ee5b93fdf7964ce2386dfdd2b8",
+    "static/resource-style-1f3a175f.css": "1f3a175f8c69777b51cf6cbec7af7b12e55a28dcfaa5c7a590cbe6f15a8aec68",
+    "static/resource-style-9857b007.css": "9857b007d396238113304163236b1f6bc5cd49baa60a12254e4ac7e25c0d7aa3",
+    "static/resource-style-cc3b757c.css": "cc3b757c9fa1e6839d0f936ac908ebebe3bd6991f4915f701ecb95b15bf2b45f",
+    "static/resource-style-d3a1a224.css": "d3a1a224a3e0154191de856dd4480ba2a64d39200ca56d8b49ef2ed44a34ba8b",
+    "static/resource-style-f58522a5.css": "f58522a57bf27775a6bb467d603c091b60a85c389b8b9426e10f1f50ac29f141",
+    "static/scripts/script-0-1c677180.js": "1c677180aadec7750f3a21324ec2b3ea55a361c17db742ced163957d21971e50",
+    "static/scripts/script-1-567cb176.js": "567cb176d76fb08888a8ad410d1029f14635d42c7c968c0f8137382e580f0201",
+    "static/scripts/script-10-919cc9ec.js": "919cc9ecedafb8841b1259e82352b2b5d7bc1a8f3cf1805ca01fcd5f144ea7d1",
+    "static/scripts/script-11-a1dbd1b3.js": "a1dbd1b3ec52f797178979638382c7ee3d4e03aa905efdf0addd540894ebe52b",
+    "static/scripts/script-12-2325a7e2.js": "2325a7e23f572aa4a9d9ed31bbfd0dbf19dd7cb7259d4c9e63361a04cfef3fc0",
+    "static/scripts/script-13-86066ea7.js": "86066ea751ddb7b2c53144b1f789daf79cd387e8805bb63188328b9483dc3277",
+    "static/scripts/script-14-f21363ca.js": "f21363ca8fb1049bbf8b0c27b1ac18997de7365f12973624d2653361fc83f668",
+    "static/scripts/script-15-a9299e7a.js": "a9299e7a5758aa4c140b2c001bbde2db24e78e920176898239a2cc0266b3a3db",
+    "static/scripts/script-2-1602937e.js": "1602937e9455dd12b2d2c310fa9feb040d2de441bfd4f0e8eade3b42de4dde21",
+    "static/scripts/script-3-d040e73d.js": "d040e73d628a29280c60d37b88f96663b542830d98b03cfe628d8bc73fc08902",
+    "static/scripts/script-4-0f6df9cc.js": "0f6df9cc75bbc21fba238848c151fea3c46100db128813782511dc655cb2585e",
+    "static/scripts/script-5-55609f05.js": "55609f0518965a02aab54a9bffcbfa7ed720e4b6c4cd6b2c1e4f78955daaa275",
+    "static/scripts/script-6-3c22bd59.js": "3c22bd5961ab11bce4fb4bb789e6e69751c1e924e1665e9554de92e1194b1131",
+    "static/scripts/script-7-571db6a9.js": "571db6a96eb391cbf7652d4c06b28d9027ffd6db78702d180824e8eb5440f52d",
+    "static/scripts/script-8-40b53c67.js": "40b53c6751968382b6a4718142ff310fbc7e63bc37586d0bd503a7002e376128",
+    "static/scripts/script-9-425fa156.js": "425fa156ed96af55eca44749528480c131e9cad2caedde55c91b06b939816f4a"
+  }
+}

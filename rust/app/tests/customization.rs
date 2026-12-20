@@ -308,19 +308,6 @@ fn design_modes_use_their_own_assets_and_config_discovery() {
     let bare = Project::new("bare-design");
     bare.write("glint.config.yaml", &config);
     bare.write("content/index.md", "# Notes");
-    let mut legacy: serde_json::Value = serde_yaml::from_str(&config).unwrap();
-    let defaults: serde_json::Value =
-        serde_yaml::from_str(quartz_fixture::units::embedded::DEFAULT_CONFIG_YAML).unwrap();
-    legacy["plugins"] = defaults["plugins"].clone();
-    legacy["layout"] = defaults["layout"].clone();
-    legacy["configuration"]["theme"] = defaults["configuration"]["theme"].clone();
-    legacy["configuration"]["theme"]["name"] = "quartz".into();
-    legacy["configuration"]["pageTitle"] = "Legacy title".into();
-    bare.write(
-        "quartz.config.yaml",
-        &serde_yaml::to_string(&legacy).unwrap(),
-    );
-
     assert!(bare.run("info --json").contains("glint.config.yaml"));
     bare.run("build");
     let html = bare.read("public/index.html");
@@ -351,57 +338,17 @@ fn design_modes_use_their_own_assets_and_config_discovery() {
     );
     bare.run("component reset og --yes");
 
-    fs::remove_file(bare.0.join("glint.config.yaml")).unwrap();
-    assert!(bare.run("info --json").contains("quartz.config.yaml"));
-    bare.run("build");
-    let quartz_css = bare.asset("component-");
-    let quartz_js = bare.asset("postscript-");
-    let quartz_card = fs::read(bare.0.join("public/index-og-image.webp")).unwrap();
-    assert_ne!(glint_card, quartz_card);
-    assert!(!quartz_js.contains("search-extra-") && !quartz_js.contains("scripts/custom-"));
-    assert!(bare.asset("index-").contains("#284b63"));
-    let html = bare.read("public/index.html");
-    assert!(
-        html.contains("Legacy title")
-            && html.contains("Quartz v")
-            && html.contains("Discord Community")
-            && html.contains("©")
-    );
-    bare.run("component eject search");
-    assert!(!bare.0.join("components/search/extra.js").exists());
-    bare.run("component reset search --yes");
-    bare.run("component eject og --html");
-    assert_eq!(
-        bare.read("themes/quartz/og/style.css"),
-        include_str!("../src/units/og/style.css")
-    );
-    bare.run("component reset og --yes");
-
-    legacy["configuration"]["theme"]
-        .as_object_mut()
-        .unwrap()
-        .remove("name");
-    legacy["configuration"]["theme"]["colors"] =
-        serde_yaml::from_str::<serde_json::Value>(quartz_fixture::units::embedded::DEFAULT_PALETTE)
-            .unwrap()["colors"]
-            .clone();
-    fs::remove_file(bare.0.join("quartz.config.yaml")).unwrap();
-    bare.write(
-        "quartz.config.default.yaml",
-        &serde_yaml::to_string(&legacy).unwrap(),
-    );
-    assert!(
-        bare.run("info --json")
-            .contains("quartz.config.default.yaml")
-    );
-    bare.run("build");
-    assert_eq!(bare.asset("component-"), quartz_css);
-    assert_eq!(bare.asset("postscript-"), quartz_js);
     assert_eq!(
         fs::read(bare.0.join("public/index-og-image.webp")).unwrap(),
-        quartz_card
+        glint_card
     );
-    assert_eq!(bare.read("public/index.html"), html);
+    fs::rename(
+        bare.0.join("glint.config.yaml"),
+        bare.0.join("alternate.yaml"),
+    )
+    .unwrap();
+    assert!(bare.fails("build").contains("glint.config.yaml"));
+    bare.run("build --config alternate.yaml");
 
     p.write(
         "themes/default/theme.yaml",
@@ -499,13 +446,13 @@ fn og_template_follows_active_theme_and_reset_preserves_assets() {
     fs::create_dir_all(dir.join("fonts")).unwrap();
     fs::copy(p.0.join("public/static/icon.png"), dir.join("brand.png")).unwrap();
     let font = dir.join("fonts/title.ttf");
-    let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets-pack/fonts");
-    fs::copy(fonts.join("Inter-400.ttf"), &font).unwrap();
+    let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/units/og_fonts");
+    fs::copy(fonts.join("PlusJakartaSans-400.ttf"), &font).unwrap();
     p.write(file,"titleFont: fonts/title.ttf\nicon: brand.png\ncolors: { light: '#123456' }\ntitleSize: 52\npadding: 55\nshowDate: false\n");
     p.run("build");
     assert_eq!(pixel(), [18, 52, 86, 255]);
     let first = card();
-    fs::copy(fonts.join("Inter-700.ttf"), &font).unwrap();
+    fs::copy(fonts.join("PlusJakartaSans-700.ttf"), &font).unwrap();
     p.run("build");
     assert!(card() != first);
     p.cli("component reset og", "", false);
@@ -712,7 +659,7 @@ const key = 1
 fn create_legacy_site(p: &Project) {
     p.run("create --no-interactive");
     let mut legacy: serde_json::Value =
-        serde_yaml::from_str(quartz_fixture::units::embedded::DEFAULT_CONFIG_YAML).unwrap();
+        serde_yaml::from_str(glint::units::embedded::DEFAULT_CONFIG_YAML).unwrap();
     legacy["configuration"]["theme"]["name"] = "quartz".into();
     legacy["configuration"]["baseUrl"] = "example.com".into();
     let plugins = legacy["plugins"]
@@ -1083,14 +1030,17 @@ fn resizes_custom_icon_and_rejects_unreadable_icons() {
 }
 
 #[test]
-fn default_static_uses_brand_and_static_flag_restores_upstream_quartz() {
+fn default_static_uses_brand_and_static_flag_overrides_assets() {
     let p = Project::new("brand-static");
     p.run("create --no-interactive --title B");
     p.run("build --no-og");
 
     let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let brand = repo.join("rust/app/src/units/brand");
-    let upstream = repo.join("packages/quartz/quartz/static");
+    let custom = p.0.join("custom-static");
+    fs::create_dir(&custom).unwrap();
+    fs::copy(brand.join("og-image.png"), custom.join("icon.png")).unwrap();
+    fs::copy(brand.join("icon.png"), custom.join("og-image.png")).unwrap();
     assert_eq!(
         fs::read(p.0.join("public/static/icon.png")).unwrap(),
         fs::read(brand.join("icon.png")).unwrap()
@@ -1105,19 +1055,19 @@ fn default_static_uses_brand_and_static_flag_restores_upstream_quartz() {
     );
     assert!(p.0.join("public/favicon.ico").is_file());
 
-    let upstream_static = upstream.canonicalize().unwrap();
+    let custom_static = custom.canonicalize().unwrap();
     p.cli(
-        &format!("build --no-og --static {}", upstream_static.display()),
+        &format!("build --no-og --static {}", custom_static.display()),
         "",
         true,
     );
     assert_eq!(
         fs::read(p.0.join("public/static/icon.png")).unwrap(),
-        fs::read(upstream.join("icon.png")).unwrap()
+        fs::read(custom.join("icon.png")).unwrap()
     );
     assert_eq!(
         fs::read(p.0.join("public/static/og-image.png")).unwrap(),
-        fs::read(upstream.join("og-image.png")).unwrap()
+        fs::read(custom.join("og-image.png")).unwrap()
     );
     assert!(!p.0.join("public/static/glint.svg").exists());
     let err = p.fails("build --no-og --static missing-static-dir");
@@ -1257,6 +1207,10 @@ fn build_uses_the_selected_public_url_for_subpaths_and_metadata() {
 fn resolves_slug_links_under_a_subpath() {
     let project = Project::new("slug-links");
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    project.write(
+        "glint.config.yaml",
+        include_str!("../baseline/default.yaml"),
+    );
     let output = Command::new(env!("CARGO_BIN_EXE_glint"))
         .current_dir(&project.0)
         .args([
@@ -1265,9 +1219,7 @@ fn resolves_slug_links_under_a_subpath() {
             "--check-links",
             "--base-url",
             "example.test/subpath",
-            "-c",
         ])
-        .arg(repo.join("packages/quartz/quartz.config.default.yaml"))
         .arg("-d")
         .arg(repo.join("fixtures/slug-links/content"))
         .output()
@@ -1304,14 +1256,20 @@ fn resolves_slug_links_under_a_subpath() {
 }
 
 #[test]
-fn tweet_html_distinguishes_glint_from_quartz_parity() {
+fn renders_lazy_tweet_embeds() {
     let p = Project::new("tweet-html");
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let config = fs::read_to_string(repo.join("fixtures/site/glint.config.yaml")).unwrap();
+    p.write(
+        "glint.config.yaml",
+        &config.replace(
+            "\"@quartz-community/explicit-publish\"\n    enabled: true",
+            "\"@quartz-community/explicit-publish\"\n    enabled: false",
+        ),
+    );
     let result = Command::new(env!("CARGO_BIN_EXE_glint"))
         .current_dir(&p.0)
-        .env("QUARTZ_OFFLINE", "1")
-        .args(["build", "--no-og", "-c"])
-        .arg(repo.join("packages/quartz/quartz.config.default.yaml"))
+        .args(["build", "--no-og"])
         .arg("-d")
         .arg(repo.join("fixtures/tweets/content"))
         .output()
@@ -1321,25 +1279,16 @@ fn tweet_html_distinguishes_glint_from_quartz_parity() {
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    let parity = cfg!(feature = "quartz-html-parity");
     for file in ["public/posts.html", "public/copy.html"] {
         let html = p.read(file);
         assert!(html.contains(r#"href="https://x.com/example/status/1234567890123456789""#));
         assert!(html.contains("Tweet by @example"));
-        assert_eq!(
-            html.matches("<glint-tweet ").count(),
-            if parity { 0 } else { 2 }
-        );
-        assert_eq!(
-            html.contains(r#"<blockquote class="external-embed twitter""#),
-            parity
-        );
-        assert_eq!(html.contains(r#"data-id="9876543210987654321""#), !parity);
+        assert_eq!(html.matches("<glint-tweet ").count(), 2);
+        assert!(html.contains(r#"data-id="9876543210987654321""#));
     }
-    assert_eq!(
+    assert!(
         p.asset("postscript-")
-            .contains("platform.twitter.com/widgets.js"),
-        !parity
+            .contains("platform.twitter.com/widgets.js")
     );
     assert!(
         p.read("public/static/contentIndex.json")
@@ -1347,7 +1296,7 @@ fn tweet_html_distinguishes_glint_from_quartz_parity() {
     );
 }
 
-#[cfg(all(unix, not(feature = "quartz-html-parity")))]
+#[cfg(unix)]
 #[test]
 fn only_explicit_self_hosting_downloads_custom_fonts() {
     use std::os::unix::fs::PermissionsExt;

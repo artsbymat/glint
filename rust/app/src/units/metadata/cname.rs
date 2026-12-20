@@ -1,7 +1,9 @@
+#[cfg(test)]
 use serde_json::Value;
 use std::{fs, io, path::Path};
 
-pub fn take_emitter(config: &mut Value) -> io::Result<Option<String>> {
+#[cfg(test)]
+fn take_emitter(config: &mut Value) -> io::Result<Option<String>> {
     let Some(base) = config["configuration"]["baseUrl"]
         .as_str()
         .filter(|s| !s.is_empty())

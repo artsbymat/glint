@@ -422,7 +422,7 @@ fn components(
         .remove(&res.component_css)
         .ok_or(io::ErrorKind::InvalidData)?;
     let map: Styles =
-        serde_json::from_slice(include_bytes!("../../../../component-sources/styles.json"))?;
+        serde_json::from_slice(include_bytes!("../../../baseline/components/styles.json"))?;
     let mut changes = vec![];
     let mut extras = vec![];
     let mut early = false;
@@ -493,7 +493,7 @@ fn components(
                     files.remove(file);
                 }
                 if name == "search" && code.contains("flexsearch") {
-                    let vendor = include_bytes!("../../../../component-sources/flexsearch.js");
+                    let vendor = include_bytes!("../../../baseline/components/flexsearch.js");
                     let filename = format!("flexsearch-{}.js", &sha256_hex(vendor)[..12]);
                     files.insert(format!("static/scripts/{filename}"), vendor.to_vec());
                     for quote in ['\'', '"'] {

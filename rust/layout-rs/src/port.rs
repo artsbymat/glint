@@ -5,7 +5,7 @@ use serde_json::{Value as V, json};
 use std::sync::LazyLock;
 
 static ASSETS: LazyLock<V> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../assets.json")).expect("invalid layout assets")
+    serde_json::from_str(include_str!("../baseline.json")).expect("invalid layout assets")
 });
 fn s(v: &V) -> &str {
     v.as_str().unwrap_or_default()

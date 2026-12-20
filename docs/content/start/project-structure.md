@@ -32,7 +32,7 @@ Make sure you have a `content/index.md` file: it becomes the landing page of you
 
 ### `glint.config.yaml`
 
-Use `glint.config.yaml` to set site metadata, navigation behavior, plugins, and layout. Glint looks for `glint.config.yaml` first, then `quartz.config.yaml` and `quartz.config.default.yaml`. Use `-c` to select another config file.
+Use `glint.config.yaml` to set site metadata, navigation behavior, plugins, and layout. Glint looks for `glint.config.yaml` in the project directory. Use `-c` to select another config file.
 
 ### `themes/` and `static/`
 

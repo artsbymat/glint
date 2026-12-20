@@ -666,6 +666,49 @@ dependencies = [
 ]
 
 [[package]]
+name = "glint"
+version = "0.1.5"
+dependencies = [
+ "ast-rs",
+ "base64",
+ "build-plan-rs",
+ "chrono",
+ "clap",
+ "clap_complete",
+ "cname-rs",
+ "cosmic-text",
+ "dates-rs",
+ "globset",
+ "hast-rs",
+ "hex",
+ "ignore",
+ "image",
+ "irosashi",
+ "latex-rs",
+ "layout-rs",
+ "markdown-rs",
+ "metadata-rs",
+ "miniz_oxide 0.8.9",
+ "navigation-rs",
+ "ofm-rs",
+ "og-rs",
+ "paths-rs",
+ "publish-rs",
+ "resvg",
+ "ring",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sha2",
+ "simplecss",
+ "syntax-rs",
+ "unicode-normalization",
+ "url",
+ "webp",
+]
+
+[[package]]
 name = "glob"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1368,49 +1411,6 @@ name = "pxfm"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
-
-[[package]]
-name = "quartz-fixture"
-version = "0.1.5"
-dependencies = [
- "ast-rs",
- "base64",
- "build-plan-rs",
- "chrono",
- "clap",
- "clap_complete",
- "cname-rs",
- "cosmic-text",
- "dates-rs",
- "globset",
- "hast-rs",
- "hex",
- "ignore",
- "image",
- "irosashi",
- "latex-rs",
- "layout-rs",
- "markdown-rs",
- "metadata-rs",
- "miniz_oxide 0.8.9",
- "navigation-rs",
- "ofm-rs",
- "og-rs",
- "paths-rs",
- "publish-rs",
- "resvg",
- "ring",
- "roxmltree",
- "serde",
- "serde_json",
- "serde_yaml",
- "sha2",
- "simplecss",
- "syntax-rs",
- "unicode-normalization",
- "url",
- "webp",
-]
 
 [[package]]
 name = "quartz-path-core"

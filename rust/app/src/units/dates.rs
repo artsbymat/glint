@@ -2,12 +2,8 @@ use dates_rs::port::dates;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::Command;
 use std::time::UNIX_EPOCH;
-
-pub fn run(command: &str, matches: &clap::ArgMatches) -> ExitCode {
-    super::og::run(command, matches)
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DateSource {
@@ -270,7 +266,7 @@ mod tests {
     #[test]
     fn reads_docs_filesystem_mtime_natively() {
         let doc = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../packages/quartz/docs/features/Latex.md");
+            .join("../../fixtures/site/content/features/Latex.md");
         let meta = std::fs::metadata(&doc).expect("Latex.md must exist");
         let modified_ms = meta
             .modified()

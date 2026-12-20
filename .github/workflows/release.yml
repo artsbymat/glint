@@ -18,10 +18,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22.22'
-          package-manager-cache: false
       - name: Read the Glint version
         id: version
         shell: bash
@@ -32,21 +28,6 @@ jobs:
             test "$GITHUB_REF_NAME" = "v$version"
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Generate assets from pinned Quartz revision
-        run: bash parity/quartz/setup-quartz.sh
-      - name: Package inputs for the Rust builds
-        run: |
-          tar -czf glint-build-inputs.tar.gz \
-            rust/assets-pack rust/component-sources rust/.parity/default-assets \
-            rust/layout-rs/assets.json rust/navigation-rs/assets.json rust/syntax-rs/assets.json \
-            packages/quartz/package.json packages/quartz/quartz/static \
-            packages/quartz/quartz/styles packages/quartz/quartz/components/styles/popover.scss \
-            packages/quartz/quartz/cli/templates/default.yaml packages/quartz/node_modules/pele/dist/esm
-      - uses: actions/upload-artifact@v7
-        with:
-          name: glint-build-inputs
-          path: glint-build-inputs.tar.gz
-          if-no-files-found: error
 
   binary:
     name: Build and test ${{ matrix.target }}
@@ -70,13 +51,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v8
-        with:
-          name: glint-build-inputs
-      - name: Unpack build inputs
+      - name: Prepare release directories
         shell: bash
         run: |
-          tar -xzf glint-build-inputs.tar.gz
           mkdir stage dist extracted
           cp LICENSE stage/
       - name: Compile with musl on the target architecture

@@ -6,7 +6,7 @@ use serde_json::{Map, Value as V, json};
 use std::sync::LazyLock;
 
 static ASSETS: LazyLock<V> =
-    LazyLock::new(|| serde_json::from_str(include_str!("../assets.json")).expect("assets.json"));
+    LazyLock::new(|| serde_json::from_str(include_str!("../baseline.json")).expect("assets.json"));
 
 #[rustfmt::skip]
 const SCOPE_TO_TOKEN: &[(&str, &str)] = &[

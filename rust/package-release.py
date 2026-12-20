@@ -46,7 +46,7 @@ def annotate(title, text):
 
 
 def package(directory, archive, binary):
-    members = [binary, "LICENSE"]
+    members = [binary, "LICENSE", "THIRD-PARTY-LICENSES.txt"]
     if archive.suffix == ".zip":
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as output:
             for member in members:
@@ -60,7 +60,7 @@ def verify(archive, source, binary):
     opener = zipfile.ZipFile if archive.suffix == ".zip" else tarfile.open
     with opener(archive) as bundle:
         names = bundle.namelist() if isinstance(bundle, zipfile.ZipFile) else bundle.getnames()
-        if sorted(names) != ["LICENSE", binary]:
+        if sorted(names) != sorted(["LICENSE", "THIRD-PARTY-LICENSES.txt", binary]):
             raise ValueError(f"Unexpected contents of {archive}: {names}")
         bundle.extractall("extracted")
     for member in names:
@@ -87,6 +87,17 @@ def main():
     extension = ".zip" if windows else ".tar.gz"
     original = Path("stage")
     stripped = Path("stripped")
+    notices = sorted(Path("rust/app/baseline/licenses").glob("*"))
+    notices += [
+        Path("rust/app/src/units/og_fonts/PlusJakartaSans-OFL.txt"),
+        Path("rust/app/baseline/components/FlexSearch-LICENSE"),
+        *sorted(Path("rust/app/shiki").glob("*LICENSE")),
+        Path("rust/paths-rs/github-slugger-LICENSE"),
+    ]
+    (original / "THIRD-PARTY-LICENSES.txt").write_text(
+        "\n\n".join(f"{file.name}\n\n{file.read_text(encoding='utf-8')}" for file in notices),
+        encoding="utf-8",
+    )
     shutil.copytree(original, stripped)
     before = Path("original" + extension)
     after = Path("candidate" + extension)

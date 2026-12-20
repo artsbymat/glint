@@ -27,3 +27,7 @@ pub(crate) fn og_source(glint: bool, key: &str) -> &'static str {
         _ => unreachable!("unknown built-in OG file"),
     }
 }
+
+pub const DEFAULT_CONFIG_YAML: &str = include_str!("../../baseline/default.yaml");
+pub const DEFAULT_PALETTE: &str = include_str!("../../baseline/classic-palette.yaml");
+pub const POPOVER_SCSS: &[u8] = include_bytes!("../../baseline/popover.scss");

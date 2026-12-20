@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::sync::LazyLock;
 
 static LABELS: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../.parity/default-assets/locales.json")).unwrap()
+    serde_json::from_str(include_str!("../../baseline/resources/locales.json")).unwrap()
 });
 
 pub(super) fn supports(locale: &str) -> bool {

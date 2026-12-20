@@ -45,20 +45,6 @@ pub struct PipelineConfig {
     pub footer: Option<FooterConfig>,
 }
 
-fn read_quartz_version(repo_root: Option<&Path>) -> String {
-    if let Some(root) = repo_root {
-        let pkg_path = root.join("packages/quartz/package.json");
-        if let Some(v) = std::fs::read_to_string(pkg_path)
-            .ok()
-            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-            .and_then(|v| v["version"].as_str().map(str::to_string))
-        {
-            return v;
-        }
-    }
-    super::embedded::QUARTZ_VERSION.to_string()
-}
-
 pub(crate) fn glint_design(config: &Value) -> bool {
     config["configuration"]["theme"]["name"]
         .as_str()
@@ -99,7 +85,7 @@ fn apply_glint_layout(config: &mut Value) {
 
 pub fn extract_footer_config_portable(
     config: &Value,
-    repo_root: Option<&Path>,
+    _repo_root: Option<&Path>,
 ) -> Option<FooterConfig> {
     let entry = config["plugins"]
         .as_array()?
@@ -130,7 +116,7 @@ pub fn extract_footer_config_portable(
         links,
         message,
         display_class,
-        version: read_quartz_version(repo_root),
+        version: env!("CARGO_PKG_VERSION").into(),
     })
 }
 
@@ -465,8 +451,8 @@ impl PipelineConfig {
 
     pub fn load(repo_root: &Path) -> io::Result<Self> {
         Self::load_from(
-            &repo_root.join("fixtures/site").join("quartz.config.yaml"),
-            Some(&repo_root.join("rust/assets-pack")),
+            &repo_root.join("fixtures/site").join("glint.config.yaml"),
+            Some(&repo_root.join("rust/app/baseline/pack")),
             Some(repo_root),
         )
     }
@@ -492,15 +478,15 @@ impl PipelineConfig {
         if !glint {
             let created_with = label(&self.locale, "footer");
             let version_label = if fc.version.is_empty() {
-                "Quartz".to_string()
+                "Glint".to_string()
             } else {
-                format!("Quartz v{}", fc.version)
+                format!("Glint v{}", fc.version)
             };
             children.push(json!({
                 "t": "p",
                 "c": [
                     format!("{created_with} "),
-                    {"t": "a", "p": {"href": "https://quartz.jzhao.xyz/"}, "c": version_label},
+                    {"t": "a", "p": {"href": "https://artsbymat.github.io/glint"}, "c": version_label},
                     format!(" \u{00a9} {year}")
                 ]
             }));
@@ -860,7 +846,7 @@ const glintLocalizedData = fetchData.then(index => {{
             ]
         });
 
-        let year = std::env::var("QUARTZ_FIXED_NOW")
+        let year = std::env::var("GLINT_FIXED_NOW")
             .ok()
             .and_then(|s| s.parse::<i64>().ok())
             .and_then(DateTime::from_timestamp_millis)
@@ -1107,7 +1093,7 @@ mod tests {
         let html = cfg.render_not_found_html().unwrap();
         assert!(html.contains(r#"data-quartz-plugin="footer""#));
         assert!(html.contains("Created with"));
-        assert!(html.contains("Quartz v5.5.0"));
+        assert!(html.contains(concat!("Glint v", env!("CARGO_PKG_VERSION"))));
         assert!(html.contains("CC BY 4.0"));
         assert!(html.contains(r#"<a href="https://github.com/jackyzha0/quartz">GitHub</a>"#));
     }

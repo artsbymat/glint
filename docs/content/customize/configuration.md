@@ -7,7 +7,7 @@ tags:
   - config
 ---
 
-`glint.config.yaml` contains `configuration`, `plugins`, and an optional `layout` section. Glint looks for `glint.config.yaml` first, then `quartz.config.yaml` and `quartz.config.default.yaml`. Use `-c` to select another config file.
+`glint.config.yaml` contains `configuration`, `plugins`, and an optional `layout` section. Glint looks for `glint.config.yaml` in the project directory. Use `-c` to select another config file.
 
 ## General settings (`configuration`)
 

@@ -4055,12 +4055,12 @@ views: []
         assert_eq!(get_column_label("file.name", &data), "Page");
     }
 
-    const DOCS_BASE: &str = include_str!("../../../../packages/quartz/docs/Base.base");
+    const DOCS_BASE: &str = include_str!("../../../../fixtures/site/content/Base.base");
 
     #[test]
     fn parses_and_renders_docs_base_formulas_filters_groups_and_views() {
         let data = parse_bases_yaml(DOCS_BASE).expect("docs Base.base should parse");
-        assert_eq!(data.views.len(), 9);
+        assert_eq!(data.views.len(), 5);
         assert_eq!(data.formulas.len(), 3);
 
         let files = vec![
@@ -4135,10 +4135,10 @@ views: []
         let page = render_bases_page(&data, &ctx, &mut Vec::new());
         assert!(page.contains(r#"class="bases-table""#));
         assert!(!page.contains("table-container"));
-        assert!(html.contains("All Documentation"));
+        assert!(html.contains("All Notes"));
         assert!(html.contains(r#"class="bases-table-group-header""#));
-        assert!(html.contains(">emitter<"));
-        assert!(html.contains(">component<"));
+        assert!(html.contains(">plugins<"));
+        assert!(html.contains(">features<"));
         assert!(html.contains("Showing 2 of 2 entries"));
         assert!(html.contains("bases-board-wrapper"));
         assert!(html.contains("bases-gallery-wrapper"));

@@ -86,7 +86,7 @@ fn docs_pages() {
     let content = temp.0.join("content");
     for name in ["Canvas.canvas", "Base.base"] {
         fs::copy(
-            repo().join("packages/quartz/docs").join(name),
+            repo().join("fixtures/site/content").join(name),
             content.join(name),
         )
         .unwrap();
@@ -131,7 +131,7 @@ fn docs_pages() {
             && canvas.contains("canvas-node-text")
             && canvas.contains("<p>")
     );
-    assert!(canvas.contains("id=\"node-title--canvaspage-plugin\""));
+    assert!(canvas.contains("id=\"node-title--start\""));
     let data: Value = serde_json::from_str(&index).unwrap();
     assert!(
         !data["index"]["links"]
@@ -143,7 +143,7 @@ fn docs_pages() {
     assert!(canvas.contains("<path d=\"M ") && canvas.contains(" C "));
     let base = fs::read_to_string(out.join("base.base.html")).unwrap();
     assert!(
-        base.contains("All Documentation")
+        base.contains("All Notes")
             && base.contains("<table")
             && base.contains("bases-view-container")
     );
@@ -155,7 +155,7 @@ fn docs_pages() {
         let id = arrow.split_once(')').unwrap().0;
         assert!(embedded_canvas.contains(&format!(r#"<marker id="{id}""#)));
     }
-    assert!(embedded_canvas.contains("href=\"#canvas-canvas--node-title--canvaspage-plugin\""));
+    assert!(embedded_canvas.contains("href=\"#canvas-canvas--node-title--start\""));
     assert!(embedded_canvas.contains(r#"<div class="canvas-container""#));
     assert!(embedded_canvas.contains(r#"href="../canvas.canvas""#));
     assert!(!embedded_canvas.contains("transclude-inner"));
@@ -246,11 +246,11 @@ fn shadow_index() {
     let fixture = "fixtures/site";
     let root = &temp.0;
     fs::create_dir_all(root.join(fixture)).unwrap();
-    fs::create_dir(root.join("rust")).unwrap();
-    for rel in ["packages", "rust/assets-pack", "fixtures/site/overrides"] {
+    fs::create_dir_all(root.join("rust/app")).unwrap();
+    for rel in ["rust/app/baseline", "fixtures/site/overrides"] {
         symlink(repo().join(rel), root.join(rel)).unwrap();
     }
-    let config = Path::new(fixture).join("quartz.config.yaml");
+    let config = Path::new(fixture).join("glint.config.yaml");
     let yaml = fs::read_to_string(repo().join(&config))
         .unwrap()
         .replace("iterations: 600000", "iterations: 1000")
@@ -360,8 +360,8 @@ fn dynamic_browser_assets() {
     fs::create_dir_all(&styles).unwrap();
     fs::create_dir(root.join("rust")).unwrap();
     symlink(repo().join("packages"), root.join("packages")).unwrap();
-    let pack = root.join("rust/assets-pack");
-    let src = repo().join("rust/assets-pack");
+    let pack = root.join("rust/app/baseline/pack");
+    let src = repo().join("rust/app/baseline/pack");
     let manifest: Value =
         serde_json::from_slice(&fs::read(src.join("manifest.json")).unwrap()).unwrap();
     for name in manifest["files"]
@@ -383,7 +383,7 @@ fn dynamic_browser_assets() {
         .unwrap();
     }
     symlink(src.join("fonts"), pack.join("fonts")).unwrap();
-    let mut yaml = fs::read_to_string(repo().join(site).join("quartz.config.yaml"))
+    let mut yaml = fs::read_to_string(repo().join(site).join("glint.config.yaml"))
         .unwrap()
         .replace("#284b63", "#ff0000")
         .replace("#7b97aa", "#334455")
@@ -392,7 +392,7 @@ fn dynamic_browser_assets() {
         let source = format!("@quartz-community/{name}\"\n    enabled: ");
         yaml = yaml.replace(&format!("{source}true"), &format!("{source}false"));
     }
-    fs::write(fixture.join("quartz.config.yaml"), &yaml).unwrap();
+    fs::write(fixture.join("glint.config.yaml"), &yaml).unwrap();
     fs::write(
         root.join("content/index.md"),
         "---\ntitle: Test\npublish: true\n---\nExample",
@@ -441,7 +441,7 @@ fn dynamic_browser_assets() {
     let pre = read("prescript-");
     assert!(pre.contains("darkmode") && !pre.contains("readermode"));
     fs::write(
-        fixture.join("quartz.config.yaml"),
+        fixture.join("glint.config.yaml"),
         yaml.replace("fontOrigin: googleFonts", "fontOrigin: local"),
     )
     .unwrap();
@@ -466,7 +466,7 @@ fn dynamic_browser_assets() {
 
     let out_no_spa = temp.0.join("no-spa");
     fs::write(
-        fixture.join("quartz.config.yaml"),
+        fixture.join("glint.config.yaml"),
         yaml.replace("enableSPA: true", "enableSPA: false")
             .replace("enablePopovers: true", "enablePopovers: false"),
     )
@@ -528,7 +528,7 @@ fn publication_toggles() {
     }
     for file in ["Canvas.canvas", "Base.base"] {
         fs::copy(
-            repo().join("packages/quartz/docs").join(file),
+            repo().join("fixtures/site/content").join(file),
             spec.content_dir.join(file),
         )
         .unwrap();

@@ -32,7 +32,7 @@ New projects set `configuration.baseUrl` to `example.com`. Update it to your sit
 > glint create --no-interactive --title "My Digital Garden" --baseUrl "example.com"
 > ```
 >
-> Run `glint create --help` to see flags like `-d/--directory`, `-c/--config`, `--force`, and `--with-assets-pack`.
+> Run `glint create --help` to see flags like `-d/--directory`, `-c/--config`, and `--force`.
 
 ## 2. Build and preview locally
 

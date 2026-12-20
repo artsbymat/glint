@@ -8,11 +8,6 @@
 **/.rust-anything/
 **/*.node
 **/__pycache__/
-/rust/.parity/
-/rust/assets-pack/
-/rust/component-sources/
-/rust/*-rs/assets.json
-/rust/oracle/generated/
-/rust/*-rs/cases.jsonl
-/rust/*-rs/recorded-from.json
 /.venv/
+
+/rust/.test-output/

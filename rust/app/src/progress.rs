@@ -37,9 +37,9 @@ fn timed_to(
     result
 }
 
-/// `QUARTZ_BUILD_TIMING=1` reports how long the pipeline spent in each phase.
+/// `GLINT_BUILD_TIMING=1` reports how long the pipeline spent in each phase.
 fn phase_timing_enabled() -> bool {
-    std::env::var_os("QUARTZ_BUILD_TIMING").as_deref() == Some(std::ffi::OsStr::new("1"))
+    std::env::var_os("GLINT_BUILD_TIMING").as_deref() == Some(std::ffi::OsStr::new("1"))
 }
 
 pub(crate) fn phases<T>(work: impl FnOnce(&dyn Fn(&'static str)) -> T) -> T {
@@ -88,12 +88,12 @@ pub(crate) fn phases<T>(work: impl FnOnce(&dyn Fn(&'static str)) -> T) -> T {
         let finished = Instant::now();
         let mut out = io::stderr().lock();
         let wall = finished.saturating_duration_since(started);
-        let _ = writeln!(out, "QUARTZ_BUILD_TIMING wall={:.3}ms", ms(wall));
+        let _ = writeln!(out, "GLINT_BUILD_TIMING wall={:.3}ms", ms(wall));
         for (i, (phase, at)) in marks.iter().enumerate() {
             let end = marks.get(i + 1).map_or(finished, |(_, next)| *next);
             let _ = writeln!(
                 out,
-                "QUARTZ_BUILD_TIMING {phase}={:.3}ms",
+                "GLINT_BUILD_TIMING {phase}={:.3}ms",
                 ms(end.saturating_duration_since(*at))
             );
         }

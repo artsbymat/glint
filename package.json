@@ -1,14 +1,9 @@
 {
-  "name": "glint-parity",
+  "name": "glint-development",
   "private": true,
   "type": "module",
   "devDependencies": {
     "@capsizecss/metrics": "4.5.0",
-    "@expo-google-fonts/inter": "0.4.2",
-    "d3": "7.9.0",
-    "flexsearch": "0.8.212",
-    "katex": "0.16.11",
-    "pixi.js": "8.23.0",
     "playwright": "1.66.0"
   }
 }

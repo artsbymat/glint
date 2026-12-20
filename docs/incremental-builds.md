@@ -147,7 +147,7 @@ workspace paths and CLI invocations. To measure the one-note edit on a
 
 ```sh
 cargo build --release --locked --manifest-path rust/app/Cargo.toml --bin glint
-python3 parity/quartz/test-incremental-cache.py rust/app/target/release/glint \
+python3 tests/incremental-cache.py rust/app/target/release/glint \
   --notes 10000 --edit-only
 ```
 

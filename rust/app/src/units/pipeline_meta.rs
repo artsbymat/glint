@@ -476,7 +476,7 @@ mod tests {
     #[test]
     fn parses_docs_frontmatter_dates_permalinks_and_aliases() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let docs_dir = repo.join("packages/quartz/docs");
+        let docs_dir = repo.join("fixtures/site/content");
         let mut cache = GitRepoCache::default();
         let priority = [
             DateSource::Frontmatter,
