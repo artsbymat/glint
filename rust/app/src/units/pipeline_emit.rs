@@ -3068,7 +3068,14 @@ pub(crate) fn build_with_phases(
     let mut drawings = drawing_opts
         .filter(|_| kept_metas.iter().any(excalidraw::drawing))
         .map(|opts| {
-            excalidraw::Catalog::new(opts, &cfg, &all_files, &mut kept_metas, encryption.as_ref())
+            excalidraw::Catalog::new(
+                opts,
+                content_dir,
+                &cfg,
+                &all_files,
+                &mut kept_metas,
+                encryption.as_ref(),
+            )
         })
         .transpose()?;
     let transformed = parallel::map(

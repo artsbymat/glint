@@ -6,6 +6,7 @@ pub(super) const START: &str = "<glint-drawing ";
 pub(super) struct Options {
     pub limits: port::Limits,
     pub strict: bool,
+    export_fallback: bool,
     interaction: bool,
     fullscreen: bool,
     inline: Option<bool>,
@@ -40,7 +41,7 @@ pub(super) fn options(cfg: &PipelineConfig) -> io::Result<Option<Options>> {
         )?;
     }
     for (key, keys) in [
-        ("build", &["strict"][..]),
+        ("build", &["strict", "exportFallback"][..]),
         ("embed", &["interaction", "maxDepth"][..]),
         (
             "limits",
@@ -76,6 +77,7 @@ pub(super) fn options(cfg: &PipelineConfig) -> io::Result<Option<Options>> {
     };
     let defaults = port::Limits::default();
     Ok(Some(Options {
+        export_fallback: boolean("/build/exportFallback")?.unwrap_or(false),
         strict: boolean("/build/strict")?.unwrap_or(false),
         interaction: boolean("/interaction")?.unwrap_or(true),
         fullscreen: boolean("/fullscreen")?.unwrap_or(true),
@@ -124,6 +126,8 @@ pub(super) fn drawing(meta: &ParsedDocMeta) -> bool {
     drawing_file(&meta.relative_path) || meta.raw_frontmatter.contains_key("excalidraw-plugin")
 }
 pub(super) struct Catalog {
+    root: std::path::PathBuf,
+    exports: HashSet<String>,
     opts: Options,
     base: String,
     paths: port::PathIndex,
@@ -131,6 +135,7 @@ pub(super) struct Catalog {
     routes: port::PathIndex,
     public: HashSet<String>,
     drawings: HashMap<String, String>,
+    theme_settings: HashMap<String, (Option<bool>, bool)>,
     notes: HashMap<String, std::sync::Arc<Vec<u8>>>,
     boards: HashMap<String, String>,
     assets: HashSet<String>,
@@ -164,6 +169,7 @@ fn embedded_files(body: &str) -> HashMap<&str, &str> {
 impl Catalog {
     pub(super) fn new(
         opts: Options,
+        root: &Path,
         cfg: &PipelineConfig,
         files: &[String],
         metas: &mut [ParsedDocMeta],
@@ -172,9 +178,18 @@ impl Catalog {
         let mut paths = port::PathIndex::default();
         let mut slugs = HashMap::new();
         let mut public = HashSet::new();
+        let mut theme_settings = HashMap::new();
         let mut drawings = HashMap::new();
         let mut assets = HashSet::new();
+        let mut exports = HashSet::new();
         for rel in files {
+            if rel.rsplit_once('.').is_some_and(|(_, ext)| {
+                matches!(ext.to_ascii_lowercase().as_str(), "svg" | "gif" | "webp")
+                    || (opts.export_fallback && ext.eq_ignore_ascii_case("png"))
+            }) && excluded_by(cfg, &Map::new(), rel, &[])?.is_none()
+            {
+                exports.insert(rel.clone());
+            }
             paths.insert(rel, rel);
             if rel.rsplit_once('.').is_some_and(|(_, ext)| {
                 matches!(
@@ -214,6 +229,14 @@ impl Catalog {
                 paths.insert(alias, rel);
             }
             if drawing(m) {
+                let setting = |key: &str| m.raw_frontmatter.get(key).and_then(|v| v.as_bool());
+                theme_settings.insert(
+                    rel.clone(),
+                    (
+                        setting("excalidraw-export-dark"),
+                        setting("excalidraw-export-transparent") == Some(true),
+                    ),
+                );
                 drawings.insert(rel.clone(), std::mem::take(&mut m.body));
             }
         }
@@ -222,6 +245,8 @@ impl Catalog {
             routes.insert(slug, rel);
         }
         Ok(Self {
+            root: root.canonicalize()?,
+            exports,
             opts,
             routes,
             base: cfg.site_base_path.trim_end_matches('/').to_string(),
@@ -229,6 +254,7 @@ impl Catalog {
             slugs,
             public,
             drawings,
+            theme_settings,
             notes: HashMap::new(),
             boards: HashMap::new(),
             assets,
@@ -274,6 +300,74 @@ impl Catalog {
         }
         Ok(())
     }
+    // Only exact, discovered attachments are eligible. Never resolve a failed
+    // drawing by basename or widen a failed partial selection to an export.
+    fn attachment_preview(
+        &self,
+        rel: &str,
+        walk: &mut port::Traversal,
+    ) -> Option<port::DrawingImage> {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        use std::io::Read;
+        if !self.exports.contains(rel) {
+            return None;
+        }
+        let path = self.root.join(rel);
+        if !path.starts_with(&self.root) || path.canonicalize().ok()? != path {
+            return None;
+        }
+        let file = fs::File::open(&path).ok()?;
+        let meta = file.metadata().ok()?;
+        let limit = self.opts.limits.source;
+        if !meta.is_file() || meta.len() > limit as u64 {
+            return None;
+        }
+        // Vector parsing charges its own input. Raster decoding charges decoded pixels.
+        let vector = rel.to_ascii_lowercase().ends_with(".svg");
+        if !vector {
+            walk.charge(meta.len() as usize).ok()?;
+        }
+        let mut bytes = Vec::new();
+        file.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
+        if bytes.len() > limit {
+            return None;
+        }
+        if vector {
+            port::vector_preview(&bytes, walk).map(Into::into)
+        } else if !rel.to_ascii_lowercase().ends_with(".png") {
+            port::motion_preview(&bytes, walk)
+        } else {
+            port::raster_preview(
+                &format!("data:image/png;base64,{}", STANDARD.encode(bytes)),
+                walk,
+            )
+            .map(Into::into)
+        }
+    }
+
+    fn fallback(&self, owner: &str, walk: &mut port::Traversal) -> Option<String> {
+        if !self.opts.export_fallback || !self.public.contains(owner) {
+            return None;
+        }
+        let stem = owner.strip_suffix(".md").unwrap_or(owner);
+        if !stem.to_ascii_lowercase().ends_with(".excalidraw") {
+            return None;
+        }
+        for ext in ["svg", "png"] {
+            let candidate = format!("{stem}.{ext}");
+            if let Ok(rel) = self.paths.resolve("", &format!("/{candidate}"))
+                && rel == candidate
+                && let Some(src) = self.attachment_preview(rel, walk)
+            {
+                let src = src.poster;
+                return Some(format!(
+                    r#"<img src="{src}" alt="Static drawing export" style="max-width:100%;max-height:70vh"><small>Static export. Drawing controls and links are unavailable.</small>"#
+                ));
+            }
+        }
+        None
+    }
+
     fn target<'a>(&'a self, owner: &'a str, reference: &str) -> Result<&'a str, String> {
         let path = reference.split(['|', '#']).next().unwrap_or("").trim();
         let rel = if path.is_empty() {
@@ -438,6 +532,17 @@ impl Catalog {
         } else {
             port::parse(body, self.opts.limits)?
         };
+        if let Some(&(dark, transparent)) = self.theme_settings.get(owner) {
+            if !scene["appState"].is_object() {
+                scene["appState"] = json!({});
+            }
+            if let Some(dark) = dark {
+                scene["appState"]["theme"] = json!(if dark { "dark" } else { "light" });
+            }
+            if transparent {
+                scene["appState"]["viewBackgroundColor"] = json!("transparent");
+            }
+        }
         port::subset(&mut scene, fragment)?;
         let refs = embedded_files(body);
         let stored = scene["files"].take();
@@ -454,7 +559,35 @@ impl Catalog {
             let label = port::element_id(el)
                 .map(str::to_owned)
                 .unwrap_or_else(|| index.to_string());
+            if !matches!(
+                kind.as_str(),
+                "rectangle"
+                    | "diamond"
+                    | "ellipse"
+                    | "frame"
+                    | "magicframe"
+                    | "text"
+                    | "line"
+                    | "arrow"
+                    | "freedraw"
+                    | "image"
+                    | "iframe"
+                    | "embeddable"
+            ) {
+                self.warn(
+                    owner,
+                    &format!("element {label}: unsupported visual, showing placeholder"),
+                )?;
+                el["type"] = json!("unavailable");
+                el["link"] = Value::Null;
+                continue;
+            }
             if kind == "text" {
+                if !port::bundled_font(&el["fontFamily"]) {
+                    eprintln!(
+                        "Warning: {owner}: element {label}: font is not bundled, using browser fallback"
+                    );
+                }
                 let raw = ["rawText", "originalText", "text"]
                     .into_iter()
                     .filter_map(|field| el[field].as_str())
@@ -499,9 +632,9 @@ impl Catalog {
                     }
                     let preview = stored[id]["dataURL"]
                         .as_str()
-                        .and_then(|data| port::raster_preview(data, walk));
+                        .and_then(|data| port::inline_preview(data, walk));
                     if let Some(data) = preview {
-                        total += data.len();
+                        total += data.encoded_len();
                         if total > port::LIMIT {
                             return Err("image preview size limit".into());
                         }
@@ -514,6 +647,28 @@ impl Catalog {
                 continue;
             };
             let reference = reference.as_str();
+            if kind == "image"
+                && let Ok(rel) = self
+                    .paths
+                    .resolve(owner, reference.split('|').next().unwrap_or(""))
+                && rel.rsplit_once('.').is_some_and(|(_, ext)| {
+                    matches!(ext.to_ascii_lowercase().as_str(), "svg" | "gif" | "webp")
+                })
+            {
+                if !images.contains_key(id) {
+                    let preview = self.attachment_preview(rel, walk);
+                    if let Some(src) = &preview {
+                        total += src.encoded_len();
+                        if total > port::LIMIT {
+                            return Err("image preview size limit".into());
+                        }
+                    } else {
+                        self.warn(owner, &format!("element {label}: unavailable image"))?;
+                    }
+                    images.insert(id.to_owned(), preview);
+                }
+                continue;
+            }
             let result = if reference.is_empty() {
                 Err("invalid embedded reference".into())
             } else if let Ok(rel) = self.target(owner, reference)
@@ -521,9 +676,15 @@ impl Catalog {
             {
                 let href = format!("{}/{}", self.base, self.slugs[rel]);
                 if kind == "image" && port::raster(rel) {
-                    images.insert(id.to_owned(), Some(href));
+                    images.insert(id.to_owned(), Some(href.into()));
                 } else {
-                    el["type"] = json!("embeddable");
+                    el["type"] = if rel.rsplit_once('.').is_some_and(|(_, ext)| {
+                        matches!(ext.to_ascii_lowercase().as_str(), "webm" | "mp4")
+                    }) {
+                        json!("video")
+                    } else {
+                        json!("embeddable")
+                    };
                     el["link"] = json!(format!("[[{reference}]]"));
                 }
                 continue;
@@ -538,7 +699,7 @@ impl Catalog {
                     }
                     el["link"] = Value::Null;
                     if child.svg.is_empty() {
-                        el["type"] = json!("text");
+                        el["type"] = json!("note");
                         el["text"] = Value::String(child.text);
                     } else {
                         nested.insert(index, child);
@@ -578,7 +739,11 @@ impl Catalog {
                 self.warn(owner, &e)
                     .map_err(|e| io::Error::other(format!("{owner}: {e}")))?;
                 links.clear();
-                ("<p>Drawing unavailable</p>".into(), String::new())
+                (
+                    self.fallback(owner, &mut walk)
+                        .unwrap_or_else(|| "<p>Drawing unavailable</p>".into()),
+                    String::new(),
+                )
             }
         };
         let mode = if opts.interaction { "page" } else { "static" };

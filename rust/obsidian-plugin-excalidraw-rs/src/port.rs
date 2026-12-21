@@ -283,8 +283,278 @@ fn color<'a>(v: &'a Value, default: &'a str) -> &'a str {
         })
         .unwrap_or(default)
 }
-// Publish only decoded pixels. Dropping the container also removes metadata,
-// appended bytes and additional animation frames from inline previews.
+// Rebuild a static, reference-free SVG. No source XML, CSS, ID, URL,
+// animation, embedded document or metadata is carried into the page.
+fn vector_node(node: roxmltree::Node, out: &mut String, depth: usize) -> Option<bool> {
+    if depth > 48 || out.len() > LIMIT / 2 {
+        return None;
+    }
+    let name = node.tag_name().name();
+    if node
+        .tag_name()
+        .namespace()
+        .is_some_and(|n| n != "http://www.w3.org/2000/svg")
+    {
+        return None;
+    }
+    match name {
+        "svg" if depth == 0 => out.push_str(r#"<svg xmlns="http://www.w3.org/2000/svg""#),
+        "g" | "path" | "rect" | "line" | "ellipse" | "circle" | "polygon" | "polyline" | "text"
+        | "tspan"
+            if depth > 0 =>
+        {
+            write!(out, "<{name}").ok()?
+        }
+        "title" | "desc" | "metadata" if depth > 0 => return Some(false),
+        _ => return None,
+    }
+    for a in node.attributes() {
+        if a.namespace().is_some() {
+            return None;
+        }
+        let v = a.value().trim();
+        let numeric = |b: u8| b.is_ascii_digit() || b" +-,.eE%".contains(&b);
+        let valid = match a.name() {
+            "id" | "version" | "role" | "aria-label" => continue,
+            "width" | "height" | "x" | "y" | "x1" | "x2" | "y1" | "y2" | "cx" | "cy" | "rx"
+            | "ry" | "r" | "viewBox" | "stroke-width" | "points" | "stroke-dasharray"
+            | "font-size" => v.bytes().all(numeric),
+            "opacity" | "stroke-opacity" | "fill-opacity" => {
+                v.parse::<f64>().is_ok_and(|n| n > 0. && n <= 1.)
+            }
+            "d" => v
+                .bytes()
+                .all(|b| numeric(b) || b"MmZzLlHhVvCcSsQqTtAa".contains(&b)),
+            "transform" => v.strip_suffix(')').is_some_and(|list| {
+                list.split(')').all(|item| {
+                    item.split_once('(').is_some_and(|(function, args)| {
+                        matches!(
+                            function.trim_matches([' ', ',']),
+                            "translate" | "rotate" | "scale" | "matrix" | "skewX" | "skewY"
+                        ) && args.bytes().all(numeric)
+                    })
+                })
+            }),
+            "fill" | "stroke" => {
+                matches!(v, "none" | "white" | "black" | "transparent")
+                    || v.strip_prefix('#').is_some_and(|s| {
+                        matches!(s.len(), 3 | 4 | 6 | 8) && s.bytes().all(|b| b.is_ascii_hexdigit())
+                    })
+            }
+            "stroke-linecap" | "stroke-linejoin" => {
+                matches!(v, "round" | "square" | "butt" | "miter" | "bevel")
+            }
+            "fill-rule" => matches!(v, "evenodd" | "nonzero"),
+            "text-anchor" => matches!(v, "start" | "middle" | "end"),
+            _ => false,
+        };
+        if !valid {
+            return None;
+        }
+        write!(out, r#" {}="{}""#, a.name(), v).ok()?;
+    }
+    out.push('>');
+    let mut has_visual = !matches!(name, "svg" | "g" | "text" | "tspan");
+    for child in node.children() {
+        if child.is_element() {
+            has_visual |= vector_node(child, out, depth + 1)?;
+        } else if child.is_text() && matches!(name, "text" | "tspan") {
+            has_visual |= !child.text()?.trim().is_empty();
+            out.push_str(&esc(child.text()?));
+        }
+    }
+    write!(out, "</{name}>").ok()?;
+    Some(has_visual)
+}
+
+pub fn vector_preview(bytes: &[u8], walk: &mut Traversal) -> Option<String> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    if bytes.len() > LIMIT / 2 {
+        return None;
+    }
+    walk.charge(bytes.len()).ok()?;
+    let doc = roxmltree::Document::parse_with_options(
+        std::str::from_utf8(bytes).ok()?,
+        roxmltree::ParsingOptions {
+            allow_dtd: false,
+            nodes_limit: 50000,
+        },
+    )
+    .ok()?;
+    let mut clean = String::new();
+    if !vector_node(doc.root_element(), &mut clean, 0)? || clean.len() > LIMIT / 2 {
+        return None;
+    }
+    Some(format!(
+        "data:image/svg+xml;base64,{}",
+        STANDARD.encode(clean)
+    ))
+}
+
+pub struct DrawingImage {
+    pub poster: String,
+    animation: Option<String>,
+}
+
+impl From<String> for DrawingImage {
+    fn from(poster: String) -> Self {
+        Self {
+            poster,
+            animation: None,
+        }
+    }
+}
+
+impl DrawingImage {
+    pub fn encoded_len(&self) -> usize {
+        self.poster.len() + self.animation.as_ref().map_or(0, String::len)
+    }
+}
+
+pub fn inline_preview(source: &str, walk: &mut Traversal) -> Option<DrawingImage> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let (kind, data) = source.split_once(',')?;
+    if kind == "data:image/svg+xml;base64" {
+        return vector_preview(&STANDARD.decode(data).ok()?, walk).map(Into::into);
+    }
+    if matches!(kind, "data:image/gif;base64" | "data:image/webp;base64") {
+        let bytes = STANDARD.decode(data).ok()?;
+        let format = if kind == "data:image/gif;base64" {
+            image::ImageFormat::Gif
+        } else {
+            image::ImageFormat::WebP
+        };
+        if image::guess_format(&bytes).ok()? != format {
+            return None;
+        }
+        return motion_preview(&bytes, walk);
+    }
+    raster_preview(source, walk).map(Into::into)
+}
+
+fn pixel_limits() -> image::Limits {
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(64 << 20);
+    limits
+}
+
+fn png_poster(pixels: &image::RgbaImage) -> Option<String> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let mut png = std::io::Cursor::new(Vec::new());
+    pixels.write_to(&mut png, image::ImageFormat::Png).ok()?;
+    if png.get_ref().len() > LIMIT * 3 / 4 {
+        return None;
+    }
+    Some(format!(
+        "data:image/png;base64,{}",
+        STANDARD.encode(png.into_inner())
+    ))
+}
+
+// Only composited pixels, timing and repeat count reach the browser. A
+// first-frame PNG stays usable without scripting and under reduced motion.
+pub fn motion_preview(bytes: &[u8], walk: &mut Traversal) -> Option<DrawingImage> {
+    use image::{ImageDecoder, ImageFormat};
+    let input = std::io::Cursor::new(bytes);
+    match image::guess_format(bytes).ok()? {
+        ImageFormat::Gif => frames_preview(image::codecs::gif::GifDecoder::new(input).ok()?, walk),
+        ImageFormat::WebP => {
+            let mut decoder = image::codecs::webp::WebPDecoder::new(input).ok()?;
+            if decoder.has_animation() {
+                return frames_preview(decoder, walk);
+            }
+            decoder.set_limits(pixel_limits()).ok()?;
+            let (w, h) = decoder.dimensions();
+            if u64::from(w) * u64::from(h) > 8_388_608 {
+                return None;
+            }
+            walk.charge(w as usize * h as usize * 4).ok()?;
+            png_poster(
+                &image::DynamicImage::from_decoder(decoder)
+                    .ok()?
+                    .into_rgba8(),
+            )
+            .map(Into::into)
+        }
+        _ => None,
+    }
+}
+
+fn frames_preview<'a>(
+    mut decoder: impl image::AnimationDecoder<'a> + image::ImageDecoder,
+    walk: &mut Traversal,
+) -> Option<DrawingImage> {
+    use image::metadata::LoopCount;
+    decoder.set_limits(pixel_limits()).ok()?;
+    let (w, h) = decoder.dimensions();
+    let pixels = u64::from(w) * u64::from(h);
+    if !(1..=8_388_608).contains(&pixels) {
+        return None;
+    }
+    let frame_bytes = pixels as usize * 4;
+    let repeats = match decoder.loop_count() {
+        LoopCount::Finite(n) => n.get(),
+        LoopCount::Infinite => 0,
+    };
+    let mut input = decoder.into_frames();
+    walk.charge(frame_bytes).ok()?;
+    let first = input.next()?.ok()?;
+    let mut preview = DrawingImage::from(png_poster(first.buffer())?);
+    let mut frames = vec![first];
+    // Do not retain a partial loop or allocate an unbounded frame vector.
+    while frames.len() <= 128
+        && (frames.len() + 1) * frame_bytes <= 32 << 20
+        && walk.bytes >= frame_bytes
+    {
+        let Some(next) = input.next() else {
+            if frames.len() > 1 {
+                preview.animation =
+                    encode_animation(&frames, repeats, LIMIT - preview.poster.len());
+            }
+            break;
+        };
+        walk.charge(frame_bytes).ok()?;
+        let Ok(frame) = next else { break };
+        if frame.buffer().dimensions() != (w, h) {
+            break;
+        }
+        frames.push(frame);
+    }
+    Some(preview)
+}
+
+fn encode_animation(frames: &[image::Frame], repeats: u32, limit: usize) -> Option<String> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let (w, h) = frames.first()?.buffer().dimensions();
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, w, h);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_animated(frames.len() as u32, repeats).ok()?;
+    let mut writer = encoder.write_header().ok()?;
+    for frame in frames {
+        let (n, d) = frame.delay().numer_denom_ms();
+        let ms = n / d.max(1);
+        // GIF delays can exceed the 16-bit millisecond field.
+        let (ticks, rate) = if ms <= 65535 {
+            (ms as u16, 1000)
+        } else if ms <= 655350 {
+            ((ms / 10) as u16, 100)
+        } else {
+            ((ms / 1000).min(65535) as u16, 1)
+        };
+        writer.set_frame_delay(ticks, rate).ok()?;
+        writer.write_image_data(frame.buffer().as_raw()).ok()?;
+    }
+    writer.finish().ok()?;
+    if bytes.len() > limit * 3 / 4 {
+        return None;
+    }
+    Some(format!("data:image/png;base64,{}", STANDARD.encode(bytes)))
+}
+
 pub fn raster_preview(source: &str, walk: &mut Traversal) -> Option<String> {
     use base64::{Engine, engine::general_purpose::STANDARD};
     use image::{ImageFormat, ImageReader};
@@ -302,11 +572,7 @@ pub fn raster_preview(source: &str, walk: &mut Traversal) -> Option<String> {
         return None;
     }
     let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(8192);
-    limits.max_image_height = Some(8192);
-    limits.max_alloc = Some(64 << 20);
-    reader.limits(limits);
+    reader.limits(pixel_limits());
     use image::ImageDecoder;
     let decoder = reader.into_decoder().ok()?;
     let (w, h) = decoder.dimensions();
@@ -318,15 +584,7 @@ pub fn raster_preview(source: &str, walk: &mut Traversal) -> Option<String> {
     let pixels = image::DynamicImage::from_decoder(decoder)
         .ok()?
         .into_rgba8();
-    let mut png = Cursor::new(Vec::new());
-    pixels.write_to(&mut png, ImageFormat::Png).ok()?;
-    if png.get_ref().len() > LIMIT * 3 / 4 {
-        return None;
-    }
-    Some(format!(
-        "data:image/png;base64,{}",
-        STANDARD.encode(png.into_inner())
-    ))
+    png_poster(&pixels)
 }
 
 pub fn element_id(el: &Value) -> Option<&str> {
@@ -508,7 +766,15 @@ pub fn subset(scene: &mut Value, fragment: &str) -> Result<()> {
             elements.push(chosen);
         }
         "frame" | "clippedframe" if anchor["type"] == "frame" => {
+            // Preserve only the clipping geometry, never the frame's links or label.
+            let clip = serde_json::json!({"type":"frame","id":id,"x":anchor["x"],"y":anchor["y"],
+                "width":anchor["width"],"height":anchor["height"],"angle":anchor["angle"]});
             elements.retain(|e| e["frameId"] == id);
+            if mode == "clippedframe" && !elements.is_empty() {
+                elements.push(clip);
+                scene["clippedSelection"] = Value::Bool(true);
+                return Ok(());
+            }
         }
         "group" => {
             let group = anchor["groupIds"]
@@ -546,6 +812,500 @@ pub fn subset(scene: &mut Value, fragment: &str) -> Result<()> {
     Ok(())
 }
 
+// Apply the same invert and hue rotation as the vector layer to the
+// paper alone. Applying a filter to the root would also recolor photos.
+fn night_paper(bg: &str) -> String {
+    let Some(hex) = bg.strip_prefix('#') else {
+        return "transparent".into();
+    };
+    let full = if hex.len() <= 4 {
+        hex.chars().flat_map(|c| [c, c]).collect::<String>()
+    } else {
+        hex.to_owned()
+    };
+    let channel = |i| f64::from(u8::from_str_radix(&full[i..i + 2], 16).unwrap());
+    let (r, g, b) = (channel(0), channel(2), channel(4));
+    let l = 0.213 * r + 0.715 * g + 0.072 * b;
+    let night = |v: f64| (0.93 * 255. + 0.86 * (v - 2. * l)).round() as u8;
+    format!(
+        "#{:02x}{:02x}{:02x}{}",
+        night(r),
+        night(g),
+        night(b),
+        &full[6..]
+    )
+}
+
+type Point = (f64, f64);
+fn xy(p: &Value) -> Point {
+    (num(&p[0], 0.), num(&p[1], 0.))
+}
+
+// Metrics from the pinned renderer's common/src/font-metadata.ts.
+// Baselines center the font's ascent and descent inside the saved line box.
+struct DrawingFont {
+    family: &'static str,
+    line_height: f64,
+    center: f64,
+    bundled: bool,
+}
+
+fn drawing_font(value: &Value) -> DrawingFont {
+    let id = value
+        .as_u64()
+        .unwrap_or(if value.is_null() { 5 } else { 4 });
+    let (family, units, ascent, descent, line_height, bundled) = match id {
+        1 => (
+            "GlintVirgil, GlintExcalifont, sans-serif",
+            1000.,
+            886.,
+            374.,
+            1.25,
+            true,
+        ),
+        2 => (
+            "Helvetica, Arial, sans-serif",
+            2048.,
+            1577.,
+            471.,
+            1.15,
+            false,
+        ),
+        3 => ("Cascadia Code, monospace", 2048., 1900., 480., 1.2, false),
+        6 => ("GlintNunito, sans-serif", 1000., 1011., 353., 1.25, true),
+        7 => ("GlintLilita, sans-serif", 1000., 923., 220., 1.15, true),
+        8 => ("GlintComicShanns, monospace", 1000., 750., 250., 1.25, true),
+        9 => (
+            "Liberation Sans, sans-serif",
+            2048.,
+            1854.,
+            434.,
+            1.15,
+            false,
+        ),
+        10 => ("GlintAssistant, sans-serif", 2048., 1021., 287., 1.25, true),
+        _ => (
+            "GlintExcalifont, sans-serif",
+            1000.,
+            886.,
+            374.,
+            1.25,
+            id == 5,
+        ),
+    };
+    DrawingFont {
+        family,
+        line_height,
+        center: (ascent - descent) / (2. * units),
+        bundled,
+    }
+}
+
+pub fn bundled_font(value: &Value) -> bool {
+    drawing_font(value).bundled
+}
+
+fn rotate((x, y): Point, (a, b): Point, angle: f64) -> Point {
+    let (s, c) = angle.sin_cos();
+    (a + (x - a) * c - (y - b) * s, b + (x - a) * s + (y - b) * c)
+}
+
+fn point_center(points: &[Point]) -> Point {
+    let (mut left, mut top) = points[0];
+    let (mut right, mut bottom) = (left, top);
+    for &(x, y) in points {
+        left = left.min(x);
+        top = top.min(y);
+        right = right.max(x);
+        bottom = bottom.max(y);
+    }
+    ((left + right) / 2., (top + bottom) / 2.)
+}
+
+struct Binding<'a> {
+    shape: &'a Value,
+    focus: Point,
+    center: Point,
+    angle: f64,
+    inside: bool,
+}
+
+impl<'a> Binding<'a> {
+    fn read(binding: &Value, objects: &std::collections::HashMap<&str, &'a Value>) -> Option<Self> {
+        let shape = *objects.get(binding["elementId"].as_str()?)?;
+        if !matches!(
+            shape["type"].as_str(),
+            Some("rectangle" | "ellipse" | "diamond" | "image" | "text")
+        ) {
+            return None;
+        }
+        let inside = match binding["mode"].as_str()? {
+            "inside" => true,
+            "orbit" => false,
+            _ => return None,
+        };
+        let ratio = &binding["fixedPoint"];
+        let fx = ratio[0].as_f64()?.clamp(-10., 10.);
+        let fy = ratio[1].as_f64()?.clamp(-10., 10.);
+        let (x, y, w, h) = (
+            num(&shape["x"], 0.),
+            num(&shape["y"], 0.),
+            num(&shape["width"], 0.),
+            num(&shape["height"], 0.),
+        );
+        if w <= 0. || h <= 0. {
+            return None;
+        }
+        let center = (x + w / 2., y + h / 2.);
+        let angle = num(&shape["angle"], 0.);
+        let focus = rotate((x + fx * w, y + fy * h), center, angle);
+        Some(Self {
+            shape,
+            focus,
+            center,
+            angle,
+            inside,
+        })
+    }
+
+    fn endpoint(&self, other: Point) -> Point {
+        if self.inside {
+            return self.focus;
+        }
+        // In the target's own coordinates find where the segment leaves its
+        // expanded outline. A focus outside the shape keeps its saved offset.
+        let gap = 5. + num(&self.shape["strokeWidth"], 2.).clamp(0., 100.) / 2.;
+        let a = num(&self.shape["width"], 0.) / 2. + gap;
+        let b = num(&self.shape["height"], 0.) / 2. + gap;
+        let inside = |(x, y): Point| {
+            let u = (x - self.center.0).abs() / a;
+            let v = (y - self.center.1).abs() / b;
+            match self.shape["type"].as_str() {
+                Some("ellipse") => u * u + v * v <= 1.,
+                Some("diamond") => u + v <= 1.,
+                _ => u.max(v) <= 1.,
+            }
+        };
+        let from = rotate(self.focus, self.center, -self.angle);
+        let to = rotate(other, self.center, -self.angle);
+        if !inside(from) || inside(to) {
+            return self.focus;
+        }
+        let along = |t: f64| (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+        let (mut low, mut high) = (0., 1.);
+        for _ in 0..44 {
+            let mid = (low + high) / 2.;
+            if inside(along(mid)) {
+                low = mid
+            } else {
+                high = mid
+            }
+        }
+        rotate(along(low), self.center, self.angle)
+    }
+}
+
+// Keep saved waypoints for legacy bindings and absent or filtered targets.
+// Cache distances once so many labels cannot rescan a long arrow per label.
+struct ArrowRoute {
+    points: Vec<Point>,
+    lengths: Vec<f64>,
+    center: Point,
+}
+
+impl ArrowRoute {
+    fn new(el: &Value, raw: &[Value], objects: &std::collections::HashMap<&str, &Value>) -> Self {
+        let mut points: Vec<_> = raw.iter().map(xy).collect();
+        let last = points.len() - 1;
+        let (x, y) = (num(&el["x"], 0.), num(&el["y"], 0.));
+        let global = |(u, v): Point| (x + u, y + v);
+        let start = Binding::read(&el["startBinding"], objects);
+        let end = Binding::read(&el["endBinding"], objects);
+        // Rotated routes already have saved local points around their own
+        // pivot. Replacing an endpoint would also change that pivot.
+        if num(&el["angle"], 0.) == 0. && (start.is_some() || end.is_some()) {
+            let start_target = if last == 1 {
+                end.as_ref().map(|b| b.focus)
+            } else {
+                None
+            }
+            .unwrap_or_else(|| global(points[1]));
+            let end_target = if last == 1 {
+                start.as_ref().map(|b| b.focus)
+            } else {
+                None
+            }
+            .unwrap_or_else(|| global(points[last - 1]));
+            let horizontal = |p: Point, q: Point| (p.0 - q.0).abs() >= (p.1 - q.1).abs();
+            let first_horizontal = horizontal(points[0], points[1]);
+            let last_horizontal = horizontal(points[last], points[last - 1]);
+            for (index, neighbor, binding, target, horizontal) in [
+                (0, 1, start, start_target, first_horizontal),
+                (last, last - 1, end, end_target, last_horizontal),
+            ] {
+                let Some(binding) = binding else { continue };
+                let (u, v) = binding.endpoint(target);
+                points[index] = (u - x, v - y);
+                if el["elbowed"] == true && last > 1 {
+                    if horizontal {
+                        points[neighbor].1 = v - y
+                    } else {
+                        points[neighbor].0 = u - x
+                    }
+                }
+            }
+            if el["elbowed"] == true
+                && last == 1
+                && points[0].0 != points[1].0
+                && points[0].1 != points[1].1
+            {
+                let corner = if first_horizontal {
+                    (points[1].0, points[0].1)
+                } else {
+                    (points[0].0, points[1].1)
+                };
+                points.insert(1, corner);
+            }
+        }
+        let center = point_center(&points);
+        let mut lengths = Vec::with_capacity(points.len());
+        lengths.push(0.);
+        for pair in points.windows(2) {
+            let [(x, y), (u, v)] = [pair[0], pair[1]];
+            lengths.push(lengths.last().unwrap() + (x - u).hypot(y - v));
+        }
+        Self {
+            points,
+            lengths,
+            center,
+        }
+    }
+
+    fn label_center(&self, parent: &Value, position: Option<f64>) -> Point {
+        let n = self.points.len();
+        let (i, t) = if let Some(position) = position {
+            let distance = self.lengths[n - 1] * position.clamp(0., 1.);
+            let i = self
+                .lengths
+                .partition_point(|&s| s < distance)
+                .saturating_sub(1);
+            let span = self.lengths[i + 1] - self.lengths[i];
+            (
+                i,
+                if span > 0. {
+                    (distance - self.lengths[i]) / span
+                } else {
+                    0.
+                },
+            )
+        } else {
+            ((n - 1) / 2, if n % 2 == 0 { 0.5 } else { 0. })
+        };
+        let (x, y) = self.points[i];
+        let (u, v) = self.points[i + 1];
+        let (px, py) = rotate(
+            (x + (u - x) * t, y + (v - y) * t),
+            self.center,
+            num(&parent["angle"], 0.),
+        );
+        (px + num(&parent["x"], 0.), py + num(&parent["y"], 0.))
+    }
+}
+
+fn arrowhead(svg: &mut String, head: &Value, (x, y): Point, (u, v): Point, stroke: &str, sw: f64) {
+    let Some(name) = head.as_str() else { return };
+    let length = (x - u).hypot(y - v);
+    if length == 0. {
+        return;
+    }
+    let direction = (y - v).atan2(x - u).to_degrees();
+    let paint = if name.ends_with("_outline") {
+        "var(--drawing-paper,white)"
+    } else {
+        stroke
+    };
+    write!(svg,r#"<g transform="translate({x} {y}) rotate({direction})" stroke-dasharray="none" fill="{paint}">"#).unwrap();
+    let size = (length / 2.).min(15.);
+    match name {
+        "dot" | "circle" | "circle_outline" => {
+            write!(svg, r#"<circle r="{}"/>"#, ((size + sw - 2.) / 2.).max(0.)).unwrap()
+        }
+        "bar" => write!(svg, r#"<path d="M0 -{size}V{size}"/>"#).unwrap(),
+        "cardinality_one"
+        | "cardinality_many"
+        | "cardinality_one_or_many"
+        | "cardinality_zero_or_many"
+        | "cardinality_exactly_one"
+        | "cardinality_zero_or_one"
+        | "crowfoot_one"
+        | "crowfoot_many"
+        | "crowfoot_one_or_many" => {
+            let scale = (length / 40.).min(1.);
+            write!(svg, r#"<g transform="scale({scale})" fill="none">"#).unwrap();
+            if name.ends_with("many") {
+                svg.push_str(r#"<path d="M-1.405 -6.339L-15 0L-1.405 6.339"/>"#);
+            }
+            if name.contains("zero_or") {
+                write!(
+                    svg,
+                    r#"<circle cx="-22.5" r="{}" fill="var(--drawing-paper,white)"/>"#,
+                    (13. + sw) * 0.4
+                )
+                .unwrap();
+            }
+            if name.ends_with("one_or_many") {
+                svg.push_str(r#"<path d="M-13.126 -8.452V8.452"/>"#);
+            }
+            if matches!(
+                name,
+                "cardinality_one" | "crowfoot_one" | "cardinality_exactly_one"
+            ) {
+                svg.push_str(r#"<path d="M-18.126 -8.452V8.452"/>"#);
+            }
+            if matches!(name, "cardinality_zero_or_one" | "cardinality_exactly_one") {
+                svg.push_str(r#"<path d="M-8.126 -8.452V8.452"/>"#);
+            }
+            svg.push_str("</g>");
+        }
+        _ => {
+            let diamond = matches!(name, "diamond" | "diamond_outline");
+            let triangle = matches!(name, "triangle" | "triangle_outline");
+            let (side, angle) = if diamond {
+                ((length / 4.).min(12.), 25.)
+            } else if triangle {
+                (size, 25.)
+            } else {
+                let side = (length / 2.).min(25.);
+                (side, 20. + 10. * ((25. - side) / 15.).min(1.))
+            };
+            let (sin, cos) = angle.to_radians().sin_cos();
+            let (dx, dy) = (side * cos, side * sin);
+            let close = if diamond {
+                format!("L-{} 0Z", 2. * dx)
+            } else if triangle {
+                "Z".into()
+            } else {
+                String::new()
+            };
+            let fill = if close.is_empty() { "none" } else { paint };
+            write!(
+                svg,
+                r#"<path d="M-{dx:.3} -{dy:.3}L0 0L-{dx:.3} {dy:.3}{close}" fill="{fill}"/>"#
+            )
+            .unwrap();
+        }
+    }
+    svg.push_str("</g>");
+}
+
+fn ink(svg: &mut String, el: &Value, points: &[Point], stroke: &str, sw: f64) -> Result<()> {
+    let mut previous = None;
+    let mut pressure = 0.5;
+    for (i, (x, y)) in points.iter().copied().enumerate() {
+        let (u, v) = previous.unwrap_or((x, y));
+        if el["simulatePressure"] == false
+            || (el["simulatePressure"].is_null() && el["pressures"].is_array())
+        {
+            pressure = num(&el["pressures"][i], pressure).clamp(0., 1.);
+        } else {
+            pressure += 0.25 * (1. / (1. + (x - u).hypot(y - v) / (sw + 1.) / 4.) - pressure);
+        }
+        // Match the fork's constant pen factor and sine pressure response.
+        let width = if el["strokeOptions"]["variability"] == "constant" {
+            sw * 1.4
+        } else {
+            sw * 4.25 * ((0.2 + 0.6 * pressure) * std::f64::consts::FRAC_PI_2).sin()
+        };
+        write!(
+            svg,
+            r#"<path stroke="{stroke}" stroke-width="{width:.3}" d="M{u} {v}L{x} {y}"/>"#
+        )
+        .unwrap();
+        if svg.len() > LIMIT * 2 {
+            return Err("preview too large");
+        }
+        previous = Some((x, y));
+    }
+    Ok(())
+}
+
+// Round only the joins, keeping the serialized endpoints and elbow runs intact.
+fn path_data(points: &[Point], radius: f64, closed: bool, mut seed: u32, rough: f64) -> String {
+    let mut path = String::new();
+    let n = points.len();
+    let mut offset = || {
+        seed = seed.wrapping_mul(48271) & 0x7fffffff;
+        (seed as f64 / 1073741824. - 1.) * rough
+    };
+    for (i, &(x, y)) in points.iter().enumerate() {
+        let command = if i == 0 { 'M' } else { 'L' };
+        let endpoint = !closed && (i == 0 || i + 1 == n);
+        let (dx, dy) = if endpoint {
+            (0., 0.)
+        } else {
+            (offset(), offset())
+        };
+        if radius > 0. && !endpoint {
+            let inset = |(u, v): Point| {
+                let t = (radius / (u - x).hypot(v - y).max(0.001)).min(0.5);
+                (x + (u - x) * t + dx, y + (v - y) * t + dy)
+            };
+            let (a, b) = inset(points[(i + n - 1) % n]);
+            let (c, d) = inset(points[(i + 1) % n]);
+            write!(path, "{command}{a:.3} {b:.3}Q{x} {y} {c:.3} {d:.3}").unwrap();
+        } else {
+            write!(path, "{command}{:.3} {:.3}", x + dx, y + dy).unwrap();
+        }
+    }
+    if closed {
+        path.push('Z')
+    }
+    path
+}
+
+fn raster_image(svg: &mut String, el: &Value, w: f64, h: f64, image: &DrawingImage) {
+    let src = &image.poster;
+    let motion = image
+        .animation
+        .as_ref()
+        .map_or_else(String::new, |url| format!(r#" data-animation="{url}""#));
+    let crop = &el["crop"];
+    let nw = num(&crop["naturalWidth"], 0.);
+    let nh = num(&crop["naturalHeight"], 0.);
+    let x = num(&crop["x"], 0.).clamp(0., nw.max(0.));
+    let y = num(&crop["y"], 0.).clamp(0., nh.max(0.));
+    let cw = num(&crop["width"], 0.).min(nw - x);
+    let ch = num(&crop["height"], 0.).min(nh - y);
+    let (x, y, cw, ch, nw, nh) = if cw > 0. && ch > 0. {
+        (x, y, cw, ch, nw, nh)
+    } else {
+        (0., 0., w, h, w, h)
+    };
+    let (tx, sx) = if el["scale"][0] == -1 {
+        (w, -1)
+    } else {
+        (0., 1)
+    };
+    let (ty, sy) = if el["scale"][1] == -1 {
+        (h, -1)
+    } else {
+        (0., 1)
+    };
+    write!(svg,r#"<g transform="translate({tx} {ty}) scale({sx} {sy})"><svg width="{w}" height="{h}" overflow="hidden" viewBox="{x} {y} {cw} {ch}" preserveAspectRatio="none"><image width="{nw}" height="{nh}" preserveAspectRatio="none" href="{}"{motion}/></svg></g>"#,esc(src)).unwrap();
+}
+
+fn frame_clip(svg: &mut String, frame: &Value) {
+    let (x, y, w, h) = (
+        num(&frame["x"], 0.),
+        num(&frame["y"], 0.),
+        num(&frame["width"], 1.).abs(),
+        num(&frame["height"], 1.).abs(),
+    );
+    let (cx, cy) = (x + w / 2., y + h / 2.);
+    let angle = num(&frame["angle"], 0.).to_degrees();
+    write!(svg,r#"<g transform="rotate({angle} {cx} {cy})"><svg x="{x}" y="{y}" width="{w}" height="{h}" viewBox="{x} {y} {w} {h}" overflow="hidden"><g transform="rotate({} {cx} {cy})">"#,-angle).unwrap();
+}
+
 pub struct Preview {
     pub svg: String,
     pub text: String,
@@ -558,7 +1318,7 @@ pub fn render_nested(
     scene: &Value,
     mut link: impl FnMut(&str) -> Option<String>,
     nested: &std::collections::HashMap<usize, Preview>,
-    images: &std::collections::HashMap<String, Option<String>>,
+    images: &std::collections::HashMap<String, Option<DrawingImage>>,
 ) -> Result<Preview> {
     let mut svg = String::new();
     let mut text = String::new();
@@ -568,31 +1328,107 @@ pub fn render_nested(
         f64::NEG_INFINITY,
         f64::NEG_INFINITY,
     );
-    for (index, el) in scene["elements"]
-        .as_array()
-        .ok_or("missing elements")?
-        .iter()
-        .enumerate()
-    {
+    let elements = scene["elements"].as_array().ok_or("missing elements")?;
+    let mut objects = std::collections::HashMap::new();
+    let mut duplicate_ids = std::collections::HashSet::new();
+    for element in elements.iter().filter(|e| visible(e)) {
+        if let Some(id) = element_id(element)
+            && objects.insert(id, element).is_some()
+        {
+            duplicate_ids.insert(id);
+        }
+    }
+    for id in duplicate_ids {
+        objects.remove(id);
+    }
+    let mut routes = std::collections::HashMap::new();
+    for (&id, &el) in &objects {
+        if el["type"] == "arrow"
+            && let Some(raw) = el["points"].as_array()
+            && raw.len() >= 2
+        {
+            if raw.len() > LIMIT / 128 {
+                return Err("preview too large");
+            }
+            routes.insert(id, ArrowRoute::new(el, raw, &objects));
+        }
+    }
+    let settings = &scene["appState"]["frameRendering"];
+    let selected = scene["clippedSelection"] == true;
+    let enabled = selected || settings["enabled"] != false;
+    for (index, el) in elements.iter().enumerate() {
         if !visible(el) {
             continue;
         }
-        let (x, y, w, h) = (
-            num(&el["x"], 0.),
-            num(&el["y"], 0.),
+        let parent = el["containerId"]
+            .as_str()
+            .and_then(|id| objects.get(id).copied())
+            .filter(|_| el["type"] == "text");
+        let center = |axis: &str, size: &str| {
+            parent.map_or(0., |container| {
+                num(&container[axis], 0.) + (num(&container[size], 0.) - num(&el[size], 0.)) / 2.
+            })
+        };
+        let (mut x, mut y, w, h) = (
+            num(&el["x"], center("x", "width")),
+            num(&el["y"], center("y", "height")),
             num(&el["width"], 1.).abs(),
             num(&el["height"], 1.).abs(),
         );
+        let label_center = parent.and_then(|container| {
+            Some(
+                routes
+                    .get(element_id(container)?)?
+                    .label_center(container, el["labelPosition"].as_f64()),
+            )
+        });
+        if let Some((px, py)) = label_center {
+            x = px - w / 2.;
+            y = py - h / 2.;
+        }
         let kind = el["type"].as_str().unwrap_or("");
-        let angle = num(&el["angle"], 0.);
+        let angle = num(
+            &el["angle"],
+            parent
+                .filter(|c| c["type"] != "arrow")
+                .map_or(0., |c| num(&c["angle"], 0.)),
+        );
         let (sin, cos) = angle.sin_cos();
         let (mut a, mut b) = (w / 2., h / 2.);
-        let points = el["points"]
+        let raw = el["points"]
             .as_array()
             .map(Vec::as_slice)
             .unwrap_or_default();
-        let xy = |p: &Value| (num(&p[0], 0.), num(&p[1], 0.));
+        if raw.len() > LIMIT / 128 {
+            return Err("preview too large");
+        }
+        let local;
+        let points = if kind == "arrow"
+            && let Some(route) = element_id(el).and_then(|id| routes.get(id))
+        {
+            route.points.as_slice()
+        } else if matches!(kind, "arrow" | "line" | "freedraw") {
+            local = raw.iter().map(xy).collect::<Vec<_>>();
+            local.as_slice()
+        } else {
+            &[]
+        };
+        let frame = el["frameId"]
+            .as_str()
+            .or_else(|| parent?["frameId"].as_str())
+            .and_then(|id| objects.get(id))
+            .filter(|f| matches!(f["type"].as_str(), Some("frame" | "magicframe")))
+            .filter(|_| {
+                !matches!(kind, "frame" | "magicframe")
+                    && (selected || enabled && settings["clip"] != false)
+            });
+        if let Some(f) = frame {
+            frame_clip(&mut svg, f)
+        }
         let mut include = |u: f64, v: f64| {
+            if frame.is_some() {
+                return;
+            }
             left = left.min(x + u);
             top = top.min(y + v);
             right = right.max(x + u);
@@ -600,17 +1436,8 @@ pub fn render_nested(
         };
         if matches!(kind, "line" | "freedraw" | "arrow") && !points.is_empty() {
             // Linear points are relative to the first point and can be negative.
-            let (mut min_x, mut min_y) = xy(&points[0]);
-            let (mut max_x, mut max_y) = (min_x, min_y);
-            for (u, v) in points.iter().map(xy) {
-                min_x = min_x.min(u);
-                max_x = max_x.max(u);
-                min_y = min_y.min(v);
-                max_y = max_y.max(v);
-            }
-            a = (min_x + max_x) / 2.;
-            b = (min_y + max_y) / 2.;
-            for (u, v) in points.iter().map(xy) {
+            (a, b) = point_center(points);
+            for &(u, v) in points {
                 include(
                     a + (u - a) * cos - (v - b) * sin,
                     b + (u - a) * sin + (v - b) * cos,
@@ -636,6 +1463,40 @@ pub fn render_nested(
             Some("dotted") => "2 4",
             _ => "none",
         };
+        let rough = num(&el["roughness"], 0.).clamp(0., 3.);
+        let seed = el["seed"].as_i64().unwrap_or(1) as u32;
+        let radius = if el["roundness"].is_object() || el["elbowed"] == true {
+            num(
+                &el["roundness"]["value"],
+                if el["roundness"]["type"] == 2 {
+                    w.min(h) * 0.25
+                } else {
+                    16.
+                },
+            )
+            .clamp(0., 1000.)
+        } else {
+            0.
+        };
+        let image = el["fileId"]
+            .as_str()
+            .and_then(|id| images.get(id)?.as_ref());
+        let custom = &el["customData"];
+        let invert_image =
+            if image.is_some_and(|s| s.poster.starts_with("data:image/svg+xml;base64,")) {
+                custom["doNotInvertSVGInDarkMode"] != true
+            } else {
+                custom["invertBitmapInDarkmode"]
+                    .as_bool()
+                    .unwrap_or(custom["pdfPageViewProps"].is_object())
+            };
+        let vector =
+            if kind == "video" || (kind == "image" && !invert_image) || nested.contains_key(&index)
+            {
+                ""
+            } else {
+                " class=\"drawing-vector\""
+            };
         let id = element_id(el).unwrap_or("");
         let href = el["link"].as_str().and_then(&mut link);
         if let Some(url) = &href {
@@ -646,7 +1507,27 @@ pub fn render_nested(
             };
             write!(svg, r#"<a href="{}"{target}>"#, esc(url)).unwrap();
         }
-        write!(svg,r#"<g data-element="{id}" transform="translate({x} {y}) rotate({} {a} {b})" opacity="{opacity}" stroke="{stroke}" fill="{fill}" stroke-width="{sw}" stroke-dasharray="{dash}" stroke-linejoin="round">"#,angle.to_degrees()).unwrap();
+        write!(svg,r#"<g data-element="{id}" transform="translate({x} {y}) rotate({} {a} {b})" opacity="{opacity}" stroke="{stroke}" fill="{fill}" stroke-width="{sw}" stroke-dasharray="{dash}" stroke-linejoin="round" stroke-linecap="round"{vector}>"#,angle.to_degrees()).unwrap();
+        if matches!(kind, "rectangle" | "ellipse" | "diamond" | "line")
+            && fill != "transparent"
+            && matches!(
+                el["fillStyle"].as_str(),
+                Some("hachure" | "cross-hatch" | "zigzag")
+            )
+        {
+            let style = el["fillStyle"].as_str().unwrap();
+            let gap = (sw * 4.).max(4.);
+            let pattern = format!("glint-{style}-{}-{}", &fill[1..], sw.to_bits());
+            let extra = match style {
+                "cross-hatch" => format!("M0 0L{gap} {gap}"),
+                "zigzag" => format!("L{gap} {gap}"),
+                _ => String::new(),
+            };
+            write!(svg,r#"<defs><pattern id="{pattern}" width="{gap}" height="{gap}" patternUnits="userSpaceOnUse"><path stroke="{fill}" stroke-width="{}" fill="none" stroke-dasharray="none" d="M0 {gap}L{gap} 0{extra}"/></pattern></defs>"#,sw.max(1.)/2.).unwrap();
+            write!(svg, r#"<g fill="url(#{pattern})">"#).unwrap();
+        } else {
+            svg.push_str("<g>")
+        }
         match kind {
             _ if nested.contains_key(&index) => {
                 let child = &nested[&index];
@@ -659,6 +1540,15 @@ pub fn render_nested(
                 svg.push_str(&inner);
                 text.push_str(&child.text);
             }
+            "video"
+                if href
+                    .as_deref()
+                    .is_some_and(|url| url.starts_with('/') && !url.starts_with("//")) =>
+            {
+                // The SVG anchor also works without JavaScript. Only local video
+                // attachments resolved by the catalog can reach this branch.
+                write!(svg,r##"<rect data-local-video="" width="{w}" height="{h}" rx="6" fill="#18212a" stroke="none"/><text x="{a}" y="{b}" text-anchor="middle" dominant-baseline="middle" fill="#ffffff" stroke="none" font-size="16">▶ Play video</text>"##).unwrap();
+            }
             "embeddable" | "iframe" if href.is_some() => {
                 // A native SVG link shares the scene transform. Never interpret
                 // vault HTML or contact the destination until explicit navigation.
@@ -666,41 +1556,101 @@ pub fn render_nested(
             }
             "image" => {
                 // Never read URLs or cached containers from the source scene here.
-                let image = el["fileId"]
-                    .as_str()
-                    .and_then(|id| images.get(id)?.as_deref())
-                    .filter(|src| {
-                        src.starts_with("data:image/png;base64,")
-                            || (src.starts_with('/')
-                                && !src.starts_with("//")
-                                && !src.contains('\\')
-                                && !src.chars().any(char::is_control))
-                    });
+                let image = image.filter(|image| {
+                    let src = &image.poster;
+                    src.starts_with("data:image/svg+xml;base64,")
+                        || src.starts_with("data:image/png;base64,")
+                        || (src.starts_with('/')
+                            && !src.starts_with("//")
+                            && !src.contains('\\')
+                            && !src.chars().any(char::is_control))
+                });
                 if let Some(src) = image {
-                    let src = esc(src);
-                    write!(svg,r#"<image width="{w}" height="{h}" preserveAspectRatio="none" href="{src}"/>"#).unwrap();
+                    raster_image(&mut svg, el, w, h, src);
                 } else {
                     placeholder(&mut svg, w, h);
                 }
             }
-            "rectangle" | "frame" => {
-                let r = if el["roundness"].is_object() {
-                    a.min(b).min(16.)
-                } else {
-                    0.
-                };
+            "frame" | "magicframe" => {
+                if !selected && enabled && settings["outline"] != false {
+                    write!(svg,r##"<rect width="{w}" height="{h}" rx="6" fill="none" stroke="#adb5bd" stroke-width="1"/>"##).unwrap();
+                }
+                if !selected
+                    && enabled
+                    && settings["name"] != false
+                    && let Some(name) = el["name"].as_str()
+                {
+                    write!(
+                        svg,
+                        r##"<text y="-4" fill="#495057" stroke="none" font-size="12">{}</text>"##,
+                        esc(name)
+                    )
+                    .unwrap();
+                }
+            }
+            "rectangle" if rough == 0. => {
+                let r = radius.min(a.min(b));
                 write!(svg, r#"<rect width="{w}" height="{h}" rx="{r}"/>"#).unwrap();
             }
-            "ellipse" => write!(svg, r#"<ellipse cx="{a}" cy="{b}" rx="{a}" ry="{b}"/>"#).unwrap(),
-            "diamond" => write!(svg, r#"<polygon points="{a},0 {w},{b} {a},{h} 0,{b}"/>"#).unwrap(),
-            "text" => {
-                let family = match el["fontFamily"].as_u64().unwrap_or(5) {
-                    5 | 1 => "GlintExcalifont, sans-serif",
-                    3 | 8 => "monospace",
-                    _ => "sans-serif",
+            "ellipse" => {
+                write!(svg, r#"<ellipse cx="{a}" cy="{b}" rx="{a}" ry="{b}"/>"#).unwrap();
+                if rough > 0. {
+                    let shift = (seed % 101) as f64 / 100. * rough;
+                    write!(svg,r#"<ellipse cx="{a}" cy="{b}" rx="{a}" ry="{b}" transform="translate({shift} {})" fill="none"/>"#,shift-rough).unwrap();
+                }
+            }
+            "diamond" | "rectangle" => {
+                let corners = if kind == "diamond" {
+                    [(a, 0.), (w, b), (a, h), (0., b)]
+                } else {
+                    [(0., 0.), (w, 0.), (w, h), (0., h)]
                 };
+                let d = path_data(&corners, radius, true, seed, rough);
+                write!(svg, r#"<path d="{d}"/>"#).unwrap();
+                if rough > 0. {
+                    let d = path_data(&corners, radius, true, seed.wrapping_add(13), rough);
+                    write!(svg, r#"<path fill="none" d="{d}"/>"#).unwrap();
+                }
+            }
+            "note" => {
+                let label = el["text"].as_str().unwrap_or_default();
+                if !label.contains('<') {
+                    text.push_str(label);
+                    text.push(' ');
+                }
+                write!(svg,r##"<rect width="{w}" height="{h}" fill="#ffffff" stroke="#ced4da" rx="6"/><svg width="{w}" height="{h}" overflow="hidden" stroke="none" fill="#343a40" font-size="16" font-family="sans-serif">"##).unwrap();
+                let columns = ((w - 20.) / 9.).max(1.) as usize;
+                let mut row = String::new();
+                let mut count = 0;
+                let mut y = 24.;
+                for word in label.split_whitespace() {
+                    let length = word.chars().count();
+                    if count > 0 && count + 1 + length > columns {
+                        write!(svg, r#"<text x="10" y="{y}">{}</text>"#, esc(&row)).unwrap();
+                        if svg.len() > LIMIT * 2 {
+                            return Err("preview too large");
+                        }
+                        row.clear();
+                        count = 0;
+                        y += 21.;
+                    }
+                    if count > 0 {
+                        row.push(' ');
+                        count += 1;
+                    }
+                    row.push_str(word);
+                    count += length;
+                }
+                write!(svg, r#"<text x="10" y="{y}">{}</text></svg>"#, esc(&row)).unwrap();
+            }
+            "text" => {
+                if label_center.is_some() {
+                    write!(svg,r#"<rect x="-3" y="-2" width="{}" height="{}" rx="3" fill="var(--drawing-paper,white)" stroke="none"/>"#,w+6.,h+4.).unwrap();
+                }
+                let font = drawing_font(&el["fontFamily"]);
+                let family = font.family;
                 let size = num(&el["fontSize"], 20.).clamp(1., 4096.);
-                let line = size * num(&el["lineHeight"], 1.25);
+                let line = size * num(&el["lineHeight"], font.line_height).clamp(0.5, 10.);
                 let (anchor, tx) = match el["textAlign"].as_str() {
                     Some("center") => ("middle", a),
                     Some("right") => ("end", w),
@@ -713,36 +1663,57 @@ pub fn render_nested(
                     text.push_str(label);
                     text.push(' ');
                 }
+                let fit = if el["width"].is_number() && w > 1. {
+                    format!(" data-line-width=\"{w}\"")
+                } else {
+                    String::new()
+                };
+                let space = (h - line * label.lines().count() as f64).max(0.);
+                let offset = match el["verticalAlign"].as_str() {
+                    Some("middle") => space / 2.,
+                    Some("bottom") => space,
+                    _ => 0.,
+                };
                 for (i, row) in label.lines().enumerate() {
                     if svg.len() > LIMIT * 2 {
                         return Err("preview too large");
                     }
-                    write!(svg,r#"<text x="{tx}" y="{}" text-anchor="{anchor}" font-size="{size}" font-family="{family}" fill="{stroke}" stroke="none" xml:space="preserve">{}</text>"#,size*0.881+i as f64*line,esc(row)).unwrap();
+                    write!(svg,r#"<text x="{tx}" y="{}" text-anchor="{anchor}" font-size="{size}" font-family="{family}" fill="{stroke}" stroke="none" xml:space="preserve" unicode-bidi="plaintext"{fit}>{}</text>"#,offset+size*font.center+(i as f64+0.5)*line,esc(row)).unwrap();
                 }
             }
-            "line" | "freedraw" | "arrow" => {
-                let mut last = None;
-                let mut direction = 0.;
-                svg.push_str(r#"<polyline fill="none" points=""#);
-                for (u, v) in points.iter().map(xy) {
-                    if let Some((px, py)) = last {
-                        direction = f64::atan2(v - py, u - px).to_degrees();
-                    }
-                    write!(svg, "{u},{v} ").unwrap();
-                    last = Some((u, v));
+            "freedraw" if !points.is_empty() => ink(&mut svg, el, points, stroke, sw)?,
+            "line" | "arrow" if points.len() >= 2 => {
+                let mut pts = points.to_vec();
+                let first = pts[0];
+                let last = pts[pts.len() - 1];
+                if rough > 0. && pts.len() == 2 && el["elbowed"] != true {
+                    pts.insert(1, ((first.0 + last.0) / 2., (first.1 + last.1) / 2.));
                 }
-                svg.push_str("\"/>");
-                if let Some((u, v)) = last
-                    && el["endArrowhead"].is_string()
-                {
-                    write!(svg,r#"<path transform="translate({u} {v}) rotate({direction})" d="M-12 -6L0 0L-12 6" fill="none"/>"#).unwrap();
-                }
+                let d = path_data(&pts, radius, false, seed, rough);
+                let paint = if kind == "arrow" { "none" } else { "inherit" };
+                write!(svg, r#"<path d="{d}" fill="{paint}"/>"#).unwrap();
+                arrowhead(&mut svg, &el["startArrowhead"], first, pts[1], stroke, sw);
+                arrowhead(
+                    &mut svg,
+                    &el["endArrowhead"],
+                    last,
+                    pts[pts.len() - 2],
+                    stroke,
+                    sw,
+                );
             }
             _ => placeholder(&mut svg, w, h),
         }
         svg.push_str("</g>");
         if href.is_some() {
+            write!(svg,r##"<g transform="translate({} 8)" stroke-dasharray="none" stroke-width="1.5"><circle r="8" fill="#fff" stroke="#1971c2"/><path d="M-3 3L3 -3M-2 -3H3V2" fill="none" stroke="#1971c2"/></g>"##,w-8.).unwrap();
+        }
+        svg.push_str("</g>");
+        if href.is_some() {
             svg.push_str("</a>");
+        }
+        if frame.is_some() {
+            svg.push_str("</g></svg></g>");
         }
         if svg.len() > LIMIT * 2 {
             return Err("preview too large");
@@ -752,8 +1723,14 @@ pub fn render_nested(
         return Err("no visible elements");
     }
     let bg = color(&scene["appState"]["viewBackgroundColor"], "#ffffff");
+    let night = night_paper(bg);
+    let theme = match scene["appState"]["theme"].as_str() {
+        Some("dark") => "dark",
+        Some("light") => "light",
+        _ => "auto",
+    };
     let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" style="display:block;width:100%;max-height:70vh;background:{bg}" viewBox="{} {} {} {}">{svg}</svg>"#,
+        r#"<svg data-original="{theme}" xmlns="http://www.w3.org/2000/svg" style="display:block;width:100%;max-height:70vh;--drawing-paper:{bg};--drawing-night:{night};background:var(--drawing-bg,{bg})" viewBox="{} {} {} {}">{svg}</svg>"#,
         left - 16.,
         top - 16.,
         right - left + 32.,
@@ -999,6 +1976,184 @@ mod tests {
         }
         assert!(subset(&mut scene.clone(), "^three").is_err());
         assert!(subset(&mut scene.clone(), "^group=one").is_err());
+    }
+
+    #[test]
+    fn animated_containers_emit_clean_frames_and_bounded_posters() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        use image::AnimationDecoder;
+        let samples: [(&str, &[u8]); 2] = [
+            (
+                "gif",
+                include_bytes!("../../../fixtures/excalidraw/content/Pulse.gif"),
+            ),
+            (
+                "webp",
+                include_bytes!("../../../fixtures/excalidraw/content/Squares.webp"),
+            ),
+        ];
+        for (mime, bytes) in samples {
+            let mut input = bytes.to_vec();
+            input.extend_from_slice(b"trailing marker");
+            let data = format!("data:image/{mime};base64,{}", STANDARD.encode(&input));
+            let image = inline_preview(&data, &mut Traversal::new("sample", 1)).unwrap();
+            let decode = |src: &str| {
+                STANDARD
+                    .decode(src.strip_prefix("data:image/png;base64,").unwrap())
+                    .unwrap()
+            };
+            let poster = decode(&image.poster);
+            let animation = decode(image.animation.as_ref().unwrap());
+            for bytes in [&poster, &animation] {
+                assert!(!bytes.windows(15).any(|s| s == b"trailing marker"));
+            }
+            let decoder =
+                image::codecs::png::PngDecoder::new(std::io::Cursor::new(animation)).unwrap();
+            let frames = decoder
+                .apng()
+                .unwrap()
+                .into_frames()
+                .collect_frames()
+                .unwrap();
+            assert!(frames.len() >= 2);
+            assert_eq!(
+                frames[0].buffer(),
+                &image::load_from_memory(&poster).unwrap().into_rgba8()
+            );
+            assert_ne!(frames[0].buffer(), frames.last().unwrap().buffer());
+            assert!(frames[0].delay().numer_denom_ms().0 > 0);
+            let mut limited = Traversal::new("sample", 1);
+            limited.bytes = 48 * 32 * 4;
+            let still = inline_preview(&data, &mut limited).unwrap();
+            assert_eq!(still.poster, image.poster);
+            assert!(still.animation.is_none());
+        }
+    }
+
+    #[test]
+    fn projected_endpoints_and_label_share_the_same_route() {
+        let mut scene = serde_json::json!({"elements":[
+            {"id":"from","type":"rectangle","x":10,"width":80,"height":40,"angle":std::f64::consts::FRAC_PI_2},
+            {"id":"to","type":"ellipse","x":210,"y":40,"width":40,"height":40,"strokeWidth":2},
+            {"id":"edge","type":"arrow","x":40,"y":60,"points":[[0,0],[200,0]],
+             "startBinding":{"mode":"inside","fixedPoint":[1,0.5],"elementId":"from"},
+             "endBinding":{"mode":"orbit","fixedPoint":[0.5,0.5],"elementId":"to"}},
+            {"id":"label","type":"text","text":"Flow","containerId":"edge","width":40,"height":20,"x":9000,"y":5000,"labelPosition":0.25}
+        ]});
+        let svg = render(&scene, |_| None).unwrap().svg;
+        assert!(svg.contains("M10.000 0.000L164.000 0.000"));
+        assert!(!svg.contains("9000"));
+        let route = ArrowRoute::new(
+            &scene["elements"][2],
+            scene["elements"][2]["points"].as_array().unwrap(),
+            &[
+                ("from", &scene["elements"][0]),
+                ("to", &scene["elements"][1]),
+            ]
+            .into(),
+        );
+        let (x, y) = route.label_center(&scene["elements"][2], Some(0.25));
+        assert!((x - 88.5).abs() < 1e-8 && (y - 60.).abs() < 1e-8);
+        scene["elements"][1]["isDeleted"] = true.into();
+        let svg = render(&scene, |_| None).unwrap().svg;
+        assert!(svg.contains("L200.000 0.000"));
+        assert!(!svg.contains("endBinding"));
+    }
+
+    #[test]
+    fn elbow_corner_and_dragged_label_use_distinct_anchors() {
+        let arrow =
+            serde_json::json!({"type":"arrow","elbowed":true,"points":[[0,0],[30,0],[30,90]]});
+        let route = ArrowRoute::new(
+            &arrow,
+            arrow["points"].as_array().unwrap(),
+            &Default::default(),
+        );
+        assert_eq!(route.label_center(&arrow, None), (30., 0.));
+        assert_eq!(route.label_center(&arrow, Some(0.5)), (30., 30.));
+    }
+
+    #[test]
+    fn static_vector_projection_rejects_active_or_external_content() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let clean = |s: &str| vector_preview(s.as_bytes(), &mut Traversal::new("test", 1));
+        let data=clean(r##"<svg viewBox="0 0 20 20"><metadata>excluded</metadata><g id="excluded"><rect width="10" height="10" fill="#ff0000"/></g></svg>"##).unwrap();
+        let xml =
+            String::from_utf8(STANDARD.decode(data.split_once(',').unwrap().1).unwrap()).unwrap();
+        assert!(xml.contains("#ff0000") && !xml.contains("excluded"));
+        for node in [
+            r#"<rect onload="alert(1)"/>"#,
+            r#"<rect fill="url(https://denied.invalid)"/>"#,
+            r#"<image href="file:///blocked"/>"#,
+            r#"<use href="external"/>"#,
+            "<script/>",
+            "<foreignObject/>",
+            "<style/>",
+            "<animate/>",
+            r#"<g style="display:none"/>"#,
+        ] {
+            assert!(
+                clean(&format!("<svg><circle r='3'/>{node}</svg>")).is_none(),
+                "{node}"
+            );
+        }
+    }
+
+    #[test]
+    fn font_metrics_and_arrow_markers() {
+        let scene = serde_json::json!({"elements":[
+            {"type":"text","fontFamily":8,"fontSize":20,"text":"Example"},
+            {"type":"arrow","points":[[0,0],[120,0]],"startArrowhead":"cardinality_zero_or_many","endArrowhead":"cardinality_exactly_one"}
+        ]});
+        let svg = render(&scene, |_| None).unwrap().svg;
+        assert!(svg.contains(r#"y="17.5""#) && svg.contains("GlintComicShanns"));
+        assert!(
+            svg.contains(r#"<circle cx="-22.5""#)
+                && svg.contains("M-8.126")
+                && svg.contains("M-18.126")
+        );
+    }
+
+    #[test]
+    fn clipping_retains_geometry_without_frame_metadata() {
+        let mut scene = serde_json::json!({"elements":[
+            {"type":"frame","id":"paper","width":60,"height":30,"name":"excluded","link":"excluded"},
+            {"type":"rectangle","x":-400,"width":450,"height":40,"frameId":"paper"}
+        ]});
+        subset(&mut scene, "^clippedframe=paper").unwrap();
+        let svg = render(&scene, |_| panic!("unexpected frame link"))
+            .unwrap()
+            .svg;
+        assert!(svg.contains(r#"viewBox="-16 -16 92 62""#));
+        assert!(svg.contains(r#"overflow="hidden""#));
+        assert!(!svg.contains("excluded"));
+    }
+
+    #[test]
+    fn crop_flip_and_seeded_strokes() {
+        let scene = serde_json::json!({"elements":[
+            {"type":"image","width":50,"height":30,"fileId":"asset","scale":[-1,1],
+             "crop":{"naturalWidth":300,"naturalHeight":200,"x":25,"y":50,"width":100,"height":60}},
+            {"type":"diamond","width":60,"height":40,"seed":12,"roughness":2}
+        ]});
+        let project = |s: &Value| {
+            render_nested(
+                s,
+                |_| None,
+                &Default::default(),
+                &[("asset".to_owned(), Some("/example.png".to_owned().into()))].into(),
+            )
+            .unwrap()
+            .svg
+        };
+        let svg = project(&scene);
+        assert_eq!(project(&scene), svg);
+        assert!(svg.contains("scale(-1 1)"));
+        assert!(svg.contains(r#"viewBox="25 50 100 60""#));
+        assert!(svg.contains(r#"<image width="300" height="200""#));
+        let mut changed = scene;
+        changed["elements"][1]["seed"] = Value::from(91);
+        assert_ne!(project(&changed), svg);
     }
 
     #[test]

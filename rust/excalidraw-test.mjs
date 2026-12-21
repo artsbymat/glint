@@ -7,10 +7,11 @@ import {chromium} from "playwright"
 
 const browser = await chromium.launch()
 try {
-  const page = await browser.newPage()
+  const page = await browser.newPage({deviceScaleFactor: 2})
   const errors = []
   const fonts = []
   const external = []
+  let videoRequests = 0
   page.on("pageerror", error => errors.push(error.message))
   await page.route("**/*", async route => {
     const file = new URL(route.request().url()).pathname.slice(1)
@@ -21,12 +22,16 @@ try {
     if (/^component-[a-f0-9]+\.css$/.test(file)) {
       return route.fulfill({path:join(process.argv[2],file),contentType:"text/css"})
     }
-    if (/^static\/excalidraw\/Excalifont-Regular-[a-f0-9]+\.woff2$/.test(file)) {
+    if (/^static\/excalidraw\/[A-Za-z]+-Regular(?:-[A-Za-z0-9_-]+)?\.woff2$/.test(file)) {
       fonts.push(file)
       return route.fulfill({path:join(process.argv[2],file),contentType:"font/woff2"})
     }
+    if (file === "sample.webm") {
+      videoRequests++
+      return route.fulfill({path:join(process.argv[2],file),contentType:"video/webm"})
+    }
     if (file === "map.excalidraw") return route.fulfill({body:"Destination",contentType:"text/html"})
-    if (!["index.html", "flow.excalidraw.html", "geometry.excalidraw.html", "boundary.excalidraw.html"].includes(file)) return route.abort()
+    if (!["index.html", "flow.excalidraw.html", "geometry.excalidraw.html", "boundary.excalidraw.html", "visual.excalidraw.html", "fonts.excalidraw.html", "motion.excalidraw.html", "bindings.excalidraw.html"].includes(file)) return route.abort()
     const body = await readFile(join(process.argv[2], file),"utf8")
     assert.doesNotMatch(body,/SENTINEL|obsidian:\/\//)
     await route.fulfill({body,contentType:"text/html"})
@@ -82,6 +87,14 @@ try {
   assert.equal(await viewers.count(),1)
   assert.equal(await svg.locator("a").getAttribute("href"),"/map.excalidraw")
   assert.equal(await viewers.locator("input,textarea,[contenteditable]").count(),0)
+  assert.equal(await svg.locator("a circle").count(), 1)
+  const background = () => svg.evaluate(el => getComputedStyle(el).backgroundColor)
+  await page.evaluate(() => document.documentElement.setAttribute("saved-theme", "dark"))
+  assert.equal(await background(), "rgb(18, 18, 18)")
+  await viewers.getByLabel("Drawing theme").selectOption("light")
+  assert.equal(await background(), "rgb(255, 255, 255)")
+  await viewers.getByLabel("Drawing theme").selectOption("auto")
+  assert.equal(await background(), "rgb(18, 18, 18)")
   await page.goto("https://fixture.invalid/geometry.excalidraw.html")
   assert.equal(await svg.getAttribute("viewBox"), "-46 -46 352 297")
   const loaded = await page.evaluate(async () => {
@@ -90,6 +103,7 @@ try {
   })
   assert.ok(loaded && fonts.length, "Expected an emitted Excalifont subset")
   assert.equal(await svg.locator("iframe,foreignObject,script").count(),0)
+  assert.match(await svg.locator('[data-element="rejected"]').textContent(), /Unavailable/)
   assert.equal(await svg.locator("a").count(),2)
   const local = svg.locator('a[href="/map.excalidraw"]')
   const remote = svg.locator('a[href="https://example.org/preview"]')
@@ -113,6 +127,90 @@ try {
   assert.equal(await svg.locator("a,image,iframe,script,foreignObject,[onload],[onerror]").count(),0)
   assert.equal(await page.evaluate(() => window.injected), undefined)
   assert.deepEqual(external.filter(url => new URL(url).hostname === "denied.invalid"), [])
+  await page.goto("https://fixture.invalid/visual.excalidraw.html")
+  const root = viewers.locator(":scope > svg").first()
+  const theme = viewers.getByLabel("Drawing theme")
+  const paper = () => root.evaluate(el => getComputedStyle(el).backgroundColor)
+  await page.evaluate(() => document.documentElement.setAttribute("saved-theme", "dark"))
+  assert.equal(await paper(), "rgb(255, 255, 255)")
+  await viewers.getByRole("button", {name:"Zoom in"}).click()
+  const camera = await root.getAttribute("viewBox")
+  await theme.selectOption("dark")
+  assert.equal(await paper(), "rgb(18, 18, 18)")
+  assert.equal(await root.getAttribute("viewBox"), camera)
+  await theme.selectOption("original")
+  assert.equal(await paper(), "rgb(255, 255, 255)")
+  await viewers.getByRole("button", {name:"Fit drawing"}).click()
+  assert.equal(await root.getAttribute("viewBox"), "-16 -16 272 192")
+  assert.equal(await root.locator('[data-element="copy"] text').count(), 2)
+  assert.equal(await root.locator('[data-element="turn"] circle').count(), 1)
+  assert.ok(await root.locator('[data-element="turn"] path').first().evaluate(p => p.getAttribute("d").includes("Q")))
+  const widths = await root.locator('[data-element="pen"] path').evaluateAll(nodes => nodes.map(n => Number(n.getAttribute("stroke-width"))))
+  assert.ok(widths[1] < widths[3])
+  assert.ok(await root.locator('[data-element="stripe"]').evaluate(g => {
+    const hit = x => {
+      const p = new DOMPoint(x, 45).matrixTransform(g.getScreenCTM())
+      return document.elementsFromPoint(p.x,p.y).some(el => g.contains(el))
+    }
+    return !hit(85) && hit(125)
+  }))
+  await page.goto("https://fixture.invalid/fonts.excalidraw.html")
+  const loadedFonts = await page.evaluate(async () => {
+    await document.fonts.ready
+    return [...document.fonts].filter(face => face.status === "loaded").map(face => face.family)
+  })
+  for (const family of ["Virgil", "Nunito", "Lilita", "ComicShanns", "Assistant"]) {
+    assert.ok(loadedFonts.includes("Glint" + family), family)
+  }
+  const adaptive = root.locator('[data-element="adaptive"]')
+  const original = root.locator('[data-element="original"]')
+  assert.match(await adaptive.locator("image").getAttribute("href"), /^data:image\/svg\+xml;base64,/)
+  assert.match(await adaptive.evaluate(el => getComputedStyle(el).filter), /invert/)
+  assert.equal(await original.evaluate(el => getComputedStyle(el).filter), "none")
+  await theme.selectOption("light")
+  assert.equal(await adaptive.evaluate(el => getComputedStyle(el).filter), "none")
+  await page.goto("https://fixture.invalid/bindings.excalidraw.html")
+  assert.equal(await root.getAttribute("viewBox"), "-16 -16 412 192")
+  const routePath = root.locator('[data-element="route"] path').first()
+  const endpoints = await routePath.evaluate(path => {
+    const local = path.getCTM()
+    const inverse = path.ownerSVGElement.getCTM().inverse()
+    return [0, path.getTotalLength()].map(distance => {
+      const p = path.getPointAtLength(distance).matrixTransform(local).matrixTransform(inverse)
+      return [Math.round(p.x), Math.round(p.y)]
+    })
+  })
+  assert.deepEqual(endpoints, [[86,30],[294,130]])
+  assert.match(await root.locator('[data-element="label"]').getAttribute("transform"), /^translate\(145 67\.5\)/)
+  await page.emulateMedia({reducedMotion:"reduce"})
+  await page.goto("https://fixture.invalid/motion.excalidraw.html")
+  const animations = root.locator("image[data-animation]")
+  assert.equal(await animations.count(), 2)
+  const posters = await animations.evaluateAll(nodes => nodes.map(n => n.getAttribute("href")))
+  assert.ok(await animations.evaluateAll(nodes => nodes.every(n =>
+    n.getAttribute("href") !== n.dataset.animation && n.dataset.animation.startsWith("data:image/png;base64,"))))
+  assert.equal(await root.locator("video,foreignObject").count(), 0)
+  assert.equal(videoRequests, 0)
+  assert.equal(await root.locator("[data-local-video]").count(), 1)
+  await page.emulateMedia({reducedMotion:"no-preference"})
+  await page.waitForFunction(() => [...document.querySelectorAll("glint-drawing image[data-animation]")]
+    .every(n => n.getAttribute("href") === n.dataset.animation), null, {timeout:3000})
+  await page.emulateMedia({reducedMotion:"reduce"})
+  await page.waitForFunction(() => [...document.querySelectorAll("glint-drawing image[data-animation]")]
+    .every(n => n.getAttribute("href") !== n.dataset.animation), null, {timeout:3000})
+  assert.deepEqual(await animations.evaluateAll(nodes => nodes.map(n => n.getAttribute("href"))), posters)
+  assert.equal(videoRequests, 0)
+  await root.locator('a[href="/sample.webm"]').click({timeout:3000})
+  await page.waitForFunction(() => document.querySelector("glint-drawing video")?.currentTime > 0, null, {timeout:5000})
+  assert.ok(videoRequests > 0)
+  const player = root.locator("video")
+  assert.ok(await player.evaluate(v => v.controls && v.playsInline && !v.autoplay))
+  await player.evaluate(v => v.pause())
+  const position = await player.evaluate(v => v.currentTime)
+  await theme.selectOption("dark")
+  await viewers.getByRole("button", {name:"Zoom in"}).click()
+  assert.equal(await player.evaluate(v => v.currentTime), position)
+  assert.ok(!external.includes("https://example.org/movie.webm"))
   assert.deepEqual(errors,[])
 } finally {
   await browser.close()

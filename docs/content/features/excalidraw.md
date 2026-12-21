@@ -25,6 +25,7 @@ plugins:
       maxDepth: 8
     build:
       strict: false
+      exportFallback: false
     limits:
       maxSourceBytes: 16777216
       maxDecodedBytes: 16777216
@@ -63,23 +64,37 @@ To select part of a published drawing, append a selector inside the embed.
 | `![[Flow.excalidraw#frame=First]]` | Direct members of the named frame |
 | `![[Flow.excalidraw#^area=a]]` | Elements inside the axis-aligned bounds of a |
 
-Glint selects elements before expanding their dependencies. A missing or ambiguous selector never falls back to the whole drawing. The clippedframe selector currently uses frame membership without pixel clipping.
+Glint selects elements before expanding their dependencies. A missing or ambiguous selector never falls back to the whole drawing. Use `#^clippedframe=First` to crop direct members to the frame. The SVG still contains the selected members’ complete content, including parts outside the visible crop.
 
 ## Offline operation and limitations
 
 The executable includes the SVG generator and controls. A local drawing needs no external renderer, browser process or package manager during build. Without JavaScript the SVG remains visible. External links still require a network connection.
 
-This preview approximates common shapes, lines, strokes, text and raster images. It bundles Excalifont for default handwriting and as a substitute for Virgil. Other families use browser fallbacks. Linked website embeds appear as clickable cards without loading the remote page. Custom drawing fonts, exact rough strokes, theme conversion, presentations, exact clipping, live embedded notes and interactive media are unfinished. Unsupported elements may appear as dashed boxes. Follow a direct page link or reload if controls are missing after client-side navigation.
+The SVG keeps shapes and labels sharp as you zoom. It uses saved arrow waypoints, pressure samples, image crop and flip settings, and frame membership. For unrotated arrows with modern fixed-point bindings, Glint projects endpoints onto visible targets. It places arrow labels at the middle waypoint or segment unless the drawing specifies a position along the path. Legacy bindings and missing targets retain their saved endpoints. A small arrow marks a resolved link. Website cards load the destination only when you follow the link. Embedded notes show a plain text preview.
+
+On interactive pages and in fullscreen, choose **Auto**, **Light**, **Dark** or **Original**. Auto uses the Boolean `excalidraw-export-dark` setting, then the saved drawing theme, then the site theme. Original uses the drawing’s explicit choice and otherwise displays the saved colors. Set `excalidraw-export-transparent: true` for a transparent background. Dark mode adjusts vector colors and paper. It respects the drawing’s SVG and bitmap inversion flags. Ordinary photos keep their colors by default.
+
+Glint bundles Excalifont, Virgil, Nunito, Lilita One, Comic Shanns and Assistant. Other families use browser fallbacks. Glint warns when a requested family is unavailable in the bundle. A supplied font name cannot initiate a remote download. The viewer preserves saved line breaks and fits overflowing text to the saved width after fonts load. Rough strokes, pressure, text metrics, dark colors and arrowheads are approximations. Custom font loading, live notes, presentations and third-party players remain unfinished. Unsupported elements show a dashed placeholder. Follow a direct page link or reload if controls are missing after client-side navigation.
 
 The source size includes frontmatter. The decoded size applies to UTF-8 JSON. Compressed input also has a fixed dictionary ceiling of one million entries. The element count includes deleted elements. These limits apply to drawing inputs. When a Markdown file exceeds the source limit, Glint checks a bounded prefix for drawing frontmatter before allowing a larger ordinary note.
 
-Malformed scenes normally produce a warning and a placeholder. Oversized sources and sources that cannot be safely classified are skipped before publication. Set `build.strict: true` to fail instead. Diagnostics identify the relative path and condition without printing scene contents. JSON locations refer to the extracted scene. Conflicting paths and invalid plugin settings fail regardless of strict mode.
+Malformed scenes normally produce a warning and a placeholder. To show a static export on failure, set `build.exportFallback: true`. For a public `Map.excalidraw.md` or `Map.excalidraw`, Glint checks the same directory for `Map.excalidraw.svg` and then `Map.excalidraw.png`. It rebuilds a supported SVG or decodes and rebuilds the PNG. This option has no effect on failed partial selections. The export has no camera or drawing links. Review the export for outdated or private content before enabling this option.
+
+Oversized sources and sources that cannot be safely classified are skipped before publication. Set `build.strict: true` to fail instead. Diagnostics identify the relative path and condition without printing scene contents. JSON locations refer to the extracted scene. Conflicting paths and invalid plugin settings fail regardless of strict mode.
 
 ## What reaches the viewer
 
 Glint builds SVG from supported drawing fields. It omits deleted, hidden and zero-opacity elements before resolving their dependencies. Editor history, device details, custom HTML and the source scene are excluded. Element IDs used by deep links accept up to 64 ASCII letters, digits, underscores or hyphens. Text is escaped for display. Labels containing `<` are omitted from search snippets.
 
-Inline PNG, JPEG, GIF and WebP data must decode as the declared format. Glint rebuilds a static PNG from the decoded pixels, dropping container metadata, trailing bytes and animation after the first frame. Images are limited to 8,192 pixels per side and 8,388,608 pixels total. Decoded image bytes share the traversal budget. Invalid images and inline SVG get placeholders. Ordinary published attachment files still use Glint’s separate asset pipeline. Review those files and their metadata before publishing.
+Inline PNG, JPEG, GIF and WebP data must decode as the declared format. Glint builds a still PNG from the decoded pixels, dropping container metadata and trailing bytes. Images are limited to 8,192 pixels per side and 8,388,608 pixels total. Decoded image bytes share the traversal budget. Invalid images get placeholders.
+
+For GIF and WebP images, Glint also rebuilds supported animations as lossless animated PNGs. The same process applies to local GIF and WebP attachments. Glint falls back to the still frame if the animation exceeds 128 frames, the 32 MiB frame budget or the available traversal budget. Static embeds and pages without JavaScript use the still image. Interactive viewers show the still image while reduced motion is enabled or the drawing is offscreen. Playback restarts when the animation becomes visible again.
+
+For local MP4 and WebM attachments, select **Play video** to load the player. Video playback requires a supported browser codec. Static previews link to the local file. Remote video links open as ordinary destinations.
+
+Glint accepts a static subset of local SVG attachments and base64 SVG data. The preview rebuilds groups, paths, basic shapes and plain text. It drops metadata and rejects scripts, event handlers, stylesheets, external references, animation, embedded images and unsupported attributes. Complex SVG exports can therefore fall back to a PNG or a placeholder.
+
+Ordinary published attachment files still use Glint’s separate asset pipeline. Review those files and their metadata before publishing.
 
 External HTTP(S) links without embedded credentials are ordinary navigation links. The viewer does not fetch remote images, run vault scripts or create third-party frames. A website card requires following its link. The site’s own analytics and other plugins have separate network policies.
 

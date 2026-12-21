@@ -2133,3 +2133,37 @@ fn drawing_publication_scans_every_artifact() {
     }
     assert!(scan(&p.0.join("public")) > 4);
 }
+
+#[test]
+fn drawing_export_fallback_requires_opt_in_and_never_expands_a_selection() {
+    let p = drawing_resolution_project("drawing-export", "");
+    p.write("content/Broken.excalidraw", "{");
+    p.write(
+        "content/Broken.excalidraw.svg",
+        r#"<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>"#,
+    );
+    p.write("content/index.md", "![[Broken.excalidraw#^part]]");
+    p.run("build --no-og");
+    assert!(
+        p.read("public/broken.excalidraw.html")
+            .contains("Drawing unavailable")
+    );
+    p.write("glint.config.yaml","configuration:\n  pageTitle: Export\nplugins:\n  obsidian-plugin-excalidraw:\n    build:\n      exportFallback: true");
+    p.run("build --no-og");
+    let page = p.read("public/broken.excalidraw.html");
+    assert!(page.contains("Static drawing export") && page.contains("data:image/svg+xml;base64,"));
+    assert!(
+        !p.read("public/index.html")
+            .contains("Static drawing export")
+    );
+    p.write(
+        "content/Broken.excalidraw.svg",
+        r#"<svg><image href="https://denied.invalid"/></svg>"#,
+    );
+    let png = image::RgbaImage::new(1, 1);
+    png.save(p.0.join("content/Broken.excalidraw.png")).unwrap();
+    p.run("build --no-og");
+    let page = p.read("public/broken.excalidraw.html");
+    assert!(page.contains("Static drawing export") && page.contains("data:image/png;base64,"));
+    assert!(!page.contains("denied.invalid"));
+}

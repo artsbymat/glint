@@ -1296,6 +1296,8 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "image",
+ "png 0.18.1",
+ "roxmltree",
  "serde",
  "serde_json",
 ]
