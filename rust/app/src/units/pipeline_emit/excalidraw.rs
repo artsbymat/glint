@@ -110,10 +110,18 @@ pub(super) fn inline_viewer(body: &str, alias: &str) -> String {
     let mode = if interactive { "inline" } else { "static" };
     body.replacen("data-mode=\"page\"", &format!("data-mode=\"{mode}\""), 1)
 }
+// Reserve both drawing suffixes before the generic asset copier runs.
+pub(super) fn drawing_file(path: &str) -> bool {
+    let stem = match path.rsplit_once('.') {
+        Some((stem, ext)) if ext.eq_ignore_ascii_case("md") => stem,
+        _ => path,
+    };
+    stem.rsplit_once('.')
+        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("excalidraw"))
+}
+
 pub(super) fn drawing(meta: &ParsedDocMeta) -> bool {
-    meta.relative_path.ends_with(".excalidraw")
-        || meta.relative_path.ends_with(".excalidraw.md")
-        || meta.raw_frontmatter.contains_key("excalidraw-plugin")
+    drawing_file(&meta.relative_path) || meta.raw_frontmatter.contains_key("excalidraw-plugin")
 }
 pub(super) struct Catalog {
     opts: Options,
@@ -294,7 +302,9 @@ impl Catalog {
         let converted;
         if let Ok(url) = url::Url::parse(name) {
             match url.scheme() {
-                "http" | "https" => return Some(url.into()),
+                "http" | "https" if url.username().is_empty() && url.password().is_none() => {
+                    return Some(url.into());
+                }
                 "obsidian" if url.host_str() == Some("open") => {
                     converted = url.query_pairs().find(|(k, _)| k == "file")?.1.into_owned();
                     name = &converted;
@@ -431,7 +441,7 @@ impl Catalog {
         port::subset(&mut scene, fragment)?;
         let refs = embedded_files(body);
         let stored = scene["files"].take();
-        let mut images = Map::new();
+        let mut images = HashMap::new();
         let mut nested = HashMap::new();
         let mut total = 0;
         for (index, el) in scene["elements"]
@@ -441,14 +451,7 @@ impl Catalog {
             .enumerate()
         {
             let kind = el["type"].as_str().unwrap_or_default().to_owned();
-            let label = el["id"]
-                .as_str()
-                .filter(|s| {
-                    !s.is_empty()
-                        && s.len() <= 64
-                        && s.bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-                })
+            let label = port::element_id(el)
                 .map(str::to_owned)
                 .unwrap_or_else(|| index.to_string());
             if kind == "text" {
@@ -491,14 +494,20 @@ impl Catalog {
             };
             let Some(reference) = reference.map(str::to_owned) else {
                 if kind == "image" {
-                    if let Some(data) = stored[id]["dataURL"]
+                    if images.contains_key(id) {
+                        continue;
+                    }
+                    let preview = stored[id]["dataURL"]
                         .as_str()
-                        .filter(|s| port::safe_raster(s))
-                    {
-                        images
-                            .entry(id.to_string())
-                            .or_insert_with(|| json!({"dataURL":data}));
+                        .and_then(|data| port::raster_preview(data, walk));
+                    if let Some(data) = preview {
+                        total += data.len();
+                        if total > port::LIMIT {
+                            return Err("image preview size limit".into());
+                        }
+                        images.insert(id.to_owned(), Some(data));
                     } else {
+                        images.insert(id.to_owned(), None);
                         self.warn(owner, &format!("element {label}: unavailable raster"))?;
                     }
                 }
@@ -512,7 +521,7 @@ impl Catalog {
             {
                 let href = format!("{}/{}", self.base, self.slugs[rel]);
                 if kind == "image" && port::raster(rel) {
-                    images.insert(id.to_owned(), json!({"resolved":href}));
+                    images.insert(id.to_owned(), Some(href));
                 } else {
                     el["type"] = json!("embeddable");
                     el["link"] = json!(format!("[[{reference}]]"));
@@ -542,8 +551,7 @@ impl Catalog {
                 }
             }
         }
-        scene["files"] = Value::Object(images);
-        port::render_nested(&scene, |raw| self.href(owner, raw, links), &nested)
+        port::render_nested(&scene, |raw| self.href(owner, raw, links), &nested, &images)
             .map_err(str::to_owned)
     }
 
@@ -584,6 +592,36 @@ impl Catalog {
         doc.body_html = format!(
             r#"{START}data-mode="{mode}" data-full="{full}" data-inline="{inline}" data-prefer-static="{prefer_static}" style="display:block;position:relative;overflow:hidden">{svg}</glint-drawing>"#
         );
+        // Publication and encryption have already evaluated the original properties.
+        // Do not expose editor or device fields to Bases and page templates.
+        for fields in [&mut doc.bases_raw_props, &mut doc.frontmatter] {
+            fields.retain(|key, _| {
+                matches!(
+                    key.as_str(),
+                    "title"
+                        | "description"
+                        | "tags"
+                        | "tag"
+                        | "alias"
+                        | "aliases"
+                        | "date"
+                        | "created"
+                        | "modified"
+                        | "published"
+                        | "publish"
+                        | "draft"
+                        | "stealth"
+                        | "unlisted"
+                        | "lang"
+                        | "translationKey"
+                        | "comments"
+                        | "permalink"
+                        | "noindex"
+                        | "robots"
+                )
+            });
+        }
+        doc.bases_file_tags = doc.tags.clone();
         doc.page_text = text;
         doc.outgoing_links = links;
         Ok(())
@@ -637,8 +675,7 @@ pub(super) fn read_source(root: &Path, rel: &str, limit: usize) -> io::Result<St
     if !file.metadata()?.is_file() {
         return Err(io::Error::other("expected a regular source file"));
     }
-    let named =
-        rel.ends_with(".excalidraw") || rel.ends_with(".excalidraw.md") || rel.ends_with(".canvas");
+    let named = drawing_file(rel) || rel.ends_with(".canvas");
     let mut bytes = Vec::new();
     file.by_ref()
         .take((limit + 1) as u64)

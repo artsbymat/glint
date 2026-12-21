@@ -75,6 +75,14 @@ The source size includes frontmatter. The decoded size applies to UTF-8 JSON. Co
 
 Malformed scenes normally produce a warning and a placeholder. Oversized sources and sources that cannot be safely classified are skipped before publication. Set `build.strict: true` to fail instead. Diagnostics identify the relative path and condition without printing scene contents. JSON locations refer to the extracted scene. Conflicting paths and invalid plugin settings fail regardless of strict mode.
 
+## What reaches the viewer
+
+Glint builds SVG from supported drawing fields. It omits deleted, hidden and zero-opacity elements before resolving their dependencies. Editor history, device details, custom HTML and the source scene are excluded. Element IDs used by deep links accept up to 64 ASCII letters, digits, underscores or hyphens. Text is escaped for display. Labels containing `<` are omitted from search snippets.
+
+Inline PNG, JPEG, GIF and WebP data must decode as the declared format. Glint rebuilds a static PNG from the decoded pixels, dropping container metadata, trailing bytes and animation after the first frame. Images are limited to 8,192 pixels per side and 8,388,608 pixels total. Decoded image bytes share the traversal budget. Invalid images and inline SVG get placeholders. Ordinary published attachment files still use Glint’s separate asset pipeline. Review those files and their metadata before publishing.
+
+External HTTP(S) links without embedded credentials are ordinary navigation links. The viewer does not fetch remote images, run vault scripts or create third-party frames. A website card requires following its link. The site’s own analytics and other plugins have separate network policies.
+
 ## Publication
 
 Review generated output before deployment. Treat every visible part of a published drawing as public, including inline images. A selection leaves the full published page accessible. It cannot grant access to an unpublished source. The resolver excludes unlisted and password-protected notes. Inline images without a traceable source inherit the drawing’s visibility. Keep private drawings and attachments outside the published source tree until publication checks for all dependency types are complete. The viewer resolves supported Obsidian open links internally and does not invoke the app.

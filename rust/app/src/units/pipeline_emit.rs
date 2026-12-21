@@ -2844,7 +2844,9 @@ pub(crate) fn build_with_phases(
             }
         }
     }
-    let raw_drawing = |rel: &str| drawing_opts.is_some() && rel.ends_with(".excalidraw");
+    let raw_drawing = |rel: &str| {
+        drawing_opts.is_some() && !rel.ends_with(".md") && excalidraw::drawing_file(rel)
+    };
     let mut copy = Vec::new();
     for rel in &all_files {
         if raw_drawing(rel)

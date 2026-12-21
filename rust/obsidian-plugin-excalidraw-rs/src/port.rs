@@ -283,20 +283,66 @@ fn color<'a>(v: &'a Value, default: &'a str) -> &'a str {
         })
         .unwrap_or(default)
 }
-pub fn safe_raster(s: &str) -> bool {
-    let Some((kind, body)) = s.split_once(',') else {
-        return false;
+// Publish only decoded pixels. Dropping the container also removes metadata,
+// appended bytes and additional animation frames from inline previews.
+pub fn raster_preview(source: &str, walk: &mut Traversal) -> Option<String> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use image::{ImageFormat, ImageReader};
+    use std::io::Cursor;
+    let (kind, body) = source.split_once(',')?;
+    let format = match kind {
+        "data:image/png;base64" => ImageFormat::Png,
+        "data:image/jpeg;base64" => ImageFormat::Jpeg,
+        "data:image/gif;base64" => ImageFormat::Gif,
+        "data:image/webp;base64" => ImageFormat::WebP,
+        _ => return None,
     };
-    matches!(
-        kind,
-        "data:image/png;base64"
-            | "data:image/jpeg;base64"
-            | "data:image/gif;base64"
-            | "data:image/webp;base64"
-    ) && !body.is_empty()
-        && body
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='))
+    let bytes = STANDARD.decode(body).ok()?;
+    if image::guess_format(&bytes).ok()? != format {
+        return None;
+    }
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(64 << 20);
+    reader.limits(limits);
+    use image::ImageDecoder;
+    let decoder = reader.into_decoder().ok()?;
+    let (w, h) = decoder.dimensions();
+    if u64::from(w) * u64::from(h) > 8_388_608 {
+        return None;
+    }
+    walk.charge(usize::try_from(decoder.total_bytes()).ok()?)
+        .ok()?;
+    let pixels = image::DynamicImage::from_decoder(decoder)
+        .ok()?
+        .into_rgba8();
+    let mut png = Cursor::new(Vec::new());
+    pixels.write_to(&mut png, ImageFormat::Png).ok()?;
+    if png.get_ref().len() > LIMIT * 3 / 4 {
+        return None;
+    }
+    Some(format!(
+        "data:image/png;base64,{}",
+        STANDARD.encode(png.into_inner())
+    ))
+}
+
+pub fn element_id(el: &Value) -> Option<&str> {
+    el["id"].as_str().filter(|s| {
+        !s.is_empty()
+            && s.len() <= 64
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    })
+}
+
+fn visible(el: &Value) -> bool {
+    ["hidden", "isDeleted"]
+        .iter()
+        .all(|key| el[*key].is_null() || el[*key] == false)
+        && (el["opacity"].is_null() || el["opacity"].as_f64().is_some_and(|v| v > 0.))
 }
 
 fn placeholder(svg: &mut String, w: f64, h: f64) {
@@ -422,7 +468,7 @@ impl Traversal {
 // Unknown selectors and ambiguous IDs never fall back to the full drawing.
 pub fn subset(scene: &mut Value, fragment: &str) -> Result<()> {
     let elements = scene["elements"].as_array_mut().ok_or("missing elements")?;
-    elements.retain(|e| e["isDeleted"] != true && e["hidden"] != true);
+    elements.retain(visible);
     if fragment.is_empty() {
         return Ok(());
     }
@@ -505,13 +551,14 @@ pub struct Preview {
     pub text: String,
 }
 pub fn render(scene: &Value, link: impl FnMut(&str) -> Option<String>) -> Result<Preview> {
-    render_nested(scene, link, &std::collections::HashMap::new())
+    render_nested(scene, link, &Default::default(), &Default::default())
 }
 
 pub fn render_nested(
     scene: &Value,
     mut link: impl FnMut(&str) -> Option<String>,
     nested: &std::collections::HashMap<usize, Preview>,
+    images: &std::collections::HashMap<String, Option<String>>,
 ) -> Result<Preview> {
     let mut svg = String::new();
     let mut text = String::new();
@@ -527,7 +574,7 @@ pub fn render_nested(
         .iter()
         .enumerate()
     {
-        if el["isDeleted"] == true || el["hidden"] == true {
+        if !visible(el) {
             continue;
         }
         let (x, y, w, h) = (
@@ -589,7 +636,7 @@ pub fn render_nested(
             Some("dotted") => "2 4",
             _ => "none",
         };
-        let id = esc(el["id"].as_str().unwrap_or(""));
+        let id = element_id(el).unwrap_or("");
         let href = el["link"].as_str().and_then(&mut link);
         if let Some(url) = &href {
             let target = if url.starts_with("http") {
@@ -618,14 +665,16 @@ pub fn render_nested(
                 write!(svg,r##"<rect width="{w}" height="{h}" rx="4" fill="#eef6ff"/><text x="{a}" y="{b}" text-anchor="middle" dominant-baseline="middle" fill="#16385c" stroke="none" font-size="14">Open link</text>"##).unwrap();
             }
             "image" => {
+                // Never read URLs or cached containers from the source scene here.
                 let image = el["fileId"]
                     .as_str()
-                    .and_then(|id| scene["files"][id]["dataURL"].as_str())
-                    .filter(|s| safe_raster(s))
-                    .or_else(|| {
-                        scene["files"][el["fileId"].as_str()?]["resolved"]
-                            .as_str()
-                            .filter(|path| path.starts_with('/') && !path.starts_with("//"))
+                    .and_then(|id| images.get(id)?.as_deref())
+                    .filter(|src| {
+                        src.starts_with("data:image/png;base64,")
+                            || (src.starts_with('/')
+                                && !src.starts_with("//")
+                                && !src.contains('\\')
+                                && !src.chars().any(char::is_control))
                     });
                 if let Some(src) = image {
                     let src = esc(src);
@@ -658,9 +707,16 @@ pub fn render_nested(
                     _ => ("start", 0.),
                 };
                 let label = el["text"].as_str().unwrap_or("");
-                text.push_str(label);
-                text.push(' ');
+                // A visible markup example is literal SVG text. Keep it out of
+                // search snippets that may be consumed as HTML by other clients.
+                if !label.contains('<') {
+                    text.push_str(label);
+                    text.push(' ');
+                }
                 for (i, row) in label.lines().enumerate() {
+                    if svg.len() > LIMIT * 2 {
+                        return Err("preview too large");
+                    }
                     write!(svg,r#"<text x="{tx}" y="{}" text-anchor="{anchor}" font-size="{size}" font-family="{family}" fill="{stroke}" stroke="none" xml:space="preserve">{}</text>"#,size*0.881+i as f64*line,esc(row)).unwrap();
                 }
             }
@@ -786,12 +842,33 @@ mod tests {
     }
 
     #[test]
+    fn inline_pixels_drop_container_payloads() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::new(2, 1)
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .unwrap();
+        let mut bytes = bytes.into_inner();
+        bytes.extend_from_slice(b"TRAILING_SENTINEL");
+        let uri = format!("data:image/png;base64,{}", STANDARD.encode(bytes));
+        let mut walk = Traversal::new("root", 8);
+        let clean = raster_preview(&uri, &mut walk).unwrap();
+        let output = STANDARD.decode(clean.split_once(',').unwrap().1).unwrap();
+        assert!(!output.windows(8).any(|w| w == b"SENTINEL"));
+        assert_eq!(image::load_from_memory(&output).unwrap().width(), 2);
+        assert!(raster_preview(&uri.replace("png", "jpeg"), &mut walk).is_none());
+        walk.bytes = 1;
+        assert!(raster_preview(&uri, &mut walk).is_none());
+    }
+
+    #[test]
     fn fields() {
         let doc = "## Drawing\r\n```json\r\n{\"elements\":[]}\r\n```";
         assert!(parse(doc, Limits::default()).is_ok());
         assert!(parse("broken", Limits::default()).is_err());
-        assert!(!safe_raster("data:image/svg+xml;base64,AAAA"));
-        assert!(!safe_raster("data:image/png;base64,AA\" onload=bad"));
+        let mut walk = Traversal::new("root", 8);
+        assert!(raster_preview("data:image/svg+xml;base64,AAAA", &mut walk).is_none());
+        assert!(raster_preview("data:image/png;base64,AA\" onload=bad", &mut walk).is_none());
     }
     #[test]
     fn compressed() {

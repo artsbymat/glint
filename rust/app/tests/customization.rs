@@ -2032,3 +2032,104 @@ e: [[private/Off.md]]
     }
     assert!(!p.0.join("public/escape.png").exists());
 }
+
+#[test]
+fn drawing_publication_scans_every_artifact() {
+    fn scan(dir: &std::path::Path) -> usize {
+        let mut count = 0;
+        for entry in fs::read_dir(dir).unwrap() {
+            let entry = entry.unwrap();
+            let path = entry.path();
+            let kind = entry.file_type().unwrap();
+            assert!(!kind.is_symlink(), "{path:?}");
+            assert!(!entry.file_name().to_string_lossy().contains("SENTINEL"));
+            if kind.is_dir() {
+                count += scan(&path);
+                continue;
+            }
+            assert!(kind.is_file());
+            let bytes = fs::read(&path).unwrap();
+            for denied in [
+                "SENTINEL",
+                "denied.invalid",
+                "PHN2ZyBvbmxvYWQ9ImFsZXJ0KDEpIi8+",
+                "data:image/png;base64,AAAA===",
+                "U0VDUkVU",
+                "<script>window.injected",
+            ] {
+                assert!(
+                    !bytes.windows(denied.len()).any(|w| w == denied.as_bytes()),
+                    "found {denied} in {path:?}"
+                );
+            }
+            count += 1;
+        }
+        count
+    }
+    let p = drawing_resolution_project(
+        "drawing-artifacts",
+        "    limits:\n      maxSourceBytes: 4096",
+    );
+    p.write("content/index.md", "![[Boundary.excalidraw]]");
+    p.write(
+        "content/Upper.EXCALIDRAW",
+        r#"{"elements":[{"type":"text","text":"Mixed extension"}],"history":"RAW_SENTINEL"}"#,
+    );
+    p.write("content/Mixed.Excalidraw.MD", "WRAPPED_SENTINEL");
+    p.write(
+        "content/Boundary.excalidraw.md",
+        include_str!("../../../fixtures/excalidraw/content/Boundary.excalidraw.md"),
+    );
+    p.write(
+        "content/Broken.excalidraw",
+        r#"{"elements":[{"text":"BROKEN_SENTINEL"}"#,
+    );
+    p.write("content/Huge.excalidraw", &"OVERSIZE_SENTINEL".repeat(300));
+    p.write("content/private/Secret.md", "PRIVATE_SENTINEL");
+    p.write(
+        "Outside.excalidraw",
+        r#"{"elements":[{"type":"text","text":"ESCAPE_SENTINEL"}]}"#,
+    );
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(
+        p.0.join("Outside.excalidraw"),
+        p.0.join("content/Escape.excalidraw"),
+    )
+    .unwrap();
+    p.write(
+        "content/Nested.excalidraw",
+        r#"{"elements":[
+        {"type":"embeddable","link":"[[Boundary.excalidraw]]"},
+        {"type":"embeddable","link":"[[private/Secret]]"},
+        {"type":"embeddable","link":"[[../Outside.excalidraw]]"},
+        {"type":"embeddable","link":"[[Escape.excalidraw]]"}
+    ]}"#,
+    );
+    let result = p.output("build", "");
+    let log = String::from_utf8_lossy(&result.stderr);
+    assert!(result.status.success(), "{log}");
+    for reason in [
+        "invalid drawing JSON",
+        "maxSourceBytes",
+        "path outside vault",
+        "unavailable raster",
+    ] {
+        assert!(log.contains(reason), "{log}");
+    }
+    assert!(!log.contains("SENTINEL"));
+    assert!(!p.0.join("public/escape.excalidraw.html").exists());
+    assert!(!p.0.join("public/huge.excalidraw.html").exists());
+    for file in [
+        "index.html",
+        "boundary.excalidraw.html",
+        "nested.excalidraw.html",
+        "static/contentIndex.json",
+    ] {
+        assert!(
+            p.read(&format!("public/{file}"))
+                .contains("Public projection"),
+            "{file}"
+        );
+    }
+    assert!(scan(&p.0.join("public")) > 4);
+}

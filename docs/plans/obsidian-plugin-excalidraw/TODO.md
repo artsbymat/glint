@@ -12,7 +12,7 @@ Implementation is in progress. Use [SPEC.md](SPEC.md) as the acceptance contract
 
 - [x] Add opt-in config and validate precedence, invalid options and disabled behavior. Implement bounded format detection, decompression, legacy parsing and contextual diagnostics. See [M1 input checks](#m1-input-checks).
 - [x] Resolve assets and transclusions with path confinement, publication checks, safe partial subsets, ambiguity handling, cycle detection and depth limits. Test repeated siblings and cross-format cycles.
-- [ ] Build sanitized viewer data. Verify forbidden content is absent from every artifact using synthetic sentinel strings. Test malicious HTML, SVG, links, malformed data, oversized input, traversal, symlinks and denied remote requests.
+- [x] Build sanitized viewer data. Verify forbidden content is absent from every artifact using synthetic sentinel strings. Test malicious HTML, SVG, links, malformed data, oversized input, traversal, symlinks and denied remote requests. See [M1 publication checks](#m1-publication-checks).
 
 ## M2 · Visual renderer (after M1, Q42–Q61)
 
@@ -114,3 +114,11 @@ node rust/excalidraw-test.mjs "$site" "$MAP_REFERENCE_SVG"
 - `fixtures/excalidraw/resolution` and the customization tests exercise Drawing → Markdown → Canvas → Drawing, repeated siblings, independent blocks, depth limits, named frames, groups, Canvas subpaths, nested element selections, path escape, ambiguous attachments and denied sources. Unit tests cover branch cleanup after errors and subset filtering.
 - A three-build cache check changed the referenced heading and then marked the note unlisted. Both the drawing and its Markdown host reflected the update and dropped the text after access changed.
 - Partial previews require a public source. Static note text and Canvas projections omit rich layout. Area selection uses axis-aligned bounds and clipped frames select explicit members. Exact clipping and live media remain renderer and viewer work.
+
+### M1 publication checks
+
+- `drawing_publication_scans_every_artifact` walks every public directory and reads every file as bytes, including generated previews, bundled assets and indexes. It checks filenames, rejects symlinks and searches for synthetic markers and rejected base64 payloads. Positive assertions require the visible label in standalone, Markdown, nested drawing and search output.
+- [Boundary fixture](../../../fixtures/excalidraw/content/Boundary.excalidraw.md) covers hidden and deleted fields, device metadata, inert literal text, hostile HTML and SVG, invalid link schemes, credentials, forged PNG data and denied remote references. The CLI test adds malformed and oversized sources, mixed-case extensions, ignored paths, traversal and an escaping symlink on Unix.
+- The Linux offline guard ran the fixture build with an empty home and PATH, trapping Internet sockets and DNS calls. Playwright intercepted browser requests, checked for no requests to the denied fixture host and verified no active markup, script effects or injected anchors in the boundary viewer.
+- Inline raster tests decode a rebuilt PNG and check that an appended marker has been removed. The preview uses the first frame and bounded decoded dimensions. The Rust build uses base64 0.22, image 0.25 and its GIF decoder (MIT or Apache-2.0). No external codec tool is required to build a site.
+- These checks cover the current static viewer and the synthetic public output. They do not sanitize separately published attachments or provide a security guarantee for future interactive renderers. Re-run the suite when adding new output formats or embed providers.

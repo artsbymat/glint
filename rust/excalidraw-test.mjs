@@ -26,7 +26,7 @@ try {
       return route.fulfill({path:join(process.argv[2],file),contentType:"font/woff2"})
     }
     if (file === "map.excalidraw") return route.fulfill({body:"Destination",contentType:"text/html"})
-    if (!["index.html", "flow.excalidraw.html", "geometry.excalidraw.html"].includes(file)) return route.abort()
+    if (!["index.html", "flow.excalidraw.html", "geometry.excalidraw.html", "boundary.excalidraw.html"].includes(file)) return route.abort()
     const body = await readFile(join(process.argv[2], file),"utf8")
     assert.doesNotMatch(body,/SENTINEL|obsidian:\/\//)
     await route.fulfill({body,contentType:"text/html"})
@@ -108,6 +108,11 @@ try {
   await local.focus()
   await page.keyboard.press("Enter")
   await page.waitForURL("https://fixture.invalid/map.excalidraw",{timeout:3000})
+  await page.goto("https://fixture.invalid/boundary.excalidraw.html")
+  assert.match(await svg.textContent(), /Public projection/)
+  assert.equal(await svg.locator("a,image,iframe,script,foreignObject,[onload],[onerror]").count(),0)
+  assert.equal(await page.evaluate(() => window.injected), undefined)
+  assert.deepEqual(external.filter(url => new URL(url).hostname === "denied.invalid"), [])
   assert.deepEqual(errors,[])
 } finally {
   await browser.close()
