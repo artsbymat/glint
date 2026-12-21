@@ -37,11 +37,19 @@ pub(super) fn options(cfg: &PipelineConfig) -> io::Result<Option<Options>> {
         check(
             opts,
             "",
-            &["interaction", "fullscreen", "embed", "build", "limits"],
+            &[
+                "interaction",
+                "fullscreen",
+                "embed",
+                "build",
+                "limits",
+                "fonts",
+            ],
         )?;
     }
     for (key, keys) in [
         ("build", &["strict", "exportFallback"][..]),
+        ("fonts", &["directory", "families"][..]),
         ("embed", &["interaction", "maxDepth"][..]),
         (
             "limits",
@@ -50,6 +58,31 @@ pub(super) fn options(cfg: &PipelineConfig) -> io::Result<Option<Options>> {
     ] {
         if let Some(v) = opts.get(key) {
             check(v, &format!(".{key}"), keys)?;
+        }
+    }
+    if let Some(dir) = opts.pointer("/fonts/directory")
+        && !dir.as_str().is_some_and(public_font_path)
+    {
+        return Err(io::Error::other(
+            "obsidian-plugin-excalidraw.fonts.directory must be a public content-relative directory",
+        ));
+    }
+    if let Some(map) = opts.pointer("/fonts/families") {
+        let families = map.as_object().ok_or_else(|| {
+            io::Error::other("obsidian-plugin-excalidraw.fonts.families must be a mapping")
+        })?;
+        for (name, file) in families {
+            if name.trim().is_empty()
+                || name.len() > 256
+                || name.chars().any(char::is_control)
+                || !file
+                    .as_str()
+                    .is_some_and(|path| public_font_path(path) && port::font_path(path))
+            {
+                return Err(io::Error::other(
+                    "obsidian-plugin-excalidraw.fonts.families requires a family name and a content-relative WOFF2, WOFF, TTF or OTF path",
+                ));
+            }
         }
     }
     let boolean = |path: &str| {
@@ -125,7 +158,111 @@ pub(super) fn drawing_file(path: &str) -> bool {
 pub(super) fn drawing(meta: &ParsedDocMeta) -> bool {
     drawing_file(&meta.relative_path) || meta.raw_frontmatter.contains_key("excalidraw-plugin")
 }
+fn public_font_path(path: &str) -> bool {
+    !path.is_empty()
+        && path.len() <= 1024
+        && !path.contains(['\\', ':', '%', '?', '#'])
+        && !path.chars().any(char::is_control)
+        && path
+            .split('/')
+            .all(|part| !part.is_empty() && !part.starts_with('.') && part.trim() == part)
+}
+
+fn local_fonts(
+    root: &Path,
+    files: &[String],
+    cfg: &PipelineConfig,
+    strict: bool,
+) -> io::Result<port::LocalFonts> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let mut result = port::LocalFonts::default();
+    let Some(settings) = cfg
+        .plugin_options("obsidian-plugin-excalidraw")
+        .and_then(|p| p.get("fonts"))
+    else {
+        return Ok(result);
+    };
+    let directory = settings["directory"].as_str();
+    let mut aliases = BTreeMap::<&str, Vec<&str>>::new();
+    let mut explicit = HashSet::new();
+    if let Some(families) = settings["families"].as_object() {
+        for (name, file) in families {
+            aliases
+                .entry(file.as_str().unwrap())
+                .or_default()
+                .push(name);
+            explicit.insert(name.as_str());
+        }
+    }
+    let mut discovered = HashMap::<&str, Option<&str>>::new();
+    let mut routes = port::PathIndex::default();
+    let mut candidates = HashSet::new();
+    for rel in files.iter().filter(|rel| port::font_path(rel)) {
+        candidates.insert(rel.as_str());
+        let slug = slugify_file_path(rel.clone(), false).map_err(io::Error::other)?;
+        routes.insert(&slug, rel);
+        if let Some((parent, file)) = rel.rsplit_once('/')
+            && Some(parent) == directory
+            && public_font_path(rel)
+        {
+            let stem = file.rsplit_once('.').unwrap().0;
+            if !explicit.contains(stem) && stem != "4" {
+                discovered
+                    .entry(stem)
+                    .and_modify(|entry| *entry = None)
+                    .or_insert(Some(rel));
+            }
+        }
+    }
+    for (name, rel) in discovered {
+        if let Some(rel) = rel {
+            aliases.entry(rel).or_default().push(name);
+        }
+    }
+    for (rel, keys) in aliases {
+        let slug = slugify_file_path(rel.to_owned(), false).map_err(io::Error::other)?;
+        let path = root.join(rel);
+        let eligible = candidates.contains(rel)
+            && routes.resolve("", &format!("/{slug}")).ok() == Some(rel)
+            && excluded_by(cfg, &Map::new(), rel, &[])?.is_none();
+        let load = || -> Option<Vec<u8>> {
+            if !eligible || path.canonicalize().ok()? != path {
+                return None;
+            }
+            let file = fs::File::open(&path).ok()?;
+            let metadata = file.metadata().ok()?;
+            if !metadata.is_file() || metadata.len() > port::LIMIT as u64 {
+                return None;
+            }
+            let mut data = Vec::new();
+            file.take(port::LIMIT as u64 + 1)
+                .read_to_end(&mut data)
+                .ok()?;
+            (data.len() <= port::LIMIT && port::font_header(rel, &data)).then_some(data)
+        };
+        let Some(bytes) = load() else {
+            let message =
+                "obsidian-plugin-excalidraw.fonts: unavailable, ambiguous or invalid font file";
+            if strict {
+                return Err(io::Error::other(message));
+            }
+            eprintln!("Warning: {message}");
+            continue;
+        };
+        let digest = Sha256::digest(&bytes).into();
+        let route = format!("{}/{}", cfg.site_base_path.trim_end_matches('/'), slug);
+        for key in keys {
+            result
+                .insert(key, &route, &digest)
+                .map_err(io::Error::other)?;
+        }
+    }
+    Ok(result)
+}
+
 pub(super) struct Catalog {
+    fonts: port::LocalFonts,
     root: std::path::PathBuf,
     exports: HashSet<String>,
     opts: Options,
@@ -244,8 +381,10 @@ impl Catalog {
         for (rel, slug) in &slugs {
             routes.insert(slug, rel);
         }
+        let root = root.canonicalize()?;
         Ok(Self {
-            root: root.canonicalize()?,
+            fonts: local_fonts(&root, files, cfg, opts.strict)?,
+            root,
             exports,
             opts,
             routes,
@@ -583,9 +722,9 @@ impl Catalog {
                 continue;
             }
             if kind == "text" {
-                if !port::bundled_font(&el["fontFamily"]) {
+                if !self.fonts.available(&el["fontFamily"]) {
                     eprintln!(
-                        "Warning: {owner}: element {label}: font is not bundled, using browser fallback"
+                        "Warning: {owner}: element {label}: font unavailable, using fallback"
                     );
                 }
                 let raw = ["rawText", "originalText", "text"]
@@ -712,8 +851,14 @@ impl Catalog {
                 }
             }
         }
-        port::render_nested(&scene, |raw| self.href(owner, raw, links), &nested, &images)
-            .map_err(str::to_owned)
+        port::render_with_fonts(
+            &scene,
+            |raw| self.href(owner, raw, links),
+            &nested,
+            &images,
+            &self.fonts,
+        )
+        .map_err(str::to_owned)
     }
 
     pub(super) fn render_doc(&self, doc: &mut SiteDoc) -> io::Result<()> {

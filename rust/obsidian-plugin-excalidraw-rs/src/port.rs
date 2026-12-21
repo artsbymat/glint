@@ -901,8 +901,97 @@ fn drawing_font(value: &Value) -> DrawingFont {
     }
 }
 
-pub fn bundled_font(value: &Value) -> bool {
-    drawing_font(value).bundled
+// Family names in drawings are lookup keys only. CSS names are generated
+// from content hashes and URLs come from the publication catalog.
+#[derive(Default)]
+pub struct LocalFonts(std::collections::HashMap<String, LocalFace>);
+struct LocalFace {
+    family: String,
+    url: String,
+}
+
+pub fn font_path(path: &str) -> bool {
+    path.rsplit_once('.').is_some_and(|(_, ext)| {
+        matches!(
+            ext.to_ascii_lowercase().as_str(),
+            "woff2" | "woff" | "ttf" | "otf"
+        )
+    })
+}
+
+pub fn font_header(path: &str, data: &[u8]) -> bool {
+    let Some((_, ext)) = path.rsplit_once('.') else {
+        return false;
+    };
+    if data.len() < 12 {
+        return false;
+    }
+    match ext.to_ascii_lowercase().as_str() {
+        "woff2" | "woff" => {
+            let woff2 = ext.eq_ignore_ascii_case("woff2");
+            let length = u32::from_be_bytes(data[8..12].try_into().unwrap()) as usize;
+            let decoded = data
+                .get(16..20)
+                .map(|s| u32::from_be_bytes(s.try_into().unwrap()) as usize)
+                .unwrap_or_default();
+            data.len() >= if woff2 { 48 } else { 44 }
+                && data.starts_with(if woff2 { b"wOF2" } else { b"wOFF" })
+                && length == data.len()
+                && (1..=LIMIT * 4).contains(&decoded)
+        }
+        "ttf" | "otf" => {
+            let tables = u16::from_be_bytes([data[4], data[5]]) as usize;
+            tables > 0
+                && 12 + tables * 16 <= data.len()
+                && data.starts_with(if ext.eq_ignore_ascii_case("ttf") {
+                    b"\x00\x01\x00\x00"
+                } else {
+                    b"OTTO"
+                })
+        }
+        _ => false,
+    }
+}
+
+impl LocalFonts {
+    pub fn insert(&mut self, key: &str, route: &str, digest: &[u8; 32]) -> Result<()> {
+        if !route.starts_with('/')
+            || route.starts_with("//")
+            || route.contains('\\')
+            || route.split('/').any(|part| matches!(part, "." | ".."))
+            || route.len() > 4096
+        {
+            return Err("invalid font route");
+        }
+        let mut url = String::new();
+        for byte in route.bytes() {
+            if byte.is_ascii_alphanumeric() || b"/._~-".contains(&byte) {
+                url.push(byte as char);
+            } else {
+                write!(url, "%{byte:02X}").unwrap();
+            }
+        }
+        let mut family = String::from("GlintLocal");
+        for byte in &digest[..16] {
+            write!(family, "{byte:02x}").unwrap();
+        }
+        write!(url, "?v={family}").unwrap();
+        self.0.insert(key.to_owned(), LocalFace { family, url });
+        Ok(())
+    }
+
+    fn get(&self, value: &Value) -> Option<&LocalFace> {
+        let key = if value.as_u64() == Some(4) {
+            "4"
+        } else {
+            value.as_str()?
+        };
+        self.0.get(key)
+    }
+
+    pub fn available(&self, value: &Value) -> bool {
+        drawing_font(value).bundled || self.get(value).is_some()
+    }
 }
 
 fn rotate((x, y): Point, (a, b): Point, angle: f64) -> Point {
@@ -1316,10 +1405,21 @@ pub fn render(scene: &Value, link: impl FnMut(&str) -> Option<String>) -> Result
 
 pub fn render_nested(
     scene: &Value,
-    mut link: impl FnMut(&str) -> Option<String>,
+    link: impl FnMut(&str) -> Option<String>,
     nested: &std::collections::HashMap<usize, Preview>,
     images: &std::collections::HashMap<String, Option<DrawingImage>>,
 ) -> Result<Preview> {
+    render_with_fonts(scene, link, nested, images, &LocalFonts::default())
+}
+
+pub fn render_with_fonts(
+    scene: &Value,
+    mut link: impl FnMut(&str) -> Option<String>,
+    nested: &std::collections::HashMap<usize, Preview>,
+    images: &std::collections::HashMap<String, Option<DrawingImage>>,
+    fonts: &LocalFonts,
+) -> Result<Preview> {
+    let mut emitted = std::collections::HashSet::new();
     let mut svg = String::new();
     let mut text = String::new();
     let (mut left, mut top, mut right, mut bottom) = (
@@ -1648,7 +1748,16 @@ pub fn render_nested(
                     write!(svg,r#"<rect x="-3" y="-2" width="{}" height="{}" rx="3" fill="var(--drawing-paper,white)" stroke="none"/>"#,w+6.,h+4.).unwrap();
                 }
                 let font = drawing_font(&el["fontFamily"]);
-                let family = font.family;
+                let custom_family;
+                let family = if let Some(face) = fonts.get(&el["fontFamily"]) {
+                    if emitted.insert(&face.family) {
+                        write!(svg,r#"<style>@font-face{{font-family:{};src:url("{}");font-display:swap}}</style>"#,face.family,face.url).unwrap();
+                    }
+                    custom_family = format!("{}, {}", face.family, font.family);
+                    &custom_family
+                } else {
+                    font.family
+                };
                 let size = num(&el["fontSize"], 20.).clamp(1., 4096.);
                 let line = size * num(&el["lineHeight"], font.line_height).clamp(0.5, 10.);
                 let (anchor, tx) = match el["textAlign"].as_str() {
@@ -2097,6 +2206,41 @@ mod tests {
                 "{node}"
             );
         }
+    }
+
+    #[test]
+    fn local_fonts_keep_untrusted_names_and_path_syntax_out_of_css() {
+        let mut fonts = LocalFonts::default();
+        let key = "alias</style><script>";
+        for route in [
+            "//remote.invalid/test.ttf",
+            "/../test.ttf",
+            "https://remote.invalid/a.ttf",
+            "/a\\test.ttf",
+        ] {
+            assert!(fonts.insert(key, route, &[0; 32]).is_err());
+        }
+        fonts
+            .insert(key, "/faces/test \"(1).ttf", &[1; 32])
+            .unwrap();
+        let scene =
+            serde_json::json!({"elements":[{"type":"text","text":"Label","fontFamily":key}]});
+        let preview = render_with_fonts(
+            &scene,
+            |_| None,
+            &Default::default(),
+            &Default::default(),
+            &fonts,
+        )
+        .unwrap();
+        assert!(
+            preview
+                .svg
+                .contains("/faces/test%20%22%281%29.ttf?v=GlintLocal")
+        );
+        assert!(!preview.svg.contains("<script>"));
+        assert!(!font_header("x.ttf", b"invalid"));
+        assert!(!font_header("x.woff2", &[0; 64]));
     }
 
     #[test]

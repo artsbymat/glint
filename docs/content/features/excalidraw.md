@@ -41,6 +41,29 @@ You can also put these settings under `options` alongside `enabled`. Use one for
 3. The author can use `|static` or `|interactive` on individual embeds.
 4. When neither the site nor the embed specifies a preference, the drawing's optional `glint-excalidraw-interaction: false` frontmatter makes its embeds static. Otherwise embeds are interactive. This frontmatter key is specific to Glint.
 
+## Custom drawing fonts
+
+To use a local font, put a web font you have permission to publish in the content tree and add a `fonts` mapping. Directory discovery and explicit mappings are both optional.
+
+```yaml
+plugins:
+  obsidian-plugin-excalidraw:
+    enabled: true
+    fonts:
+      directory: faces
+      families:
+        "4": faces/Hand.woff2
+        "org.example:Print": faces/Print.woff2
+```
+
+Glint matches a drawing’s saved `fontFamily` against the keys in `families`. Use the quoted key `"4"` for Obsidian’s legacy numeric local font. Provider names such as `org.example:Print` are exact lookup keys. They never trigger a network request to the provider.
+
+Directory discovery uses the filename without its extension. For example, `faces/Hand.woff2` matches `Hand`. Matching is case sensitive and limited to direct children of the configured directory. If multiple files have the same stem, use an explicit mapping to select one. Explicit mappings take precedence.
+
+Paths are relative to the content root. Glint uses only discovered, publication-eligible files and rejects hidden path components, traversal, absolute paths, URLs and symlinks. It never scans system fonts or private settings. Supported extensions are WOFF2, WOFF, TTF and OTF. Files must fit within 16 MiB. Glint checks the file header and leaves full font validation to the browser. Missing or invalid files produce a warning and a fallback. Strict builds fail on unavailable configured files.
+
+Font files use the site's ordinary public asset paths. Glint emits a font rule only when a drawing uses the face, with a content-based version in the URL. Keep private fonts outside published content, even if no drawing references them.
+
 ## Drawing formats
 
 Use a raw `.excalidraw` scene or a Markdown drawing with a JSON or compressed-json Drawing section. Glint recognizes the `.excalidraw.md` suffix and the `excalidraw-plugin` frontmatter key. Keep only one source per drawing path.
@@ -74,7 +97,7 @@ The SVG keeps shapes and labels sharp as you zoom. It uses saved arrow waypoints
 
 On interactive pages and in fullscreen, choose **Auto**, **Light**, **Dark** or **Original**. Auto uses the Boolean `excalidraw-export-dark` setting, then the saved drawing theme, then the site theme. Original uses the drawing’s explicit choice and otherwise displays the saved colors. Set `excalidraw-export-transparent: true` for a transparent background. Dark mode adjusts vector colors and paper. It respects the drawing’s SVG and bitmap inversion flags. Ordinary photos keep their colors by default.
 
-Glint bundles Excalifont, Virgil, Nunito, Lilita One, Comic Shanns and Assistant. Other families use browser fallbacks. Glint warns when a requested family is unavailable in the bundle. A supplied font name cannot initiate a remote download. The viewer preserves saved line breaks and fits overflowing text to the saved width after fonts load. Rough strokes, pressure, text metrics, dark colors and arrowheads are approximations. Custom font loading, live notes, presentations and third-party players remain unfinished. Unsupported elements show a dashed placeholder. Follow a direct page link or reload if controls are missing after client-side navigation.
+Glint bundles Excalifont, Virgil, Nunito, Lilita One, Comic Shanns and Assistant. Unmapped families use browser fallbacks. Glint warns when a requested family is unavailable in the bundle. A supplied font name cannot initiate a remote download. The viewer preserves saved line breaks and fits overflowing text to the saved width after fonts load. Rough strokes, pressure, text metrics, dark colors and arrowheads are approximations. Live notes, presentations and third-party players remain unfinished. Unsupported elements show a dashed placeholder. Follow a direct page link or reload if controls are missing after client-side navigation.
 
 The source size includes frontmatter. The decoded size applies to UTF-8 JSON. Compressed input also has a fixed dictionary ceiling of one million entries. The element count includes deleted elements. These limits apply to drawing inputs. When a Markdown file exceeds the source limit, Glint checks a bounded prefix for drawing frontmatter before allowing a larger ordinary note.
 

@@ -2167,3 +2167,104 @@ fn drawing_export_fallback_requires_opt_in_and_never_expands_a_selection() {
     assert!(page.contains("Static drawing export") && page.contains("data:image/png;base64,"));
     assert!(!page.contains("denied.invalid"));
 }
+
+#[test]
+fn drawing_custom_fonts_follow_publication_and_override_order() {
+    let p = Project::new("drawing-fonts");
+    let config = include_str!("../../../fixtures/excalidraw/custom-fonts/glint.config.yaml");
+    p.write("glint.config.yaml", config);
+    p.write(
+        "content/Type.excalidraw",
+        include_str!("../../../fixtures/excalidraw/custom-fonts/Type.excalidraw"),
+    );
+    let faces = p.0.join("content/faces");
+    fs::create_dir_all(&faces).unwrap();
+    let hand = include_bytes!("../src/units/drawing_fonts/Virgil-Regular.woff2");
+    let print = include_bytes!("../src/units/drawing_fonts/Assistant-Regular.woff2");
+    fs::write(faces.join("Hand.woff2"), hand).unwrap();
+    fs::write(faces.join("Print.woff2"), print).unwrap();
+    let build = "build --no-og";
+    p.run(build);
+    let html = p.read("public/type.excalidraw.html");
+    assert_eq!(html.matches("@font-face{font-family:GlintLocal").count(), 2);
+    assert_eq!(html.matches("font-family=\"GlintLocal").count(), 3);
+    assert!(!html.contains("FONT_SENTINEL"));
+    assert!(html.contains("/faces/hand.woff2?v="));
+    p.write(
+        "glint.config.yaml",
+        &config.replace(
+            "configuration:",
+            "configuration:\n  baseUrl: example.org/team/docs",
+        ),
+    );
+    p.run(build);
+    assert!(
+        p.read("public/type.excalidraw.html")
+            .contains("/team/docs/faces/hand.woff2?v=")
+    );
+    p.write("glint.config.yaml", config);
+    fs::write(faces.join("Hand.woff2"), print).unwrap();
+    p.run(build);
+    let changed = p.read("public/type.excalidraw.html");
+    assert_eq!(
+        changed.matches("@font-face{font-family:GlintLocal").count(),
+        1
+    );
+    fs::write(faces.join("Hand.woff2"), hand).unwrap();
+    // A duplicate stem disables discovery while the exact mapping still resolves.
+    p.write("content/faces/Hand.otf", "invalid data");
+    p.run(build);
+    let html = p.read("public/type.excalidraw.html");
+    assert_eq!(html.matches("font-family=\"GlintLocal").count(), 2);
+    p.write(
+        "glint.config.yaml",
+        &format!("{config}        Hand: faces/Print.woff2\n"),
+    );
+    p.run(build);
+    let html = p.read("public/type.excalidraw.html");
+    let family = |id: &str| {
+        html.split_once(&format!("data-element=\"{id}\""))
+            .unwrap()
+            .1
+            .split_once("font-family=\"")
+            .unwrap()
+            .1
+            .split('"')
+            .next()
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(family("configured"), family("discovered"));
+    assert_ne!(family("configured"), family("legacy"));
+    fs::create_dir_all(p.0.join("content/private")).unwrap();
+    fs::write(p.0.join("content/private/Hidden.woff2"), hand).unwrap();
+    p.write(
+        "glint.config.yaml",
+        &config.replace("faces/Hand.woff2", "private/Hidden.woff2"),
+    );
+    p.run(build);
+    let html = p.read("public/type.excalidraw.html");
+    assert!(!html.contains("/private/hidden.woff2"));
+    assert_eq!(html.matches("font-family=\"GlintLocal").count(), 1);
+    assert!(!p.0.join("public/private/hidden.woff2").exists());
+    p.write(
+        "glint.config.yaml",
+        &config
+            .replace("    fonts:", "    build:\n      strict: true\n    fonts:")
+            .replace("faces/Hand.woff2", "faces/Hand.otf"),
+    );
+    assert!(p.fails(build).contains("invalid font file"));
+    for invalid in [
+        "../outside.ttf",
+        "/outside.woff",
+        ".obsidian/fonts/font.woff2",
+        "https://example.org/remote.ttf",
+        "faces/script.js",
+    ] {
+        p.write(
+            "glint.config.yaml",
+            &config.replace("faces/Hand.woff2", invalid),
+        );
+        assert!(p.fails(build).contains("fonts.families"));
+    }
+}

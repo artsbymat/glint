@@ -1,0 +1,11 @@
+configuration:
+  pageTitle: Local drawing fonts
+  ignorePatterns: [private]
+plugins:
+  obsidian-plugin-excalidraw:
+    enabled: true
+    fonts:
+      directory: faces
+      families:
+        "4": faces/Hand.woff2
+        "org.example:Print": faces/Print.woff2
