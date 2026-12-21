@@ -812,9 +812,8 @@ pub fn subset(scene: &mut Value, fragment: &str) -> Result<()> {
     Ok(())
 }
 
-// Apply the same invert and hue rotation as the vector layer to the
-// paper alone. Applying a filter to the root would also recolor photos.
-fn night_paper(bg: &str) -> String {
+// Round the inversion before rotating hue, as in the pinned SVG exporter.
+fn night_color(bg: &str) -> String {
     let Some(hex) = bg.strip_prefix('#') else {
         return "transparent".into();
     };
@@ -823,10 +822,12 @@ fn night_paper(bg: &str) -> String {
     } else {
         hex.to_owned()
     };
-    let channel = |i| f64::from(u8::from_str_radix(&full[i..i + 2], 16).unwrap());
+    let channel = |i| {
+        (0.93 * 255. - 0.86 * f64::from(u8::from_str_radix(&full[i..i + 2], 16).unwrap())).round()
+    };
     let (r, g, b) = (channel(0), channel(2), channel(4));
     let l = 0.213 * r + 0.715 * g + 0.072 * b;
-    let night = |v: f64| (0.93 * 255. + 0.86 * (v - 2. * l)).round() as u8;
+    let night = |v: f64| (2. * l - v).round() as u8;
     format!(
         "#{:02x}{:02x}{:02x}{}",
         night(r),
@@ -1288,34 +1289,159 @@ fn arrowhead(svg: &mut String, head: &Value, (x, y): Point, (u, v): Point, strok
 }
 
 fn ink(svg: &mut String, el: &Value, points: &[Point], stroke: &str, sw: f64) -> Result<()> {
-    let mut previous = None;
+    // Smooth the centerline first. Each side is then a continuous quadratic
+    // spline through the pressure offsets, with semicircles at the tips.
+    let constant = el["strokeOptions"]["variability"] == "constant";
+    let simulated = el["simulatePressure"]
+        .as_bool()
+        .unwrap_or(!el["pressures"].is_array());
+    let step = 1. - 0.85 * num(&el["strokeOptions"]["streamline"], 0.5).clamp(0., 1.);
     let mut pressure = 0.5;
-    for (i, (x, y)) in points.iter().copied().enumerate() {
-        let (u, v) = previous.unwrap_or((x, y));
-        if el["simulatePressure"] == false
-            || (el["simulatePressure"].is_null() && el["pressures"].is_array())
-        {
-            pressure = num(&el["pressures"][i], pressure).clamp(0., 1.);
+    let mut center = points[0];
+    let mut samples = Vec::with_capacity(points.len());
+    for (i, &(x, y)) in points.iter().enumerate() {
+        let (dx, dy) = (x - center.0, y - center.1);
+        if simulated {
+            pressure += 0.25 * (1. / (1. + dx.hypot(dy) / (sw + 1.) / 4.) - pressure);
         } else {
-            pressure += 0.25 * (1. / (1. + (x - u).hypot(y - v) / (sw + 1.) / 4.) - pressure);
+            pressure = num(&el["pressures"][i], pressure).clamp(0., 1.);
         }
-        // Match the fork's constant pen factor and sine pressure response.
-        let width = if el["strokeOptions"]["variability"] == "constant" {
-            sw * 1.4
+        let radius = if constant {
+            sw * 0.7
         } else {
             sw * 4.25 * ((0.2 + 0.6 * pressure) * std::f64::consts::FRAC_PI_2).sin()
         };
+        let t = if i + 1 == points.len() { 1. } else { step };
+        center = (center.0 + dx * t, center.1 + dy * t);
+        if i == 0 || dx.hypot(dy) > 0.001 {
+            samples.push((center, radius));
+        }
+    }
+    let last = samples.len() - 1;
+    if last == 0 {
+        let ((x, y), r) = samples[0];
         write!(
             svg,
-            r#"<path stroke="{stroke}" stroke-width="{width:.3}" d="M{u} {v}L{x} {y}"/>"#
+            r#"<circle cx="{x}" cy="{y}" r="{r}" stroke="none" fill="{stroke}"/>"#
         )
         .unwrap();
+        return Ok(());
+    }
+    let edge = |i: usize, side: f64| {
+        let ((x, y), r) = samples[i];
+        let (u, v) = samples[i.saturating_sub(1)].0;
+        let (a, b) = samples[(i + 1).min(last)].0;
+        let (dx, dy) = (a - u, b - v);
+        let k = side * r / dx.hypot(dy).max(0.0001);
+        (x + dy * k, y - dx * k)
+    };
+    let (x, y) = edge(0, 1.);
+    write!(
+        svg,
+        r#"<path stroke="none" fill="{stroke}" d="M{x:.2} {y:.2}"#
+    )
+    .unwrap();
+    for side in [1., -1.] {
+        let index = |i: usize| if side > 0. { i } else { last - i };
+        for i in 0..last {
+            let (x, y) = edge(index(i), side);
+            let (u, v) = edge(index(i + 1), side);
+            write!(
+                svg,
+                "Q{x:.2} {y:.2} {:.2} {:.2}",
+                (x + u) / 2.,
+                (y + v) / 2.
+            )
+            .unwrap();
+        }
+        let end = index(last);
+        let (x, y) = edge(end, side);
+        let (u, v) = edge(end, -side);
+        let r = samples[end].1;
+        write!(svg, "L{x:.2} {y:.2}A{r:.2} {r:.2} 0 0 1 {u:.2} {v:.2}").unwrap();
         if svg.len() > LIMIT * 2 {
             return Err("preview too large");
         }
-        previous = Some((x, y));
     }
+    svg.push_str(r#"Z"/>"#);
     Ok(())
+}
+
+// The pinned renderer advances the seed for both passes of each edge
+// before generating the independently perturbed solid fill.
+fn sketch_polygon(
+    svg: &mut String,
+    corners: [Point; 4],
+    seed: u32,
+    rough: f64,
+    solid: bool,
+    fill: bool,
+) {
+    let mut state = if seed == 0 { 1 } else { seed };
+    let mut sample = || {
+        state = state.wrapping_mul(48271) & 0x7fff_ffff;
+        state as f64 / 2147483648.
+    };
+    let mut outline = String::new();
+    for i in 0..4 {
+        let (x, y) = corners[i];
+        let (u, v) = corners[(i + 1) % 4];
+        let (dx, dy) = (u - x, v - y);
+        let length = dx.hypot(dy);
+        let gain = rough
+            * if length < 200. {
+                1.
+            } else if length > 500. {
+                0.4
+            } else {
+                1.233334 - length * 0.0016668
+            };
+        for pass in 0..if solid { 2 } else { 1 } {
+            let span = 0.2 * (1. + sample());
+            let mut jitter = |radius: f64| gain * radius * (2. * sample() - 1.);
+            let (bx, by) = (x + jitter(dy / 100.), y + jitter(-dx / 100.));
+            let radius = (length / 10.).min(2.) / (1 + pass) as f64;
+            let endpoint = if rough >= 2. { radius } else { 0. };
+            let mut offset = |r| if r == 0. { 0. } else { jitter(r) };
+            write!(
+                outline,
+                "M{:.2} {:.2}C",
+                x + offset(endpoint),
+                y + offset(endpoint)
+            )
+            .unwrap();
+            for t in [span, span * 2.] {
+                write!(
+                    outline,
+                    "{:.2} {:.2} ",
+                    bx + t * dx + offset(radius),
+                    by + t * dy + offset(radius)
+                )
+                .unwrap();
+            }
+            write!(
+                outline,
+                "{:.2} {:.2}",
+                u + offset(endpoint),
+                v + offset(endpoint)
+            )
+            .unwrap();
+        }
+    }
+    if fill {
+        svg.push_str(r#"<path stroke="none" fill-rule="evenodd" d="M"#);
+        for (x, y) in corners {
+            write!(
+                svg,
+                "{:.2} {:.2} ",
+                x + rough * (4. * sample() - 2.),
+                y + rough * (4. * sample() - 2.)
+            )
+            .unwrap();
+        }
+        svg.push_str(r#"Z"/>"#);
+    }
+    write!(svg, r#"<path fill="none" d="{outline}"/>"#).unwrap();
 }
 
 // Round only the joins, keeping the serialized endpoints and elbow runs intact.
@@ -1525,6 +1651,13 @@ pub fn render_with_fonts(
         if let Some(f) = frame {
             frame_clip(&mut svg, f)
         }
+        let title = el["name"].as_str().filter(|name| {
+            !name.is_empty()
+                && matches!(kind, "frame" | "magicframe")
+                && !selected
+                && enabled
+                && settings["name"] != false
+        });
         let mut include = |u: f64, v: f64| {
             if frame.is_some() {
                 return;
@@ -1553,6 +1686,12 @@ pub fn render_with_fonts(
             let (dx, dy) = (extent(a * cos, b * sin), extent(a * sin, b * cos));
             include(a - dx, b - dy);
             include(a + dx, b + dy);
+            if title.is_some() {
+                for u in [0., w] {
+                    let (u, v) = rotate((u, -20.5), (a, b), angle);
+                    include(u, v);
+                }
+            }
         }
         let stroke = color(&el["strokeColor"], "#1e1e1e");
         let fill = color(&el["backgroundColor"], "transparent");
@@ -1563,7 +1702,14 @@ pub fn render_with_fonts(
             Some("dotted") => "2 4",
             _ => "none",
         };
-        let rough = num(&el["roughness"], 0.).clamp(0., 3.);
+        let polygon = matches!(kind, "diamond" | "rectangle");
+        let mut rough = num(&el["roughness"], if polygon { 1. } else { 0. }).clamp(0., 3.);
+        if polygon
+            && (w.min(h) < 20. || w.max(h) < 50.)
+            && !(w.min(h) >= 15. && el["roundness"].is_object())
+        {
+            rough /= if w.max(h) < 10. { 3. } else { 2. };
+        }
         let seed = el["seed"].as_i64().unwrap_or(1) as u32;
         let radius = if el["roundness"].is_object() || el["elbowed"] == true {
             num(
@@ -1590,13 +1736,30 @@ pub fn render_with_fonts(
                     .as_bool()
                     .unwrap_or(custom["pdfPageViewProps"].is_object())
             };
-        let vector =
-            if kind == "video" || (kind == "image" && !invert_image) || nested.contains_key(&index)
-            {
-                ""
-            } else {
-                " class=\"drawing-vector\""
-            };
+        let patterned = matches!(kind, "rectangle" | "ellipse" | "diamond" | "line")
+            && fill != "transparent"
+            && matches!(
+                el["fillStyle"].as_str(),
+                Some("hachure" | "cross-hatch" | "zigzag")
+            );
+        let fill = if kind == "text" { stroke } else { fill };
+        let paint;
+        let vector = if !patterned && (polygon || matches!(kind, "text" | "ellipse")) {
+            let paint_fill = fill;
+            paint = format!(
+                r#" style="stroke:light-dark({stroke},{});fill:light-dark({paint_fill},{})""#,
+                night_color(stroke),
+                night_color(paint_fill)
+            );
+            &paint
+        } else if kind == "video"
+            || (kind == "image" && !invert_image)
+            || nested.contains_key(&index)
+        {
+            ""
+        } else {
+            " class=\"drawing-vector\""
+        };
         let id = element_id(el).unwrap_or("");
         let href = el["link"].as_str().and_then(&mut link);
         if let Some(url) = &href {
@@ -1608,13 +1771,7 @@ pub fn render_with_fonts(
             write!(svg, r#"<a href="{}"{target}>"#, esc(url)).unwrap();
         }
         write!(svg,r#"<g data-element="{id}" transform="translate({x} {y}) rotate({} {a} {b})" opacity="{opacity}" stroke="{stroke}" fill="{fill}" stroke-width="{sw}" stroke-dasharray="{dash}" stroke-linejoin="round" stroke-linecap="round"{vector}>"#,angle.to_degrees()).unwrap();
-        if matches!(kind, "rectangle" | "ellipse" | "diamond" | "line")
-            && fill != "transparent"
-            && matches!(
-                el["fillStyle"].as_str(),
-                Some("hachure" | "cross-hatch" | "zigzag")
-            )
-        {
+        if patterned {
             let style = el["fillStyle"].as_str().unwrap();
             let gap = (sw * 4.).max(4.);
             let pattern = format!("glint-{style}-{}-{}", &fill[1..], sw.to_bits());
@@ -1673,19 +1830,11 @@ pub fn render_with_fonts(
             }
             "frame" | "magicframe" => {
                 if !selected && enabled && settings["outline"] != false {
-                    write!(svg,r##"<rect width="{w}" height="{h}" rx="6" fill="none" stroke="#adb5bd" stroke-width="1"/>"##).unwrap();
+                    write!(svg,r##"<rect width="{w}" height="{h}" rx="8" fill="none" stroke="{}" stroke-width="1"/>"##,color(&custom["frameColor"]["stroke"],"#d4d4d4")).unwrap();
                 }
-                if !selected
-                    && enabled
-                    && settings["name"] != false
-                    && let Some(name) = el["name"].as_str()
-                {
-                    write!(
-                        svg,
-                        r##"<text y="-4" fill="#495057" stroke="none" font-size="12">{}</text>"##,
-                        esc(name)
-                    )
-                    .unwrap();
+                if let Some(name) = title {
+                    let ink = color(&custom["frameColor"]["nameColor"], "#7a7a7a");
+                    write!(svg,r#"<text y="-7.9697265625" fill="{ink}" stroke="none" font-size="14" font-family="Helvetica, sans-serif">{}</text>"#,esc(name)).unwrap();
                 }
             }
             "rectangle" if rough == 0. => {
@@ -1701,15 +1850,27 @@ pub fn render_with_fonts(
             }
             "diamond" | "rectangle" => {
                 let corners = if kind == "diamond" {
-                    [(a, 0.), (w, b), (a, h), (0., b)]
+                    let (mx, my) = ((a.floor() + 1.).min(w), (b.floor() + 1.).min(h));
+                    [(mx, 0.), (w, my), (mx, h), (0., my)]
                 } else {
                     [(0., 0.), (w, 0.), (w, h), (0., h)]
                 };
-                let d = path_data(&corners, radius, true, seed, rough);
-                write!(svg, r#"<path d="{d}"/>"#).unwrap();
-                if rough > 0. {
-                    let d = path_data(&corners, radius, true, seed.wrapping_add(13), rough);
-                    write!(svg, r#"<path fill="none" d="{d}"/>"#).unwrap();
+                if rough > 0. && radius == 0. {
+                    sketch_polygon(
+                        &mut svg,
+                        corners,
+                        seed,
+                        rough,
+                        dash == "none",
+                        fill != "transparent",
+                    );
+                } else {
+                    let d = path_data(&corners, radius, true, seed, rough);
+                    write!(svg, r#"<path d="{d}"/>"#).unwrap();
+                    if rough > 0. {
+                        let d = path_data(&corners, radius, true, seed.wrapping_add(13), rough);
+                        write!(svg, r#"<path fill="none" d="{d}"/>"#).unwrap();
+                    }
                 }
             }
             "note" => {
@@ -1766,6 +1927,21 @@ pub fn render_with_fonts(
                     _ => ("start", 0.),
                 };
                 let label = el["text"].as_str().unwrap_or("");
+                use unicode_bidi::{BidiClass, bidi_class};
+                let rtl = label
+                    .chars()
+                    .find_map(|c| match bidi_class(c) {
+                        BidiClass::L => Some(false),
+                        BidiClass::R | BidiClass::AL => Some(true),
+                        _ => None,
+                    })
+                    .unwrap_or(false);
+                let direction = if rtl { "rtl" } else { "ltr" };
+                let anchor = match (rtl, anchor) {
+                    (true, "start") => "end",
+                    (true, "end") => "start",
+                    _ => anchor,
+                };
                 // A visible markup example is literal SVG text. Keep it out of
                 // search snippets that may be consumed as HTML by other clients.
                 if !label.contains('<') {
@@ -1787,7 +1963,7 @@ pub fn render_with_fonts(
                     if svg.len() > LIMIT * 2 {
                         return Err("preview too large");
                     }
-                    write!(svg,r#"<text x="{tx}" y="{}" text-anchor="{anchor}" font-size="{size}" font-family="{family}" fill="{stroke}" stroke="none" xml:space="preserve" unicode-bidi="plaintext"{fit}>{}</text>"#,offset+size*font.center+(i as f64+0.5)*line,esc(row)).unwrap();
+                    write!(svg,r#"<text x="{tx}" y="{}" text-anchor="{anchor}" font-size="{size}" font-family="{family}" fill="inherit" stroke="none" xml:space="preserve" direction="{direction}"{fit}>{}</text>"#,offset+size*font.center+(i as f64+0.5)*line,esc(row)).unwrap();
                 }
             }
             "freedraw" if !points.is_empty() => ink(&mut svg, el, points, stroke, sw)?,
@@ -1832,7 +2008,7 @@ pub fn render_with_fonts(
         return Err("no visible elements");
     }
     let bg = color(&scene["appState"]["viewBackgroundColor"], "#ffffff");
-    let night = night_paper(bg);
+    let night = night_color(bg);
     let theme = match scene["appState"]["theme"].as_str() {
         Some("dark") => "dark",
         Some("light") => "light",
@@ -2241,6 +2417,21 @@ mod tests {
         assert!(!preview.svg.contains("<script>"));
         assert!(!font_header("x.ttf", b"invalid"));
         assert!(!font_header("x.woff2", &[0; 64]));
+    }
+
+    #[test]
+    fn exported_paint_and_geometry_match_pinned_fixtures() {
+        assert_eq!(night_color("#ffd8a8"), "#4c2b01");
+        assert_eq!(night_color("#1e1e1e"), "#d3d3d3");
+        assert_eq!(night_color("#fff8"), "#12121288");
+        let scene = serde_json::json!({"elements":[
+            {"type":"diamond","width":170,"height":130,"backgroundColor":"#ffd8a8"},
+            {"type":"text","text":"مرحبا","textAlign":"left"}
+        ]});
+        let svg = render(&scene, |_| None).unwrap().svg;
+        assert!(svg.contains("M86.00 0.00C103.11 13.99 118.73 27.39 170.00 66.00"));
+        assert!(svg.contains("M85.53 0.23 168.11 65.71"));
+        assert!(svg.contains(r#"direction="rtl""#) && svg.contains(r#"text-anchor="end""#));
     }
 
     #[test]

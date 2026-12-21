@@ -17,7 +17,7 @@ Implementation is in progress. Use [SPEC.md](SPEC.md) as the acceptance contract
 ## M2 · Visual renderer (after M1, Q42–Q61)
 
 - [ ] Implement shapes, arrows, text, fonts, images, pressure, frames, clipping, link indicators, themes, CSS isolation, resolution scaling and safe fallbacks.
-- [ ] Compare identical upstream scenes at fixed viewport, zoom, fonts, pixel ratio and theme. Verify geometry and compare screenshots for both themes. Calibrate tolerances for rasterization and antialiasing only. Record upstream provenance and inspect differences manually.
+- [ ] Compare identical upstream scenes at fixed viewport, zoom, fonts, pixel ratio and theme. Verify geometry and compare screenshots for both themes. Calibrate tolerances for rasterization and antialiasing only. Record upstream provenance and inspect differences manually. See [paired comparisons](#m2-paired-comparisons).
 
 ## M3 · Viewer and embedding (after M2, Q9–Q41, Q71, Q94–Q96)
 
@@ -128,10 +128,27 @@ node rust/excalidraw-test.mjs "$site" "$MAP_REFERENCE_SVG"
 - The SVG projection draws seeded outlines, patterned fills, rounded joins, elbow paths, two-ended arrowheads, variable-width ink, multiline labels, link badges, note cards and cropped or flipped rasters. Frame members use rotated SVG viewports. The clipped frame selector keeps the selected frame geometry without publishing its label or link.
 - Scoped viewer CSS and the page and fullscreen theme selector retain the same SVG and camera. Vector geometry scales through the viewBox. Raster images keep their source dimensions within the M1 limits.
 - Linux checks include Cargo unit and application tests, the offline guard and `rust/excalidraw-test.mjs` with Playwright Chromium at device scale 2. [Visual fixture](../../../fixtures/excalidraw/content/Visual.excalidraw) exercises frame hit testing, multiline text, changing stroke widths, elbow geometry and local theme switching after zoom.
-- Keep M2 open pending upstream comparisons. Seeded paths, pressure, labels, dark colors and fallback fonts approximate upstream output. Remaining built-in font families, advanced SVG, exact curve routing and the browser matrix remain open. The placeholder path never inserts raw vault SVG.
+- Keep M2 open pending broader upstream coverage and the remaining visual differences. Seeded paths, pressure, labels, dark colors and fallback fonts approximate upstream output. Remaining built-in font families, advanced SVG, exact curve routing and the browser matrix remain open. The placeholder path never inserts raw vault SVG.
 - The [font fixture](../../../fixtures/excalidraw/content/Fonts.excalidraw.md) verifies five additional families, the dark export setting and per-image SVG theme exceptions. See the [upstream audit](UPSTREAM.md) for the package integrity, metrics and licenses. Static SVG projection rejects active and external content. The opt-in export fallback checks same-directory SVG then PNG and never substitutes a full export for a failed selection. The customization suite covers disabled behavior, both formats and partial selection failure.
 
 - [Bindings fixture](../../../fixtures/excalidraw/content/Bindings.excalidraw) checks modern fixed-point endpoints, orthogonal waypoints, label placement and viewport bounds in Chromium. Rust tests cover rotated targets, missing targets, inside and orbit modes, and distance-based labels. The projection preserves saved endpoints for legacy bindings and rotated arrows. Orbit intersections approximate rounded corners and labels use polyline lengths.
 - [Motion fixture](../../../fixtures/excalidraw/content/Motion.excalidraw.md) uses synthetic FFmpeg test patterns. The renderer decodes bounded GIF and WebP frame sequences, writes a PNG poster and rebuilds motion with the png 0.18 encoder. Rust tests decode the resulting APNG, compare the first and last frames, check metadata removal and force poster fallback. Chromium tests toggle reduced motion, verify local WebM playback only after activation and check that zoom and theme changes preserve playback position. MP4 playback and other browsers remain unverified.
 
 - [Custom font fixture](../../../fixtures/excalidraw/custom-fonts) covers numeric family 4, directory discovery, provider aliases and an unmapped URL. Run `node rust/excalidraw-font-test.mjs` from the repository root after building the debug CLI. It copies two licensed WOFF2 faces into a temporary project and verifies both fonts load in Chromium without JavaScript. The Rust customization test checks subpaths, explicit overrides, ambiguous filenames, ignored files, invalid settings, strict failures and content changes. Browser testing of other font formats remains open.
+
+### M2 paired comparisons
+
+The installed Obsidian Excalidraw plugin 2.30.1 exported Map and Visual in light and dark mode with 16 units of padding, backgrounds enabled and inline fonts. See [reproduction steps](UPSTREAM.md#paired-visual-exports). Linux Chromium 160.0.8195.19 used a 1024 × 768 viewport, 100% zoom and a device pixel ratio of 2. Each SVG was rasterized at its own natural dimensions with the same origin. Duplicate reference renders were pixel-identical, so the measurements below count every RGB difference.
+
+| Scene | Pixels | Changed before (98275eb) | Changed after | Changed with identical font files |
+| --- | ---: | ---: | ---: | ---: |
+| Map light | 130,896 | 5,231 | 430 | 167 |
+| Map dark | 130,896 | 45,368 | 430 | 164 |
+| Visual light | 231,200 | 59,094 | 28,022 | 27,884 |
+| Visual dark | 231,200 | 59,064 | 28,500 | 28,375 |
+
+The control replaces the reference's per-export Excalifont subset with Glint's bundled subsets. Its figures are separate measurements. Font substitution and geometry differences have no tolerance allowance.
+
+- Map measures 202 × 162 CSS pixels. Both diamond paths match the reference vertices and Bézier controls. Manual inspection localized the remaining visible differences to the text.
+- Visual now measures 272 × 212.5 CSS pixels. Including the frame title recovered the missing 20.5 units above the frame. Its border position, dimensions and radius match the reference. The mixed Arabic and emoji line follows the label's base direction. A smooth pressure outline replaces the visible joins. The largest remaining difference is the regular hatch pattern inside the clipped rounded rectangle. Arrow curves, tips and the freehand outline also differ.
+- Bindings returned a plugin load diagnostic and a missing label during the initial export attempt. It remains covered by the Glint geometry tests and excluded from these pixel results. Other scenes and browser engines still need paired references.

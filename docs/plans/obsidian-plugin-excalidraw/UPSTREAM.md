@@ -53,3 +53,18 @@ The SHA-512 of the cached 0.18.155 renderer tarball matched the integrity field 
 Cascadia and Liberation Sans remain browser fallbacks because their embedded terms require further review. Xiaolai is outside this bundle. Local mappings use the fork’s saved numeric ID 4 and provider-qualified strings as lookup keys. No provider code runs and no remote fonts are fetched by the viewer.
 
 The Rust renderer uses the published metrics in `common/src/font-metadata.ts`, the marker dimensions from `element/src/bounds.ts` and stroke factors from `element/src/shape.ts` in the pinned package's development source maps. The [renderer notice](../../../rust/app/src/units/drawing_fonts/Excalidraw-MIT.txt) accompanies the bundle. The generated paths and pressure approximation still require comparison with Obsidian exports.
+
+### Paired visual exports
+
+Use the Obsidian CLI with the synthetic `fixtures/excalidraw` vault open as `excalidraw` and the pinned plugin enabled. Run at the repository root with Playwright Chromium available. The CLI is used only for development exports. Keep the work directory outside the checkout.
+
+```sh
+work=$(mktemp -d)
+cargo build --offline --locked --manifest-path rust/app/Cargo.toml
+rust/app/target/debug/glint build --no-og -d fixtures/excalidraw/content -c fixtures/excalidraw/glint.config.yaml -o "$work/site"
+node rust/excalidraw-compare.mjs "$work/site" "$work/comparison" --export
+```
+
+The harness checks the exact vault path and plugin version before calling `ExcalidrawAutomate.createSVG` on the two fixtures. It records the [version pins](upstream.lock.json) and SHA-256 hashes of the fixtures and four exports in `reference.json`. Remove `--export` to reuse those files with a new build. A missing or changed input requires fresh exports. Each PNG shows the plugin output on the left, Glint in the center and the maximum absolute channel difference in red on the right. The harness writes `results.json` and checks viewport sizes, Map path coordinates and Visual frame geometry. Pixel counts are diagnostics. See the [inspection notes](TODO.md#m2-paired-comparisons).
+
+The seeded polygon projection follows the pinned renderer's bundled sloppy generator and the diamond coordinates in `element/src/bounds.ts`. The existing Excalidraw MIT notice accompanies the distribution. Solid shape and text colors use the two rounding stages in `common/src/colors.ts`. The renderer derives the base direction once per label with unicode-bidi 0.3.18.

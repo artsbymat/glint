@@ -141,12 +141,17 @@ try {
   await theme.selectOption("original")
   assert.equal(await paper(), "rgb(255, 255, 255)")
   await viewers.getByRole("button", {name:"Fit drawing"}).click()
-  assert.equal(await root.getAttribute("viewBox"), "-16 -16 272 192")
+  assert.equal(await root.getAttribute("viewBox"), "-16 -36.5 272 212.5")
   assert.equal(await root.locator('[data-element="copy"] text').count(), 2)
   assert.equal(await root.locator('[data-element="turn"] circle').count(), 1)
   assert.ok(await root.locator('[data-element="turn"] path').first().evaluate(p => p.getAttribute("d").includes("Q")))
-  const widths = await root.locator('[data-element="pen"] path').evaluateAll(nodes => nodes.map(n => Number(n.getAttribute("stroke-width"))))
-  assert.ok(widths[1] < widths[3])
+  const pen = root.locator('[data-element="pen"] path')
+  assert.ok(await pen.evaluate(path => {
+    // The held end is wider than the light start of the stroke.
+    const width = x => Array.from({length: 61}, (_, i) => i - 30)
+      .filter(y => path.isPointInFill(new DOMPoint(x, y))).length
+    return width(0) > 0 && width(0) < width(85)
+  }))
   assert.ok(await root.locator('[data-element="stripe"]').evaluate(g => {
     const hit = x => {
       const p = new DOMPoint(x, 45).matrixTransform(g.getScreenCTM())
