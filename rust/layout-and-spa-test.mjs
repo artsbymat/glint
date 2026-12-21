@@ -84,6 +84,28 @@ try {
     !window.originalCanonical.isConnected &&
     document.head.querySelector('link[rel="canonical"]').getAttribute("href").endsWith("/second"),
   ), "SPA preserves the external node and replaces page metadata");
+  await page.locator(".mermaid-diagram .expand-button").click();
+  const diagram = page.locator("#mermaid-container.active .mermaid-content svg");
+  const bounds = async () => {
+    await diagram.evaluate(async (svg) => {
+      await Promise.all(svg.parentElement.getAnimations().map((animation) => animation.finished));
+    });
+    const box = await diagram.boundingBox();
+    assert.ok(box, "The expanded Mermaid diagram is visible");
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2, width: box.width };
+  };
+  const initial = await bounds();
+  for (const [label, direction] of [["Zoom in", 1], ["Zoom out", -1], ["Zoom out", -1]]) {
+    const before = await bounds();
+    await page.getByRole("button", { name: label }).click();
+    const after = await bounds();
+    assert.ok(direction * (after.width - before.width) > 1, `${label} changes the diagram size`);
+    assert.ok(
+      Math.abs(after.x - initial.x) < 1 && Math.abs(after.y - initial.y) < 1,
+      `${label} keeps the diagram centered (shift: ${after.x - initial.x}, ${after.y - initial.y})`,
+    );
+  }
+  await page.keyboard.press("Escape");
   await page.locator("main").getByRole("link", { name: "Return to the example" }).click();
   await page.waitForFunction(() => document.title.includes("Layout example"));
   assert.ok(await page.evaluate(() =>

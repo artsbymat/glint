@@ -832,6 +832,26 @@ pub fn emit_component_resources_portable(
                     "mountAsync:r})=>r(t,e)",
                     "mountAsync:r})=>r(t,e,{zoom:false})",
                 );
+                // The content fills the dialog width, but zoom should pivot on the SVG.
+                renamed = renamed
+                    .replace(
+                        "function L(t,e,n,i,r,a){let o=Math.min(Math.max(e+n,r),a),l=i.width/2/e,c=i.height/2/e,d=o-e;return{pan:{x:t.x-l*d,y:t.y-c*d},scale:o}}",
+                        r#"function L(pan, scale, delta, content, minScale, maxScale) {
+  const nextScale = Math.min(Math.max(scale + delta, minScale), maxScale);
+  const svg = content.querySelector("svg").getBoundingClientRect();
+  const origin = content.getBoundingClientRect();
+  // Use the displayed scale to recover the SVG's local center during a transition.
+  const displayedScale = new DOMMatrixReadOnly(getComputedStyle(content).transform).a;
+  const centerX = (svg.left - origin.left + svg.width / 2) / displayedScale;
+  const centerY = (svg.top - origin.top + svg.height / 2) / displayedScale;
+  const change = nextScale - scale;
+  return {
+    pan: { x: pan.x - centerX * change, y: pan.y - centerY * change },
+    scale: nextScale,
+  };
+}"#,
+                    )
+                    .replace("this.content.getBoundingClientRect(),n=L(", "this.content,n=L(");
             }
             if renamed != text {
                 if path.starts_with("static/resource-style-")
