@@ -21,6 +21,8 @@ plugins:
     enabled: true
     interaction: true
     fullscreen: true
+    embed:
+      maxDepth: 8
     build:
       strict: false
     limits:
@@ -46,11 +48,28 @@ Both `# Drawing` and `## Drawing` headings are recognized. Older files can conta
 
 Embed the drawing in a note with `![[Flow.excalidraw]]`. Use `![[Flow.excalidraw|static]]` for a preview without controls. Open the dedicated page through the link below the embed. Focus an inline drawing before using the wheel. Drag the background to pan. Use the zoom buttons or the + and - keys. Press 0 to fit the drawing. Standalone camera state lasts for the browser session.
 
+## Local references and selections
+
+Glint looks for a local reference beside its source first. Use `../images/Badge.png` for a relative path or `/images/Badge.png` to start at the vault root. A short name must be unique when there is no local match. Paths that escape the vault and ambiguous matches are rejected. An invalid Embedded Files reference suppresses the cached image for that ID.
+
+A drawing can include a note heading or block with `![[Note#Visible]]` or `![[Note#^focus]]`. The preview uses plain text. Nested drawings and Canvas file and text nodes use static previews. Repeating the same reference in separate elements is supported. Glint stops a branch when it revisits an ancestor or exceeds `embed.maxDepth` (default 8, range 1–32). Failed references normally produce a warning and a placeholder. Use `build.strict` to fail the build.
+
+To select part of a published drawing, append a selector inside the embed.
+
+| Example | Included content |
+| --- | --- |
+| `![[Flow.excalidraw#^a]]` | Element with ID a |
+| `![[Flow.excalidraw#^group=a]]` | Outermost group containing a |
+| `![[Flow.excalidraw#frame=First]]` | Direct members of the named frame |
+| `![[Flow.excalidraw#^area=a]]` | Elements inside the axis-aligned bounds of a |
+
+Glint selects elements before expanding their dependencies. A missing or ambiguous selector never falls back to the whole drawing. The clippedframe selector currently uses frame membership without pixel clipping.
+
 ## Offline operation and limitations
 
 The executable includes the SVG generator and controls. A local drawing needs no external renderer, browser process or package manager during build. Without JavaScript the SVG remains visible. External links still require a network connection.
 
-This preview approximates common shapes, lines, strokes, text and raster images. It bundles Excalifont for default handwriting and as a substitute for Virgil. Other families use browser fallbacks. Linked website embeds appear as clickable cards without loading the remote page. Custom drawing fonts, exact rough strokes, theme conversion, presentations, partial selections, live embedded notes, nested drawings and interactive media are unfinished. Unsupported elements may appear as dashed boxes. Follow a direct page link or reload if controls are missing after client-side navigation.
+This preview approximates common shapes, lines, strokes, text and raster images. It bundles Excalifont for default handwriting and as a substitute for Virgil. Other families use browser fallbacks. Linked website embeds appear as clickable cards without loading the remote page. Custom drawing fonts, exact rough strokes, theme conversion, presentations, exact clipping, live embedded notes and interactive media are unfinished. Unsupported elements may appear as dashed boxes. Follow a direct page link or reload if controls are missing after client-side navigation.
 
 The source size includes frontmatter. The decoded size applies to UTF-8 JSON. Compressed input also has a fixed dictionary ceiling of one million entries. The element count includes deleted elements. These limits apply to drawing inputs. When a Markdown file exceeds the source limit, Glint checks a bounded prefix for drawing frontmatter before allowing a larger ordinary note.
 
@@ -58,6 +77,6 @@ Malformed scenes normally produce a warning and a placeholder. Oversized sources
 
 ## Publication
 
-Review generated output before deployment. Treat every visible part of a published drawing as public, including inline images. Partial references do not restrict access. Keep private drawings and attachments outside the published source tree until publication checks for all dependency types are complete. The viewer resolves supported Obsidian open links internally and does not invoke the app.
+Review generated output before deployment. Treat every visible part of a published drawing as public, including inline images. A selection leaves the full published page accessible. It cannot grant access to an unpublished source. The resolver excludes unlisted and password-protected notes. Inline images without a traceable source inherit the drawing’s visibility. Keep private drawings and attachments outside the published source tree until publication checks for all dependency types are complete. The viewer resolves supported Obsidian open links internally and does not invoke the app.
 
 Disabling the plugin restores Glint's existing behavior, which can copy raw drawing assets and process drawing Markdown as ordinary notes. Remove such sources from published content before disabling the plugin.

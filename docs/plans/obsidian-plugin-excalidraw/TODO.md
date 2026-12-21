@@ -11,7 +11,7 @@ Implementation is in progress. Use [SPEC.md](SPEC.md) as the acceptance contract
 ## M1 · Input and trust boundaries (after M0, Q24–Q41, Q62–Q78, Q118–Q121)
 
 - [x] Add opt-in config and validate precedence, invalid options and disabled behavior. Implement bounded format detection, decompression, legacy parsing and contextual diagnostics. See [M1 input checks](#m1-input-checks).
-- [ ] Resolve assets and transclusions with path confinement, publication checks, safe partial subsets, ambiguity handling, cycle detection and depth limits. Test repeated siblings and cross-format cycles.
+- [x] Resolve assets and transclusions with path confinement, publication checks, safe partial subsets, ambiguity handling, cycle detection and depth limits. Test repeated siblings and cross-format cycles.
 - [ ] Build sanitized viewer data. Verify forbidden content is absent from every artifact using synthetic sentinel strings. Test malicious HTML, SVG, links, malformed data, oversized input, traversal, symlinks and denied remote requests.
 
 ## M2 · Visual renderer (after M1, Q42–Q61)
@@ -107,3 +107,10 @@ node rust/excalidraw-test.mjs "$site" "$MAP_REFERENCE_SVG"
 - Unit tests cover exact headings, BOM and CRLF, malformed fences, missing and incorrect types, element limits, malformed dictionary data, truncated payloads and UTF-8 byte boundaries. CLI tests cover disabled behavior, unknown and invalid options, override order, warnings versus strict errors, and oversized frontmatter-identified drawings alongside a longer ordinary note.
 - Default ceilings are 16 MiB per source, 16 MiB decoded JSON, 100,000 elements and one million dictionary entries. The first three can be lowered. Oversized Markdown classification may inspect up to 64 KiB when the configured source limit is lower. Skipping unclassifiable input prevents publication of a raw drawing. These are input limits, not a bound on total process memory.
 - The offline smoke test and documentation build passed. Dependency traversal, partial publication and full artifact security checks remain separate M1 gates.
+
+### M1 dependency resolution
+
+- The drawing catalog indexes discovered paths, aliases and output routes. It checks publication before expanding a document. Unavailable or conflicting Embedded Files entries suppress cached rasters. An active branch tracks ancestors with a default depth of eight, a 4,096 visit budget and a 64 MiB input budget per traversal.
+- `fixtures/excalidraw/resolution` and the customization tests exercise Drawing → Markdown → Canvas → Drawing, repeated siblings, independent blocks, depth limits, named frames, groups, Canvas subpaths, nested element selections, path escape, ambiguous attachments and denied sources. Unit tests cover branch cleanup after errors and subset filtering.
+- A three-build cache check changed the referenced heading and then marked the note unlisted. Both the drawing and its Markdown host reflected the update and dropped the text after access changed.
+- Partial previews require a public source. Static note text and Canvas projections omit rich layout. Area selection uses axis-aligned bounds and clipped frames select explicit members. Exact clipping and live media remain renderer and viewer work.

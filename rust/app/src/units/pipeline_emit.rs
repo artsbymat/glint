@@ -288,6 +288,7 @@ struct TranscludeSource {
 }
 
 struct EmbedEnv<'a> {
+    drawings: Option<&'a excalidraw::Catalog>,
     glint: bool,
     blocks_by_slug: &'a HashMap<String, Vec<String>>,
     base_pages: &'a HashMap<String, standalone::BasePage>,
@@ -723,7 +724,15 @@ fn replace_bases_in_hast(
             let prefix = next_scope_prefix(target_slug, id_counts);
             let base = href.rsplit_once('/').map_or("", |(dir, _)| dir);
             if body_html.starts_with(excalidraw::START) {
-                let mut viewer = excalidraw::inline_viewer(body_html, &alias);
+                let Some(catalog) = env.drawings else {
+                    return Ok(false);
+                };
+                let selected = catalog.partial(target_slug, &block, body_html, visited)?;
+                if selected == "Unavailable" {
+                    node["value"] = json!("Unavailable");
+                    return Ok(true);
+                }
+                let mut viewer = excalidraw::inline_viewer(&selected, &alias);
                 let mut dims = alias
                     .split('x')
                     .map(|s| s.parse::<u16>().ok().filter(|n| *n > 0));
@@ -848,6 +857,7 @@ fn replace_bases_in_hast(
 }
 
 fn resolve_bases_blocks_in_docs(
+    drawings: Option<&excalidraw::Catalog>,
     cfg: &PipelineConfig,
     docs: &mut [SiteDoc],
     graph_all_slugs: &[String],
@@ -981,6 +991,7 @@ fn resolve_bases_blocks_in_docs(
     }
 
     let env = EmbedEnv {
+        drawings,
         glint: super::pipeline::glint_design(&cfg.raw_config),
         blocks_by_slug: &blocks_by_slug,
         base_pages,
@@ -3052,18 +3063,12 @@ pub(crate) fn build_with_phases(
     let mut trees = Vec::with_capacity(kept_metas.len());
     let mut embed_urls = HashSet::new();
     let mut base_refs: HashMap<String, Vec<String>> = HashMap::new();
-    let attachments = drawing_opts
-        .map(|_| excalidraw::attachments(&all_files))
-        .unwrap_or_default();
-    let targets: HashSet<String> = kept_metas
-        .iter()
-        .filter(|m| {
-            drawing_opts.is_some()
-                && !unlisted(&cfg, &m.frontmatter)
-                && encryption.as_ref().is_none_or(|e| !e.is_protected(&m.slug))
+    let mut drawings = drawing_opts
+        .filter(|_| kept_metas.iter().any(excalidraw::drawing))
+        .map(|opts| {
+            excalidraw::Catalog::new(opts, &cfg, &all_files, &mut kept_metas, encryption.as_ref())
         })
-        .map(|m| m.slug.clone())
-        .collect();
+        .transpose()?;
     let transformed = parallel::map(
         kept_metas,
         if cfg.build_hooks.is_empty() { jobs } else { 1 },
@@ -3078,7 +3083,7 @@ pub(crate) fn build_with_phases(
                 return Ok((
                     doc.clone(),
                     redirect,
-                    (Vec::new(), false),
+                    (std::sync::Arc::<Vec<u8>>::default(), false),
                     HashSet::new(),
                     Vec::new(),
                 ));
@@ -3108,15 +3113,7 @@ pub(crate) fn build_with_phases(
                 Some(enc) => !enc.is_unlisted(&meta.frontmatter)?,
                 None => !unlisted(&cfg, &meta.frontmatter),
             };
-            let drawing = if let Some(opts) = drawing_opts.filter(|_| excalidraw::drawing(&meta)) {
-                let rendered =
-                    excalidraw::preview(&meta, opts, &targets, &attachments, &cfg.site_base_path)?;
-                meta.body.clear();
-                Some(rendered)
-            } else {
-                None
-            };
-            let mut tr = transform_markdown_document_with_options(
+            let tr = transform_markdown_document_with_options(
                 &meta,
                 &graph,
                 &known_tags,
@@ -3127,11 +3124,6 @@ pub(crate) fn build_with_phases(
                 listed,
                 hooks,
             )?;
-            if let Some((html, text, links)) = drawing {
-                tr.body_html = html;
-                tr.page_text = text;
-                tr.outgoing_links = links;
-            }
             let names = if session.is_some() {
                 preview::references(&meta, &tr.hast)
             } else {
@@ -3147,7 +3139,7 @@ pub(crate) fn build_with_phases(
             }
             let mut urls = HashSet::new();
             let tree = (
-                serde_json::to_vec(&tr.hast)?,
+                std::sync::Arc::new(serde_json::to_vec(&tr.hast)?),
                 scan_embeds(&tr.hast, &mut urls),
             );
             let doc = SiteDoc {
@@ -3180,7 +3172,23 @@ pub(crate) fn build_with_phases(
             Ok((doc, redirect, tree, urls, names))
         },
     )?;
+    if let Some(catalog) = &mut drawings {
+        let mut protected = HashSet::new();
+        for (doc, _, tree, _, _) in &transformed {
+            if encryption
+                .as_ref()
+                .is_some_and(|enc| enc.is_protected(&doc.slug))
+            {
+                protected.extend(doc.outgoing_links.iter().cloned());
+            }
+            catalog.note(doc, &tree.0);
+        }
+        catalog.canvases(content_dir, &all_files, &cfg, &protected)?;
+    }
     for (mut doc, redirect, tree, urls, names) in transformed {
+        if let Some(catalog) = &drawings {
+            catalog.render_doc(&mut doc)?;
+        }
         if let Some(enc) = &mut encryption {
             enc.mark(&mut doc, &[])?;
         }
@@ -3206,6 +3214,7 @@ pub(crate) fn build_with_phases(
         embed_urls.extend(urls);
     }
     let base_pages = standalone::append(
+        drawings.as_ref(),
         base_refs,
         content_dir,
         &all_files,
@@ -3346,6 +3355,7 @@ pub(crate) fn build_with_phases(
     }
     drop((live, removed, targets, known_tags));
     resolve_bases_blocks_in_docs(
+        drawings.as_ref(),
         &cfg,
         &mut docs,
         &graph.all_slugs,
@@ -3354,7 +3364,7 @@ pub(crate) fn build_with_phases(
         encryption.as_ref(),
         now_ms,
     )?;
-    drop((base_pages, md_pages, graph));
+    drop((base_pages, md_pages, graph, drawings));
     for doc in &mut docs {
         if !doc.encrypted {
             doc.hast = None;

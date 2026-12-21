@@ -1864,6 +1864,8 @@ fn drawing_limits_and_invalid_config() {
         ("    build:\n      strcit: true", "strcit"),
         ("    fullscreen: secret-value", "fullscreen"),
         ("    embed: true", "embed"),
+        ("    embed:\n      maxDepth: 0", "maxDepth"),
+        ("    embed:\n      maxDepth: 33", "maxDepth"),
         ("    limits:\n      maxSourceBytes: -1", "maxSourceBytes"),
         ("    limits:\n      maxDecodedBytes: 0", "maxDecodedBytes"),
         ("    limits:\n      maxElements: 100001", "maxElements"),
@@ -1889,4 +1891,144 @@ fn drawing_limits_and_invalid_config() {
         p.fails(build)
             .contains("Legacy.md: drawing exceeds maxSourceBytes")
     );
+}
+
+fn drawing_resolution_project(name: &str, settings: &str) -> Project {
+    let p = Project::new(name);
+    p.write("glint.config.yaml",&format!("configuration:\n  pageTitle: Resolver\n  ignorePatterns: [private]\nplugins:\n  obsidian-plugin-excalidraw:\n    enabled: true\n{settings}"));
+    p
+}
+
+#[test]
+fn drawing_subsets_siblings_and_cross_format_cycles() {
+    let p = drawing_resolution_project("drawing-walk", "");
+    let src =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/excalidraw/resolution");
+    for file in fs::read_dir(src).unwrap() {
+        let path = file.unwrap().path();
+        p.write(
+            &format!("content/{}", path.file_name().unwrap().to_str().unwrap()),
+            &fs::read_to_string(path).unwrap(),
+        );
+    }
+    p.write("content/Badge.png", "synthetic attachment");
+    p.write(
+        "content/Outer.excalidraw",
+        r#"{"elements":[
+        {"type":"embeddable","link":"[[Diagram.excalidraw#^a]]","width":300,"height":100},
+        {"type":"embeddable","link":"[[Diagram.excalidraw#^a]]","width":300,"height":100,"y":120}
+    ]}"#,
+    );
+    p.write("content/Named.md", "![[Diagram.excalidraw#frame=First]]");
+    p.write("content/Partial.canvas",r##"{"nodes":[{"id":"partial","type":"file","file":"Diagram.excalidraw.md","subpath":"#^frame=frame1","x":0,"y":0,"width":300,"height":300}],"edges":[]}"##);
+    p.write("content/Group.md", "![[Diagram.excalidraw#^group=a]]");
+    p.write(
+        "content/Missing.md",
+        "![[Diagram.excalidraw#^frame=absent]]",
+    );
+    let output = p.output("build --no-og", "");
+    let log = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && log.contains("circular transclusion"),
+        "{log}"
+    );
+    let loop_page = p.read("public/loop.excalidraw.html");
+    assert!(loop_page.contains("Single block"));
+    let page = p.read("public/index.html");
+    assert_eq!(page.matches("Repeated sibling").count(), 2);
+    assert!(page.contains("/badge.png"));
+    for hidden in ["OUTSIDE_FRAME", "OUTSIDE_SECTION", "Single block"] {
+        assert!(!page.contains(hidden), "{hidden}");
+    }
+    for path in [
+        "public/named.html",
+        "public/partial.canvas.html",
+        "public/outer.excalidraw.html",
+    ] {
+        let host = p.read(path);
+        assert_eq!(host.matches("Repeated sibling").count(), 2, "{path}");
+        assert!(!host.contains("OUTSIDE_FRAME"));
+    }
+    let group = p.read("public/group.html");
+    assert_eq!(group.matches("Repeated sibling").count(), 2);
+    assert!(!group.contains("/badge.png") && !group.contains("OUTSIDE_FRAME"));
+    let missing = p.read("public/missing.html");
+    assert!(!missing.contains("Repeated sibling") && !missing.contains("OUTSIDE_FRAME"));
+    p.write("glint.config.yaml","configuration:\n  pageTitle: Limit\nplugins:\n  obsidian-plugin-excalidraw:\n    embed:\n      maxDepth: 1");
+    let output = p.output("build --no-og", "");
+    let log = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && log.contains("embed depth limit"),
+        "{log}"
+    );
+    assert!(!log.contains("circular transclusion"));
+    assert!(
+        p.read("public/loop.excalidraw.html")
+            .contains("Single block")
+    );
+}
+
+#[test]
+fn drawing_rejects_denied_ambiguous_and_escaping_references() {
+    let p = drawing_resolution_project("drawing-boundaries", "");
+    p.write("content/private/Off.md", "PRIVATE_SENTINEL");
+    p.write(
+        "content/Unlisted.md",
+        "---\nunlisted: true\n---\nUNLISTED_SENTINEL",
+    );
+    p.write(
+        "content/Protected.md",
+        "---\npassword: synthetic-fixture\n---\nLOCKED_SENTINEL",
+    );
+    p.write("content/A/Icon.png", "a");
+    p.write("content/B/Icon.png", "b");
+    p.write("Outside.png", "EXTERNAL_SENTINEL");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(p.0.join("Outside.png"), p.0.join("content/Escape.png")).unwrap();
+    p.write(
+        "content/Folder/Host.excalidraw.md",
+        r#"## Embedded Files
+a: [[Icon.png]]
+b: [[../A/Icon.png]]
+c: [[../../Outside.png]]
+d: [[Escape.png]]
+e: [[private/Off.md]]
+%%
+## Drawing
+```json
+{"elements":[
+{"type":"image","fileId":"a"},
+{"type":"image","fileId":"b"},
+{"type":"image","fileId":"c"},
+{"type":"image","fileId":"d"},
+{"type":"image","fileId":"e"},
+{"type":"text","text":"STALE_SENTINEL","rawText":"![[Protected]]"},
+{"type":"text","text":"![[Unlisted]]"},
+{"type":"embeddable","link":"[[private/Off]]"}
+],"files":{"e":{"dataURL":"data:image/png;base64,U0VDUkVU"}}}
+```
+%%"#,
+    );
+    let output = p.output("build --no-og", "");
+    let log = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success()
+            && log.contains("ambiguous reference")
+            && log.contains("path outside vault"),
+        "{log}"
+    );
+    let page = p.read("public/folder/host.excalidraw.html");
+    assert_eq!(page.matches("<image ").count(), 1);
+    assert!(page.contains("/a/icon.png"));
+    for bad in [
+        "_SENTINEL",
+        "U0VDUkVU",
+        "private/Off",
+        "escape.png",
+        "outside.png",
+        "/b/icon.png",
+    ] {
+        assert!(!page.contains(bad), "{bad}");
+    }
+    assert!(!p.0.join("public/escape.png").exists());
 }

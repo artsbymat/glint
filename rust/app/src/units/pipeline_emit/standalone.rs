@@ -8,6 +8,7 @@ pub(super) struct BasePage {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn append(
+    drawings: Option<&excalidraw::Catalog>,
     mut refs: HashMap<String, Vec<String>>,
     content: &Path,
     files: &[String],
@@ -115,6 +116,7 @@ pub(super) fn append(
                 state.boards.insert(doc.slug.clone(), files);
             }
             doc.body_html = canvas(
+                drawings,
                 &board,
                 &mut meta,
                 graph,
@@ -192,7 +194,9 @@ pub(super) fn scoped_html(html: &str, prefix: &str, base: &str) -> String {
     out
 }
 
+#[allow(clippy::too_many_arguments)]
 fn canvas(
+    drawings: Option<&excalidraw::Catalog>,
     board: &Value,
     meta: &mut ParsedDocMeta,
     graph: &SlugGraph,
@@ -342,6 +346,21 @@ fn canvas(
                                 &restored
                             } else {
                                 &d.body_html
+                            };
+                            let drawing;
+                            let body = if body.starts_with(excalidraw::START)
+                                && let Some(catalog) = drawings
+                            {
+                                let selected = catalog.partial(
+                                    &slug,
+                                    n["subpath"].as_str().unwrap_or(""),
+                                    body,
+                                    &HashSet::from([meta.slug.clone()]),
+                                )?;
+                                drawing = excalidraw::inline_viewer(&selected, "");
+                                &drawing
+                            } else {
+                                body
                             };
                             let base = href.rsplit_once('/').map_or("", |(dir, _)| dir);
                             let body = scoped_html(body, &format!("node-{id}--"), base);

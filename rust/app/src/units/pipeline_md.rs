@@ -2478,6 +2478,27 @@ fn apply_hard_line_breaks(node: &mut Value) {
     }
 }
 
+// Keep drawing selectors out of Markdown heading normalization, which
+// removes "=" and lowercases case-sensitive element IDs.
+fn preserve_drawing_selectors(node: &mut Value) {
+    if node["type"] == "wikilink"
+        && node["embedded"] == true
+        && node["path"]
+            .as_str()
+            .is_some_and(|p| p.ends_with(".excalidraw") || p.ends_with(".excalidraw.md"))
+        && let Some(heading) = node["heading"].as_str()
+        && !heading.is_empty()
+        && !heading.starts_with('^')
+    {
+        node["heading"] = json!(format!("^{heading}"));
+    }
+    if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+        for child in children {
+            preserve_drawing_selectors(child);
+        }
+    }
+}
+
 pub fn transform_markdown_document_with_options(
     doc: &ParsedDocMeta,
     slug_graph: &SlugGraph,
@@ -2539,6 +2560,9 @@ pub fn transform_markdown_document_with_options(
     .map_err(io::Error::other)?;
     if let Some((runner, page)) = hooks {
         mdast = runner.markdown_ast(page, mdast)?;
+    }
+    if enabled_plugin("obsidian-plugin-excalidraw").is_some() {
+        preserve_drawing_selectors(&mut mdast);
     }
     let mut labels = Vec::new();
     let mut depths = Vec::new();

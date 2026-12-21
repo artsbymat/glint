@@ -283,7 +283,7 @@ fn color<'a>(v: &'a Value, default: &'a str) -> &'a str {
         })
         .unwrap_or(default)
 }
-fn safe_raster(s: &str) -> bool {
+pub fn safe_raster(s: &str) -> bool {
     let Some((kind, body)) = s.split_once(',') else {
         return false;
     };
@@ -303,11 +303,216 @@ fn placeholder(svg: &mut String, w: f64, h: f64) {
     write!(svg,r##"<rect width="{w}" height="{h}" stroke-dasharray="4 4"/><text y="16" fill="#555" stroke="none">Unavailable</text>"##).unwrap();
 }
 
+// Resolve only catalogued vault paths. Denied entries stay in the index so a
+// hidden sibling cannot silently redirect a reference to a different file.
+#[derive(Default)]
+pub struct PathIndex {
+    exact: std::collections::HashMap<String, Option<String>>,
+    short: std::collections::HashMap<String, Option<String>>,
+}
+impl PathIndex {
+    pub fn insert(&mut self, path: &str, target: &str) {
+        let key = path.strip_suffix(".md").unwrap_or(path).to_lowercase();
+        let name = key.rsplit('/').next().unwrap_or_default().to_owned();
+        for (map, k) in [(&mut self.exact, key), (&mut self.short, name)] {
+            let slot = map.entry(k).or_insert_with(|| Some(target.to_owned()));
+            if slot.as_deref() != Some(target) {
+                *slot = None;
+            }
+        }
+    }
+    pub fn resolve(&self, owner: &str, reference: &str) -> Result<&str> {
+        let path = reference
+            .trim()
+            .strip_suffix(".md")
+            .unwrap_or(reference.trim())
+            .to_lowercase();
+        if path.is_empty()
+            || path.chars().any(char::is_control)
+            || path.contains(['\\', ':', '%', '\0'])
+            || path.starts_with("//")
+        {
+            return Err("invalid vault path");
+        }
+        let absolute = path.starts_with('/');
+        let mut parts = Vec::new();
+        let parent = owner
+            .rsplit_once('/')
+            .map(|v| v.0)
+            .unwrap_or("")
+            .to_lowercase();
+        if !absolute && !parent.is_empty() {
+            parts.extend(parent.split('/'));
+        }
+        for part in path.trim_start_matches('/').split('/') {
+            match part {
+                ".." => {
+                    parts.pop().ok_or("path outside vault")?;
+                }
+                "." => {}
+                "" => return Err("invalid vault path"),
+                _ => parts.push(part),
+            }
+        }
+        let local = parts.join("/");
+        let found = self.exact.get(&local).or_else(|| {
+            if absolute || path.starts_with('.') || path.split('/').any(|s| s == ".." || s == ".") {
+                None
+            } else if path.contains('/') {
+                self.exact.get(&path)
+            } else {
+                self.short.get(&path)
+            }
+        });
+        found
+            .ok_or("unavailable reference")?
+            .as_deref()
+            .ok_or("ambiguous reference")
+    }
+}
+
+// Active ancestors, not a global visited set. A sibling may reuse a source.
+pub struct Traversal {
+    active: Vec<String>,
+    depth: usize,
+    remaining: usize,
+    bytes: usize,
+}
+impl Traversal {
+    pub fn new(root: &str, depth: usize) -> Self {
+        Self {
+            active: vec![root.to_owned()],
+            depth,
+            remaining: 4096,
+            bytes: LIMIT * 4,
+        }
+    }
+    pub fn nested<'a>(root: &str, depth: usize, parents: impl Iterator<Item = &'a str>) -> Self {
+        let mut walk = Self::new(root, depth);
+        walk.active.extend(parents.map(str::to_owned));
+        walk
+    }
+    pub fn charge(&mut self, amount: usize) -> Result<()> {
+        self.bytes = self
+            .bytes
+            .checked_sub(amount)
+            .ok_or("transclusion input budget")?;
+        Ok(())
+    }
+    pub fn visit<T, E: From<&'static str>>(
+        &mut self,
+        target: &str,
+        run: impl FnOnce(&mut Self) -> std::result::Result<T, E>,
+    ) -> std::result::Result<T, E> {
+        if self.active.iter().any(|p| p == target) {
+            return Err("circular transclusion".into());
+        }
+        if self.active.len() > self.depth {
+            return Err("embed depth limit".into());
+        }
+        self.remaining = self.remaining.checked_sub(1).ok_or("dependency limit")?;
+        self.active.push(target.to_owned());
+        let result = run(self);
+        self.active.pop();
+        result
+    }
+}
+
+// Remove unrelated elements before resolving dependencies or emitting SVG.
+// Unknown selectors and ambiguous IDs never fall back to the full drawing.
+pub fn subset(scene: &mut Value, fragment: &str) -> Result<()> {
+    let elements = scene["elements"].as_array_mut().ok_or("missing elements")?;
+    elements.retain(|e| e["isDeleted"] != true && e["hidden"] != true);
+    if fragment.is_empty() {
+        return Ok(());
+    }
+    let query = fragment.trim_start_matches('#').trim_start_matches('^');
+    let (selector, padding) = if let Some((s, p)) = query.rsplit_once(",padding=") {
+        (
+            s,
+            p.parse::<u16>().map_err(|_| "invalid selector padding")? as f64,
+        )
+    } else {
+        (query, 0.)
+    };
+    let (mode, key) = selector.split_once('=').unwrap_or(("element", selector));
+    if key.is_empty() {
+        return Err("missing selector");
+    }
+    let mut matches = elements.iter().enumerate().filter(|(_, e)| {
+        e["id"] == key
+            || (e["type"] == "frame" && e["name"] == key)
+            || e["text"].as_str().is_some_and(|s| {
+                s.starts_with('#') && s.trim_start_matches('#').trim().eq_ignore_ascii_case(key)
+            })
+    });
+    let (index, anchor) = matches.next().ok_or("unknown drawing selector")?;
+    if matches.next().is_some() {
+        return Err("ambiguous drawing selector");
+    }
+    let id = anchor["id"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or("missing element ID")?
+        .to_owned();
+    match mode {
+        "element" => {
+            let chosen = elements.swap_remove(index);
+            elements.clear();
+            elements.push(chosen);
+        }
+        "frame" | "clippedframe" if anchor["type"] == "frame" => {
+            elements.retain(|e| e["frameId"] == id);
+        }
+        "group" => {
+            let group = anchor["groupIds"]
+                .as_array()
+                .and_then(|a| a.last())
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .ok_or("missing group")?
+                .to_owned();
+            elements.retain(|e| {
+                e["groupIds"]
+                    .as_array()
+                    .is_some_and(|a| a.iter().any(|g| g == &group))
+            });
+        }
+        "area" => {
+            let x = num(&anchor["x"], 0.);
+            let y = num(&anchor["y"], 0.);
+            let right = x + num(&anchor["width"], 0.) + padding;
+            let bottom = y + num(&anchor["height"], 0.) + padding;
+            elements.retain(|e| {
+                let ex = num(&e["x"], 0.);
+                let ey = num(&e["y"], 0.);
+                ex >= x - padding
+                    && ey >= y - padding
+                    && ex + num(&e["width"], 0.) <= right
+                    && ey + num(&e["height"], 0.) <= bottom
+            });
+        }
+        _ => return Err("unsupported drawing selector"),
+    }
+    if elements.is_empty() {
+        return Err("empty drawing selection");
+    }
+    Ok(())
+}
+
 pub struct Preview {
     pub svg: String,
     pub text: String,
 }
-pub fn render(scene: &Value, mut link: impl FnMut(&str) -> Option<String>) -> Result<Preview> {
+pub fn render(scene: &Value, link: impl FnMut(&str) -> Option<String>) -> Result<Preview> {
+    render_nested(scene, link, &std::collections::HashMap::new())
+}
+
+pub fn render_nested(
+    scene: &Value,
+    mut link: impl FnMut(&str) -> Option<String>,
+    nested: &std::collections::HashMap<usize, Preview>,
+) -> Result<Preview> {
     let mut svg = String::new();
     let mut text = String::new();
     let (mut left, mut top, mut right, mut bottom) = (
@@ -316,7 +521,12 @@ pub fn render(scene: &Value, mut link: impl FnMut(&str) -> Option<String>) -> Re
         f64::NEG_INFINITY,
         f64::NEG_INFINITY,
     );
-    for el in scene["elements"].as_array().ok_or("missing elements")? {
+    for (index, el) in scene["elements"]
+        .as_array()
+        .ok_or("missing elements")?
+        .iter()
+        .enumerate()
+    {
         if el["isDeleted"] == true || el["hidden"] == true {
             continue;
         }
@@ -391,6 +601,17 @@ pub fn render(scene: &Value, mut link: impl FnMut(&str) -> Option<String>) -> Re
         }
         write!(svg,r#"<g data-element="{id}" transform="translate({x} {y}) rotate({} {a} {b})" opacity="{opacity}" stroke="{stroke}" fill="{fill}" stroke-width="{sw}" stroke-dasharray="{dash}" stroke-linejoin="round">"#,angle.to_degrees()).unwrap();
         match kind {
+            _ if nested.contains_key(&index) => {
+                let child = &nested[&index];
+                // Only renderer output is accepted here, never SVG from the source.
+                let inner = child.svg.replacen(
+                    "width:100%;max-height:70vh;",
+                    &format!("width:{w}px;height:{h}px;"),
+                    1,
+                );
+                svg.push_str(&inner);
+                text.push_str(&child.text);
+            }
             "embeddable" | "iframe" if href.is_some() => {
                 // A native SVG link shares the scene transform. Never interpret
                 // vault HTML or contact the destination until explicit navigation.
@@ -484,6 +705,43 @@ pub fn render(scene: &Value, mut link: impl FnMut(&str) -> Option<String>) -> Re
     );
     Ok(Preview { svg, text })
 }
+pub fn raster(path: &str) -> bool {
+    path.rsplit_once('.').is_some_and(|(_, ext)| {
+        matches!(
+            ext.to_ascii_lowercase().as_str(),
+            "png" | "jpg" | "jpeg" | "webp" | "gif" | "avif"
+        )
+    })
+}
+
+// Project only supported fields. Canvas file nodes enter the same traversal
+// as drawing references, never a second independent recursion.
+pub fn canvas_scene(board: &Value, limit: usize) -> Result<Value> {
+    let nodes = board["nodes"].as_array().ok_or("invalid canvas")?;
+    if nodes.len() > limit {
+        return Err("canvas exceeds maxElements");
+    }
+    let mut elements = Vec::new();
+    for node in nodes {
+        let mut el = serde_json::json!({"id":node["id"],"x":node["x"],"y":node["y"],"width":node["width"],"height":node["height"]});
+        match node["type"].as_str() {
+            Some("file") => {
+                let file = node["file"].as_str().ok_or("invalid canvas file")?;
+                let fragment = node["subpath"].as_str().unwrap_or("");
+                el["type"] = "embeddable".into();
+                el["link"] = format!("[[/{file}{fragment}]]").into();
+            }
+            Some("text") => {
+                el["type"] = "text".into();
+                el["text"] = node["text"].clone();
+            }
+            _ => continue,
+        }
+        elements.push(el);
+    }
+    Ok(serde_json::json!({"elements":elements}))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -611,6 +869,73 @@ mod tests {
         }
         let err = parse("{\nSECRET", limits).unwrap_err();
         assert!(err.contains("line 2") && !err.contains("SECRET"));
+    }
+
+    #[test]
+    fn reference_priority_and_confinement() {
+        let mut paths = PathIndex::default();
+        for name in ["A/Icon.png", "B/Icon.png", "A/Peer.md", "Top.md"] {
+            paths.insert(name, name);
+        }
+        assert_eq!(paths.resolve("A/Drawing.md", "icon.png"), Ok("A/Icon.png"));
+        assert_eq!(
+            paths.resolve("A/Drawing.md", "/B/Icon.png"),
+            Ok("B/Icon.png")
+        );
+        assert_eq!(paths.resolve("A/Drawing.md", "../Top"), Ok("Top.md"));
+        assert_eq!(paths.resolve("Top.md", "Peer"), Ok("A/Peer.md"));
+        assert_eq!(
+            paths.resolve("Top.md", "Icon.png"),
+            Err("ambiguous reference")
+        );
+        for bad in [
+            "../../Top",
+            "//outside",
+            "file:Top",
+            "/../Top",
+            "%2e%2e/Top",
+            "..\\Top",
+        ] {
+            assert!(paths.resolve("A/Drawing.md", bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn partial_selection_omits_hidden_content() {
+        let scene = serde_json::json!({"elements":[
+            {"id":"one","type":"frame","width":100,"height":80},
+            {"id":"two","type":"text","frameId":"one","text":"kept","width":30,"height":20},
+            {"id":"three","type":"text","frameId":"one","text":"hidden","hidden":true},
+            {"id":"four","type":"text","x":120,"text":"outside"}
+        ]});
+        for selector in [
+            "^two",
+            "^frame=one",
+            "^clippedframe=one",
+            "^area=one,padding=0",
+        ] {
+            let mut selected = scene.clone();
+            subset(&mut selected, selector).unwrap();
+            let rendered = render(&selected, |_| None).unwrap();
+            assert_eq!(rendered.text.trim(), "kept");
+            assert!(!rendered.svg.contains("outside"));
+        }
+        assert!(subset(&mut scene.clone(), "^three").is_err());
+        assert!(subset(&mut scene.clone(), "^group=one").is_err());
+    }
+
+    #[test]
+    fn branch_stack_unwinds_on_failure() {
+        let mut walk = Traversal::new("root", 2);
+        for _ in 0..2 {
+            let result: Result<()> = walk.visit("child", |walk| walk.visit("root", |_| Ok(())));
+            assert_eq!(result, Err("circular transclusion"));
+        }
+        let result: Result<()> = walk.visit("child", |walk| {
+            walk.visit("leaf", |walk| walk.visit("deep", |_| Ok(())))
+        });
+        assert_eq!(result, Err("embed depth limit"));
+        assert_eq!(walk.visit::<_, &str>("child", |_| Ok(7)), Ok(7));
     }
 
     #[test]
