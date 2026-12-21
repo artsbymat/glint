@@ -23,9 +23,26 @@ plugins:
     fullscreen: true
     build:
       strict: false
+    limits:
+      maxSourceBytes: 16777216
+      maxDecodedBytes: 16777216
+      maxElements: 100000
 ```
 
+You can also put these settings under `options` alongside `enabled`. Use one form per plugin. An absent plugin or `enabled: false` leaves the legacy pipeline in place. Enabled configurations reject unknown keys, non-boolean switches, and invalid limits. The limits above are both defaults and ceilings. Each accepts a positive integer.
+
+## How interaction settings combine
+
+1. Site-wide `interaction: false` disables camera controls on standalone and embedded drawings. `fullscreen: false` removes the fullscreen control. These switches do not disable ordinary links.
+2. An explicit `embed.interaction` boolean under the plugin forces all embedded previews to be interactive or static within the site-wide policy. Leave it unset to allow per-embed choices.
+3. The author can use `|static` or `|interactive` on individual embeds.
+4. When neither the site nor the embed specifies a preference, the drawing's optional `glint-excalidraw-interaction: false` frontmatter makes its embeds static. Otherwise embeds are interactive. This frontmatter key is specific to Glint.
+
+## Drawing formats
+
 Use a raw `.excalidraw` scene or a Markdown drawing with a JSON or compressed-json Drawing section. Glint recognizes the `.excalidraw.md` suffix and the `excalidraw-plugin` frontmatter key. Keep only one source per drawing path.
+
+Both `# Drawing` and `## Drawing` headings are recognized. Older files can contain unfenced JSON, an unnamed code fence, or LZ-String base64 after a Drawing heading. A scene must have an elements array. Legacy scenes can omit the top-level type. Each element must have a string type. Glint does not run scripts from drawing files.
 
 Embed the drawing in a note with `![[Flow.excalidraw]]`. Use `![[Flow.excalidraw|static]]` for a preview without controls. Open the dedicated page through the link below the embed. Focus an inline drawing before using the wheel. Drag the background to pan. Use the zoom buttons or the + and - keys. Press 0 to fit the drawing. Standalone camera state lasts for the browser session.
 
@@ -35,7 +52,9 @@ The executable includes the SVG generator and controls. A local drawing needs no
 
 This preview approximates common shapes, lines, strokes, text and raster images. It bundles Excalifont for default handwriting and as a substitute for Virgil. Other families use browser fallbacks. Linked website embeds appear as clickable cards without loading the remote page. Custom drawing fonts, exact rough strokes, theme conversion, presentations, partial selections, live embedded notes, nested drawings and interactive media are unfinished. Unsupported elements may appear as dashed boxes. Follow a direct page link or reload if controls are missing after client-side navigation.
 
-Malformed scene data normally produces a warning and placeholder. Enable strict mode to fail on scene parsing or rendering errors. Conflicting paths and oversized drawing files can stop a build regardless of strict mode.
+The source size includes frontmatter. The decoded size applies to UTF-8 JSON. Compressed input also has a fixed dictionary ceiling of one million entries. The element count includes deleted elements. These limits apply to drawing inputs. When a Markdown file exceeds the source limit, Glint checks a bounded prefix for drawing frontmatter before allowing a larger ordinary note.
+
+Malformed scenes normally produce a warning and a placeholder. Oversized sources and sources that cannot be safely classified are skipped before publication. Set `build.strict: true` to fail instead. Diagnostics identify the relative path and condition without printing scene contents. JSON locations refer to the extracted scene. Conflicting paths and invalid plugin settings fail regardless of strict mode.
 
 ## Publication
 

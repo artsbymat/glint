@@ -4,23 +4,49 @@ use std::fmt::Write;
 pub const LIMIT: usize = 16 * 1024 * 1024;
 type Result<T> = std::result::Result<T, &'static str>;
 
-// LZ-String reads base64 digits high bit first and codes low bit first.
-// Entries point into the output to bound memory even for long repeated runs.
-fn decompress(input: &str) -> Result<String> {
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    pub source: usize,
+    pub decoded: usize,
+    pub elements: usize,
+}
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            source: LIMIT,
+            decoded: LIMIT,
+            elements: 100_000,
+        }
+    }
+}
+
+// LZ-String packs low-bit-first codes into high-bit-first base64 digits.
+// Dictionary entries are slices of already emitted UTF-16 units.
+fn decompress(input: &str, limit: usize) -> Result<String> {
+    let mut padding = 0;
+    for c in input.bytes().filter(|c| !c.is_ascii_whitespace()) {
+        if c == b'=' && padding < 3 {
+            padding += 1;
+        } else if padding != 0 || !(c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/')) {
+            return Err("invalid compressed-json base64");
+        }
+    }
     let mut bits = input
         .bytes()
         .filter(|c| !c.is_ascii_whitespace() && *c != b'=')
         .flat_map(|c| {
-            let digit = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-                .iter()
-                .position(|&v| v == c);
-            (0..6).rev().map(move |i| digit.map(|d| (d >> i) & 1))
+            let digit = match c {
+                b'A'..=b'Z' => c - b'A',
+                b'a'..=b'z' => c - b'a' + 26,
+                b'0'..=b'9' => c - b'0' + 52,
+                b'+' => 62,
+                _ => 63,
+            };
+            (0..6).rev().map(move |i| usize::from((digit >> i) & 1))
         });
     let mut read = |n| {
         (0..n).try_fold(0usize, |v, i| {
-            Ok::<usize, &'static str>(
-                v | (bits.next().flatten().ok_or("invalid compressed-json")? << i),
-            )
+            Ok::<usize, &'static str>(v | (bits.next().ok_or("truncated compressed-json")? << i))
         })
     };
     let mut dict = vec![(0usize, 0usize); 3];
@@ -30,19 +56,50 @@ fn decompress(input: &str) -> Result<String> {
     loop {
         let code = read(width)?;
         let start = out.len();
+        let remaining = limit.saturating_sub(start);
         match code {
-            2 => return String::from_utf16(&out).map_err(|_| "invalid UTF-16"),
+            2 => {
+                // At most one zero-filled base64 digit can follow the end code.
+                if bits
+                    .by_ref()
+                    .take(7)
+                    .enumerate()
+                    .any(|(i, b)| i == 6 || b != 0)
+                {
+                    return Err("trailing compressed-json data");
+                }
+                let mut decoded = String::new();
+                for c in char::decode_utf16(out) {
+                    let c = c.map_err(|_| "invalid compressed-json UTF-16")?;
+                    if decoded.len() + c.len_utf8() > limit {
+                        return Err("decoded drawing exceeds maxDecodedBytes");
+                    }
+                    decoded.push(c);
+                }
+                return Ok(decoded);
+            }
             0 | 1 => {
+                if remaining == 0 {
+                    return Err("decoded drawing exceeds maxDecodedBytes");
+                }
                 out.push(read(if code == 0 { 8 } else { 16 })? as u16);
                 dict.push((start, 1));
             }
             _ if code == dict.len() && prev.is_some() => {
                 let p = prev.unwrap();
+                if start - p >= remaining {
+                    return Err("decoded drawing exceeds maxDecodedBytes");
+                }
                 out.extend_from_within(p..);
                 out.push(out[p]);
             }
             _ => {
-                let &(p, n) = dict.get(code).ok_or("invalid dictionary reference")?;
+                let &(p, n) = dict
+                    .get(code)
+                    .ok_or("invalid compressed-json dictionary reference")?;
+                if n > remaining {
+                    return Err("decoded drawing exceeds maxDecodedBytes");
+                }
                 out.extend_from_within(p..p + n);
             }
         }
@@ -52,52 +109,160 @@ fn decompress(input: &str) -> Result<String> {
         if dict.len() >= 1 << width {
             width += 1;
         }
-        if out.len() > LIMIT / 2 || dict.len() > 1_000_000 {
-            return Err("decompression limit");
+        if dict.len() > 1_000_000 {
+            return Err("compressed-json dictionary limit");
         }
         prev = Some(start);
     }
 }
 
-pub fn parse(body: &str) -> Result<Value> {
-    if body.len() > LIMIT {
-        return Err("drawing exceeds 16 MiB");
+// Match complete headings only. A text element may itself contain "# Drawing".
+fn payload(body: &str) -> Result<(&str, bool)> {
+    let mut data = body.trim_start_matches('\u{feff}').trim();
+    if data.starts_with('{') {
+        return Ok((data.strip_suffix("%%").unwrap_or(data).trim_end(), false));
     }
-    let data = body
-        .rsplit_once("\n## Drawing")
-        .or_else(|| body.rsplit_once("\n# Drawing"))
-        .map_or(body, |(_, s)| s)
-        .trim();
-    let data = data
-        .strip_prefix("## Drawing")
-        .or_else(|| data.strip_prefix("# Drawing"))
-        .unwrap_or(data)
-        .trim();
+    let mut section = false;
+    let mut rest = data;
+    let mut fenced = false;
+    for line in data.split_inclusive('\n') {
+        rest = &rest[line.len()..];
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+        }
+        if !fenced && matches!(line.trim(), "# Drawing" | "## Drawing") {
+            section = true;
+            data = rest;
+        }
+    }
+    let data = data.trim();
+    let data = data.strip_prefix("%%").unwrap_or(data).trim();
+    let data = data.strip_suffix("%%").unwrap_or(data).trim();
+    if data.is_empty() {
+        return Err("missing Drawing section data");
+    }
+    Ok((data, section))
+}
+
+// Borrow the array from the source. Unknown top-level fields (including editor
+// history) need no Value tree. Stop allocating elements at the configured cap.
+#[derive(serde::Deserialize)]
+struct Scene<'a> {
+    #[serde(rename = "type", default)]
+    kind: Option<String>,
+    #[serde(borrow)]
+    elements: &'a serde_json::value::RawValue,
+    #[serde(default)]
+    files: Value,
+    #[serde(rename = "appState", default)]
+    app_state: Value,
+}
+struct Elements<'a> {
+    limit: usize,
+    overflow: &'a mut bool,
+}
+impl<'de> serde::de::Visitor<'de> for Elements<'_> {
+    type Value = Vec<Value>;
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("an elements array")
+    }
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(
+        self,
+        mut seq: A,
+    ) -> std::result::Result<Self::Value, A::Error> {
+        let mut items = Vec::new();
+        while items.len() < self.limit {
+            let Some(item) = seq.next_element::<Value>()? else {
+                return Ok(items);
+            };
+            items.push(item);
+        }
+        if seq.next_element::<serde::de::IgnoredAny>()?.is_some() {
+            *self.overflow = true;
+            return Err(serde::de::Error::custom("maxElements"));
+        }
+        Ok(items)
+    }
+}
+
+fn scene_json(source: &str, limit: usize) -> std::result::Result<Value, String> {
+    use serde::Deserializer;
+    let header: Scene = serde_json::from_str(source).map_err(|e| {
+        format!(
+            "invalid drawing JSON at line {}, column {} (expected scene with elements)",
+            e.line(),
+            e.column()
+        )
+    })?;
+    if header.kind.as_deref().is_some_and(|k| k != "excalidraw") {
+        return Err("expected scene type excalidraw".into());
+    }
+    let mut overflow = false;
+    let elements = serde_json::Deserializer::from_str(header.elements.get())
+        .deserialize_seq(Elements {
+            limit,
+            overflow: &mut overflow,
+        })
+        .map_err(|_| {
+            if overflow {
+                format!("drawing exceeds maxElements ({limit})")
+            } else {
+                "invalid elements array".to_string()
+            }
+        })?;
+    for (i, item) in elements.iter().enumerate() {
+        if !item["type"].is_string() {
+            return Err(format!("invalid elements[{i}].type, expected a string"));
+        }
+    }
+    let mut scene = Value::Object(Default::default());
+    scene["elements"] = Value::Array(elements);
+    scene["files"] = header.files;
+    scene["appState"] = header.app_state;
+    Ok(scene)
+}
+pub fn parse(body: &str, limits: Limits) -> std::result::Result<Value, String> {
+    if body.len() > limits.source {
+        return Err("drawing exceeds maxSourceBytes".into());
+    }
+    let (data, section) = payload(body)?;
     let decoded;
     let source = if let Some(fence) = data.strip_prefix("```") {
         let (lang, tail) = fence.split_once('\n').ok_or("missing drawing data")?;
-        let (raw, _) = tail.split_once("```").ok_or("unclosed drawing fence")?;
+        let mut raw = tail;
+        let mut found = false;
+        for line in tail.split_inclusive('\n') {
+            if matches!(line.trim(), "```" | "```%%") {
+                found = true;
+                break;
+            }
+            raw = &raw[line.len()..];
+        }
+        if !found {
+            return Err("unclosed drawing fence".into());
+        }
+        let raw = &tail[..tail.len() - raw.len()];
         match lang.trim() {
             "compressed-json" => {
-                decoded = decompress(raw)?;
+                decoded = decompress(raw, limits.decoded)?;
                 decoded.as_str()
             }
             "json" | "" => raw,
-            _ => return Err("unknown drawing format"),
+            _ => return Err("unknown Drawing fence, expected json or compressed-json".into()),
         }
+    } else if data.starts_with('{') {
+        data
+    } else if section {
+        // Older Obsidian documents can omit the compressed-json fence.
+        decoded = decompress(data, limits.decoded)?;
+        decoded.as_str()
     } else {
-        data.trim_end_matches("%%").trim()
+        return Err("invalid drawing JSON or missing Drawing section".into());
     };
-    let scene: Value = serde_json::from_str(source).map_err(|_| "invalid drawing JSON")?;
-    if scene["elements"]
-        .as_array()
-        .ok_or("missing elements")?
-        .len()
-        > 100_000
-    {
-        return Err("too many elements");
+    if source.len() > limits.decoded {
+        return Err("decoded drawing exceeds maxDecodedBytes".into());
     }
-    Ok(scene)
+    scene_json(source, limits.elements)
 }
 fn esc(s: &str) -> String {
     s.replace('&', "&amp;")
@@ -365,16 +530,89 @@ mod tests {
     #[test]
     fn fields() {
         let doc = "## Drawing\r\n```json\r\n{\"elements\":[]}\r\n```";
-        assert!(parse(doc).is_ok());
-        assert!(parse("broken").is_err());
+        assert!(parse(doc, Limits::default()).is_ok());
+        assert!(parse("broken", Limits::default()).is_err());
         assert!(!safe_raster("data:image/svg+xml;base64,AAAA"));
         assert!(!safe_raster("data:image/png;base64,AA\" onload=bad"));
     }
     #[test]
     fn compressed() {
-        assert_eq!(decompress("BIUwNmD2AEDukCcwBMg=").unwrap(), "Hello world");
-        assert!(decompress("!").is_err());
+        assert_eq!(
+            decompress("BIUwNmD2AEDukCcwBMg=", LIMIT).unwrap(),
+            "Hello world"
+        );
+        assert!(decompress("!", LIMIT).is_err());
     }
+    #[test]
+    fn legacy_and_compressed_sections() {
+        let limits = Limits::default();
+        let encoded = "N4IgLgngDgpiBcIYA8DGBDANgSwCYCd0B3EAGiUxgFsYA7MAZwQG1RJYFwUwyvkfEAGRgBzdKggACQLwbgKN2QAXwC6CoA==";
+        let json = decompress(encoded, limits.decoded).unwrap();
+        for doc in [
+            format!("\u{feff}%%\r\n# Drawing\r\n{json}\r\n%%"),
+            format!("## Drawing\n{encoded}"),
+            format!("## Drawing\n```compressed-json\n{encoded}\n```"),
+            format!("## Drawing\n```\n{json}\n```"),
+        ] {
+            assert_eq!(
+                parse(&doc, limits).unwrap()["elements"][0]["text"],
+                "Legacy 🖊"
+            );
+        }
+        assert!(decompress(encoded, json.len() - 1).is_err());
+        assert_eq!(decompress(encoded, json.len()).unwrap(), json);
+        assert!(decompress(&encoded[..40], limits.decoded).is_err());
+        assert!(decompress(&format!("{encoded}x"), limits.decoded).is_err());
+        assert!(decompress("BIUwNmD2AEDukCcwBMg=", 5).is_err());
+    }
+
+    #[test]
+    fn reject_wrong_formats_and_enforce_budgets() {
+        let limits = Limits {
+            elements: 1,
+            ..Limits::default()
+        };
+        let scene = r#"{"elements":[{"type":"text"}]}"#;
+        assert!(parse(scene, limits).is_ok());
+        assert!(
+            parse(
+                scene,
+                Limits {
+                    source: scene.len() - 1,
+                    ..limits
+                }
+            )
+            .is_err()
+        );
+        assert!(
+            parse(
+                scene,
+                Limits {
+                    decoded: scene.len() - 1,
+                    ..limits
+                }
+            )
+            .is_err()
+        );
+        assert!(
+            parse(r#"{"elements":[{"type":"line"},{"type":"arrow"}]}"#, limits)
+                .unwrap_err()
+                .contains("maxElements")
+        );
+        for bad in [
+            r#"{"type":"other","elements":[]}"#,
+            r#"{"elements":{}}"#,
+            r#"{"elements":[null]}"#,
+            "## Drawing notes\n{\"elements\":[]}",
+            "## Drawing\n```json\n{}",
+            "## Drawing\n```html\n{}\n```",
+        ] {
+            assert!(parse(bad, limits).is_err(), "{bad}");
+        }
+        let err = parse("{\nSECRET", limits).unwrap_err();
+        assert!(err.contains("line 2") && !err.contains("SECRET"));
+    }
+
     #[test]
     fn safe() {
         let s = serde_json::json!({"elements":[{"type":"text","text":"<script>","strokeColor":"url(x)","link":"obsidian://open"},{"isDeleted":true,"text":"SECRET","type":"text"}]});

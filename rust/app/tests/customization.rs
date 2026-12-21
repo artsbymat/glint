@@ -1788,3 +1788,105 @@ fn drawing_viewer_is_opt_in_and_filters_scene_data() {
             .contains("fullscreen must be boolean")
     );
 }
+
+#[test]
+fn drawing_policy_and_legacy_sources() {
+    let p = Project::new("drawing-policy");
+    let configure = |settings: &str| {
+        p.write("glint.config.yaml",&format!("configuration:\n  pageTitle: Test\nplugins:\n  obsidian-plugin-excalidraw:\n{settings}"))
+    };
+    let build = "build --no-og";
+    p.write(
+        "content/Legacy.md",
+        include_str!("../../../fixtures/excalidraw/formats/Legacy.md"),
+    );
+    p.write(
+        "content/Compressed.excalidraw.md",
+        include_str!("../../../fixtures/excalidraw/formats/Compressed.excalidraw.md"),
+    );
+    p.write(
+        "content/index.md",
+        "![[Legacy]]\n\n![[Legacy|interactive]]\n\n![[Compressed.excalidraw|static]]",
+    );
+    configure("    enabled: true");
+    p.run(build);
+    let index = p.read("public/index.html");
+    assert_eq!(index.matches("data-mode=\"static\"").count(), 2);
+    assert_eq!(index.matches("data-mode=\"inline\"").count(), 1);
+    assert!(!index.contains("HIDDEN_SENTINEL"));
+    assert!(
+        p.read("public/compressed.excalidraw.html")
+            .contains("Legacy 🖊")
+    );
+    configure("    options:\n      embed:\n        interaction: false\n      fullscreen: false");
+    p.run(build);
+    assert_eq!(
+        p.read("public/index.html")
+            .matches("data-mode=\"static\"")
+            .count(),
+        3
+    );
+    assert!(
+        p.read("public/legacy.html")
+            .contains("data-mode=\"page\" data-full=\"false\"")
+    );
+    configure("    interaction: false\n    embed:\n      interaction: true");
+    p.run(build);
+    assert_eq!(
+        p.read("public/index.html")
+            .matches("data-mode=\"static\"")
+            .count(),
+        3
+    );
+    assert!(
+        p.read("public/legacy.html")
+            .contains("data-mode=\"static\"")
+    );
+    configure("    enabled: false");
+    p.run(build);
+    assert!(!p.read("public/index.html").contains("<glint-drawing "));
+    assert!(!p.0.join("public/static/excalidraw").exists());
+}
+
+#[test]
+fn drawing_limits_and_invalid_config() {
+    let p = Project::new("drawing-limits");
+    let config = |settings: &str| {
+        p.write("glint.config.yaml",&format!("configuration:\n  pageTitle: Test\nplugins:\n  obsidian-plugin-excalidraw:\n{settings}"))
+    };
+    let build = "build --no-og";
+    p.write("content/index.md", &"ordinary note ".repeat(30));
+    p.write(
+        "content/Legacy.md",
+        include_str!("../../../fixtures/excalidraw/formats/Legacy.md"),
+    );
+    for (bad, key) in [
+        ("    build:\n      strcit: true", "strcit"),
+        ("    fullscreen: secret-value", "fullscreen"),
+        ("    embed: true", "embed"),
+        ("    limits:\n      maxSourceBytes: -1", "maxSourceBytes"),
+        ("    limits:\n      maxDecodedBytes: 0", "maxDecodedBytes"),
+        ("    limits:\n      maxElements: 100001", "maxElements"),
+        ("    obsidianProtocol: true", "obsidianProtocol"),
+    ] {
+        config(bad);
+        let message = p.fails(build);
+        assert!(message.contains(key), "{message}");
+        assert!(!message.contains("secret-value"));
+    }
+    config("    limits:\n      maxSourceBytes: 100");
+    let output = p.output(build, "");
+    let log = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && log.contains("Legacy.md: drawing exceeds maxSourceBytes"),
+        "{log}"
+    );
+    assert!(!log.contains("HIDDEN_SENTINEL"));
+    assert!(p.read("public/index.html").contains("ordinary note"));
+    assert!(!p.0.join("public/legacy.html").exists());
+    config("    build:\n      strict: true\n    limits:\n      maxSourceBytes: 100");
+    assert!(
+        p.fails(build)
+            .contains("Legacy.md: drawing exceeds maxSourceBytes")
+    );
+}

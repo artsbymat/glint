@@ -272,7 +272,27 @@ pub fn parse_doc_metadata(
 ) -> io::Result<ParsedDocMeta> {
     let full_path = content_dir.join(relative_path);
     let source = std::fs::read_to_string(&full_path)?;
-    let (fm_source, body) = split_frontmatter(&source);
+    metadata_from_source(
+        &full_path,
+        relative_path,
+        priority,
+        default_date_type,
+        now_ms,
+        git_cache,
+        &source,
+    )
+}
+
+pub(super) fn metadata_from_source(
+    full_path: &Path,
+    relative_path: &str,
+    priority: &[DateSource],
+    default_date_type: &str,
+    now_ms: i64,
+    git_cache: &mut GitRepoCache,
+    source: &str,
+) -> io::Result<ParsedDocMeta> {
+    let (fm_source, body) = split_frontmatter(source);
 
     let props_json = read_properties(fm_source.to_string()).unwrap_or_else(|_| "{}".into());
     let raw_frontmatter: Map<String, Value> = serde_json::from_str(&props_json).unwrap_or_default();
@@ -327,7 +347,7 @@ pub fn parse_doc_metadata(
 
     Ok(ParsedDocMeta {
         relative_path: relative_path.to_string(),
-        file_path: full_path,
+        file_path: full_path.to_owned(),
         body: body.to_string(),
         frontmatter: data,
         raw_frontmatter,

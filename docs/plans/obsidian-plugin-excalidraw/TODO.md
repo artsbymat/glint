@@ -10,7 +10,7 @@ Implementation is in progress. Use [SPEC.md](SPEC.md) as the acceptance contract
 
 ## M1 · Input and trust boundaries (after M0, Q24–Q41, Q62–Q78, Q118–Q121)
 
-- [ ] Add opt-in config and validate precedence, invalid options and disabled behavior. Implement bounded format detection, decompression, legacy parsing and contextual diagnostics.
+- [x] Add opt-in config and validate precedence, invalid options and disabled behavior. Implement bounded format detection, decompression, legacy parsing and contextual diagnostics. See [M1 input checks](#m1-input-checks).
 - [ ] Resolve assets and transclusions with path confinement, publication checks, safe partial subsets, ambiguity handling, cycle detection and depth limits. Test repeated siblings and cross-format cycles.
 - [ ] Build sanitized viewer data. Verify forbidden content is absent from every artifact using synthetic sentinel strings. Test malicious HTML, SVG, links, malformed data, oversized input, traversal, symlinks and denied remote requests.
 
@@ -99,3 +99,11 @@ node rust/excalidraw-test.mjs "$site" "$MAP_REFERENCE_SVG"
 - The Geometry fixture covers negative coordinates, a rotated rectangle, a rotated ellipse, and a reversed polyline. Analytical unit checks verified rotated shape extents with 16 units of padding. Chromium confirmed the combined viewBox of -46 -46 352 297.
 - A rotated internal overlay retained its hit target at 100% and 125% zoom and Enter navigated to /map.excalidraw. The external card made no request to its destination and uses noopener noreferrer. A rejected JavaScript link and embedded HTML sentinel were absent. No iframe or foreignObject runs in the preview.
 - Repeating the light Map comparison with the emitted Latin font embedded for isolated SVG rasterization gave 1,873 different RGB pixels out of 32,724 (5.72%). This single diagnostic supersedes the original browser-font measurement for this prototype. Rough strokes, text layout, exact arrowheads, other fonts, dark mode, clipping and live media remain unresolved. Link cards demonstrate safe interaction only. Complete embedded content and publication tests remain M1–M3 work.
+
+### M1 input checks
+
+- The [configuration guide](../../content/features/excalidraw.md) records supported keys, numeric ceilings and precedence. Global interaction policy wins over embed policy. Explicit embed modifiers override the optional Glint drawing preference when the site leaves the choice open. Unknown options fail for enabled configurations.
+- The [format fixtures](../../../fixtures/excalidraw/formats) exercise a locked Markdown note with an unfenced legacy scene and a parsed drawing with a wrapped LZ-String Unicode payload. Both passed a cold and a warm incremental build. The warm run reread two drawing sources for input validation and rendered zero pages.
+- Unit tests cover exact headings, BOM and CRLF, malformed fences, missing and incorrect types, element limits, malformed dictionary data, truncated payloads and UTF-8 byte boundaries. CLI tests cover disabled behavior, unknown and invalid options, override order, warnings versus strict errors, and oversized frontmatter-identified drawings alongside a longer ordinary note.
+- Default ceilings are 16 MiB per source, 16 MiB decoded JSON, 100,000 elements and one million dictionary entries. The first three can be lowered. Oversized Markdown classification may inspect up to 64 KiB when the configured source limit is lower. Skipping unclassifiable input prevents publication of a raw drawing. These are input limits, not a bound on total process memory.
+- The offline smoke test and documentation build passed. Dependency traversal, partial publication and full artifact security checks remain separate M1 gates.

@@ -723,13 +723,7 @@ fn replace_bases_in_hast(
             let prefix = next_scope_prefix(target_slug, id_counts);
             let base = href.rsplit_once('/').map_or("", |(dir, _)| dir);
             if body_html.starts_with(excalidraw::START) {
-                let mode = if alias == "static" {
-                    "static"
-                } else {
-                    "inline"
-                };
-                let mut viewer =
-                    body_html.replacen("data-mode=\"page\"", &format!("data-mode=\"{mode}\""), 1);
+                let mut viewer = excalidraw::inline_viewer(body_html, &alias);
                 let mut dims = alias
                     .split('x')
                     .map(|s| s.parse::<u16>().ok().filter(|n| *n > 0));
@@ -2703,6 +2697,7 @@ pub(crate) fn build_with_phases(
         spec.base_url_override.as_ref(),
         spec.preview_base_path.as_deref(),
     )?;
+    let drawing_opts = excalidraw::options(&cfg)?;
     cfg.reload_script = reload_script;
     if cfg.multilingual.is_some() {
         // Build each preview into a clean staging directory. Translation groups
@@ -2838,7 +2833,6 @@ pub(crate) fn build_with_phases(
             }
         }
     }
-    let drawing_opts = excalidraw::options(&cfg)?;
     let raw_drawing = |rel: &str| drawing_opts.is_some() && rel.ends_with(".excalidraw");
     let mut copy = Vec::new();
     for rel in &all_files {
@@ -2893,26 +2887,15 @@ pub(crate) fn build_with_phases(
         .filter_map(|doc| Some((doc.relative_path.clone()?, doc.slug.clone())))
         .collect();
     for rel in &md_files {
-        if drawing_opts.is_some() && (raw_drawing(rel) || rel.ends_with(".excalidraw.md")) {
-            let path = content_dir.join(rel);
-            if !path
-                .canonicalize()?
-                .starts_with(content_dir.canonicalize()?)
-                || path.metadata()?.len() > obsidian_plugin_excalidraw_rs::port::LIMIT as u64
-            {
-                return Err(io::Error::other(format!(
-                    "{rel}: drawing exceeds size or path limits"
-                )));
-            }
-            if raw_drawing(rel) && all_files.contains(&format!("{rel}.md")) {
-                return Err(io::Error::other(format!(
-                    "{rel}: conflicting drawing paths"
-                )));
-            }
+        if raw_drawing(rel) && all_files.contains(&format!("{rel}.md")) {
+            return Err(io::Error::other(format!(
+                "{rel}: conflicting drawing paths"
+            )));
         }
         if let Some(state) = session.as_deref()
             && !state.changes.content.contains(rel)
             && let Some(meta) = state.metadata.get(rel)
+            && !(drawing_opts.is_some() && excalidraw::drawing(meta))
         {
             let mut meta = meta.clone();
             if state.persistent {
@@ -2934,14 +2917,42 @@ pub(crate) fn build_with_phases(
             parsed_metas.push(meta);
             continue;
         }
-        let meta = parse_doc_metadata(
-            content_dir,
-            rel,
-            &priority,
-            "modified",
-            now_ms,
-            &mut git_cache,
-        )?;
+        let meta = if let Some(opts) = drawing_opts {
+            let source = match excalidraw::read_source(content_dir, rel, opts.limits.source) {
+                Ok(source) => source,
+                Err(err) => {
+                    let message = format!("{rel}: {err}");
+                    if opts.strict
+                        || !matches!(
+                            err.kind(),
+                            io::ErrorKind::Other | io::ErrorKind::InvalidData
+                        )
+                    {
+                        return Err(io::Error::new(err.kind(), message));
+                    }
+                    eprintln!("Warning: {message}, skipping source");
+                    continue;
+                }
+            };
+            super::pipeline_meta::metadata_from_source(
+                &content_dir.join(rel),
+                rel,
+                &priority,
+                "modified",
+                now_ms,
+                &mut git_cache,
+                &source,
+            )?
+        } else {
+            parse_doc_metadata(
+                content_dir,
+                rel,
+                &priority,
+                "modified",
+                now_ms,
+                &mut git_cache,
+            )?
+        };
         if let Some(state) = session.as_deref_mut() {
             state.remember(&meta);
         }
@@ -3072,7 +3083,10 @@ pub(crate) fn build_with_phases(
                     Vec::new(),
                 ));
             }
-            if meta.body.is_empty() && session.is_some() {
+            if meta.body.is_empty()
+                && session.is_some()
+                && !(drawing_opts.is_some() && excalidraw::drawing(&meta))
+            {
                 meta.body =
                     super::pipeline_meta::split_frontmatter(&fs::read_to_string(&meta.file_path)?)
                         .1

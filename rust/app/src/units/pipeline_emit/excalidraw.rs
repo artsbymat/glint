@@ -2,23 +2,104 @@ use super::super::pipeline_meta::ParsedDocMeta;
 use super::*;
 use obsidian_plugin_excalidraw_rs::port;
 pub(super) const START: &str = "<glint-drawing ";
-pub(super) fn options(cfg: &PipelineConfig) -> io::Result<Option<&Value>> {
+#[derive(Clone, Copy)]
+pub(super) struct Options {
+    pub limits: port::Limits,
+    pub strict: bool,
+    interaction: bool,
+    fullscreen: bool,
+    inline: Option<bool>,
+}
+
+pub(super) fn options(cfg: &PipelineConfig) -> io::Result<Option<Options>> {
     let Some(opts) = cfg.plugin_options("obsidian-plugin-excalidraw") else {
         return Ok(None);
     };
-    if opts.get("build").is_some_and(|v| !v.is_object()) {
-        return Err(io::Error::other(
-            "obsidian-plugin-excalidraw.build must be a mapping",
-        ));
-    }
-    for key in ["/build/strict", "/interaction", "/fullscreen"] {
-        if opts.pointer(key).is_some_and(|v| !v.is_boolean()) {
+    fn check(value: &Value, path: &str, keys: &[&str]) -> io::Result<()> {
+        let Some(map) = value.as_object() else {
             return Err(io::Error::other(format!(
-                "obsidian-plugin-excalidraw{key} must be boolean"
+                "obsidian-plugin-excalidraw{path} must be a mapping"
             )));
+        };
+        for key in map.keys() {
+            if !keys.contains(&key.as_str()) {
+                return Err(io::Error::other(format!(
+                    "unknown obsidian-plugin-excalidraw{path}.{key:?}, expected {}",
+                    keys.join(", ")
+                )));
+            }
+        }
+        Ok(())
+    }
+    if !opts.is_null() {
+        check(
+            opts,
+            "",
+            &["interaction", "fullscreen", "embed", "build", "limits"],
+        )?;
+    }
+    for (key, keys) in [
+        ("build", &["strict"][..]),
+        ("embed", &["interaction"][..]),
+        (
+            "limits",
+            &["maxSourceBytes", "maxDecodedBytes", "maxElements"][..],
+        ),
+    ] {
+        if let Some(v) = opts.get(key) {
+            check(v, &format!(".{key}"), keys)?;
         }
     }
-    Ok(Some(opts))
+    let boolean = |path: &str| {
+        opts.pointer(path)
+            .map(|v| {
+                v.as_bool().ok_or_else(|| {
+                    io::Error::other(format!("obsidian-plugin-excalidraw{path} must be boolean"))
+                })
+            })
+            .transpose()
+    };
+    let size = |key: &str, max: usize| -> io::Result<usize> {
+        let Some(value) = opts["limits"].get(key) else {
+            return Ok(max);
+        };
+        value
+            .as_u64()
+            .filter(|v| (1..=max as u64).contains(v))
+            .map(|v| v as usize)
+            .ok_or_else(|| {
+                io::Error::other(format!(
+                    "obsidian-plugin-excalidraw.limits.{key} must be an integer from 1 to {max}"
+                ))
+            })
+    };
+    let defaults = port::Limits::default();
+    Ok(Some(Options {
+        strict: boolean("/build/strict")?.unwrap_or(false),
+        interaction: boolean("/interaction")?.unwrap_or(true),
+        fullscreen: boolean("/fullscreen")?.unwrap_or(true),
+        inline: boolean("/embed/interaction")?,
+        limits: port::Limits {
+            source: size("maxSourceBytes", defaults.source)?,
+            decoded: size("maxDecodedBytes", defaults.decoded)?,
+            elements: size("maxElements", defaults.elements)?,
+        },
+    }))
+}
+
+pub(super) fn inline_viewer(body: &str, alias: &str) -> String {
+    // The page mode is already static when the administrator disables all controls.
+    let interactive = match extract_attr(body, "data-inline").as_deref() {
+        Some("off") => false,
+        Some("on") => true,
+        _ => match alias {
+            "static" => false,
+            "interactive" => true,
+            _ => extract_attr(body, "data-prefer-static").as_deref() != Some("true"),
+        },
+    };
+    let mode = if interactive { "inline" } else { "static" };
+    body.replacen("data-mode=\"page\"", &format!("data-mode=\"{mode}\""), 1)
 }
 pub(super) fn drawing(meta: &ParsedDocMeta) -> bool {
     meta.relative_path.ends_with(".excalidraw")
@@ -27,13 +108,24 @@ pub(super) fn drawing(meta: &ParsedDocMeta) -> bool {
 }
 pub(super) fn preview(
     meta: &ParsedDocMeta,
-    opts: &Value,
+    opts: Options,
     targets: &HashSet<String>,
     files: &HashSet<&str>,
     base: &str,
 ) -> io::Result<(String, String, Vec<String>)> {
     let mut links = Vec::new();
-    let scene = port::parse(&meta.body).and_then(|mut s| {
+    let preferred = meta.raw_frontmatter.get("glint-excalidraw-interaction");
+    if preferred.is_some_and(|v| !v.is_boolean()) {
+        let message = format!(
+            "{}: glint-excalidraw-interaction must be boolean",
+            meta.relative_path
+        );
+        if opts.strict {
+            return Err(io::Error::other(message));
+        }
+        eprintln!("Warning: {message}, using the site default");
+    }
+    let scene = port::parse(&meta.body, opts.limits).and_then(|mut s| {
         let mut stored = s["files"].take();
         let mut images = Map::new();
         if let Some(entries) = stored.as_object_mut() {
@@ -89,27 +181,31 @@ pub(super) fn preview(
             };
             Some(format!("{}/{slug}{fragment}", base.trim_end_matches('/')))
         })
+        .map_err(str::to_owned)
     });
     let (svg, text) = match scene {
         Ok(v) => (v.svg, v.text),
         Err(e) => {
             let reason = format!("{}: {e}", meta.relative_path);
-            if opts["build"]["strict"] == true {
+            if opts.strict {
                 return Err(io::Error::other(reason));
             }
+            links.clear();
             eprintln!("Warning: {reason}");
             ("<p>Drawing unavailable</p>".into(), String::new())
         }
     };
-    let mode = if opts["interaction"] == false {
-        "static"
-    } else {
-        "page"
+    let mode = if !opts.interaction { "static" } else { "page" };
+    let full = opts.fullscreen;
+    let inline = match opts.inline {
+        Some(true) => "on",
+        Some(false) => "off",
+        None => "inherit",
     };
-    let full = opts["fullscreen"] != false;
+    let prefer_static = preferred == Some(&Value::Bool(false));
     Ok((
         format!(
-            r#"{START}data-mode="{mode}" data-full="{full}" style="display:block;position:relative;overflow:hidden">{svg}</glint-drawing>"#
+            r#"{START}data-mode="{mode}" data-full="{full}" data-inline="{inline}" data-prefer-static="{prefer_static}" style="display:block;position:relative;overflow:hidden">{svg}</glint-drawing>"#
         ),
         text,
         links,
@@ -187,4 +283,81 @@ fn resolve_images(scene: &mut Value, meta: &ParsedDocMeta, files: &HashSet<&str>
                 json!(format!("{}/{slug}", base.trim_end_matches('/')));
         }
     }
+}
+
+// Ordinary Markdown may be larger than the drawing budget. For such files
+// inspect only a bounded frontmatter prefix before allowing the full read.
+pub(super) fn read_source(root: &Path, rel: &str, limit: usize) -> io::Result<String> {
+    use std::io::Read;
+    let path = root.join(rel);
+    if !path.canonicalize()?.starts_with(root.canonicalize()?) {
+        return Err(io::Error::other("source outside content root"));
+    }
+    let mut file = fs::File::open(&path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other("expected a regular source file"));
+    }
+    let named = rel.ends_with(".excalidraw") || rel.ends_with(".excalidraw.md");
+    let mut bytes = Vec::new();
+    file.by_ref()
+        .take((limit + 1) as u64)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
+        if named {
+            return Err(io::Error::other(format!(
+                "drawing exceeds maxSourceBytes ({limit})"
+            )));
+        }
+        const PROBE: usize = 64 * 1024;
+        if bytes.len() < PROBE {
+            file.by_ref()
+                .take((PROBE - bytes.len()) as u64)
+                .read_to_end(&mut bytes)?;
+        }
+        let prefix = String::from_utf8_lossy(&bytes);
+        let (fm, _) = super::super::pipeline_meta::split_frontmatter(&prefix);
+        if fm.is_empty()
+            && matches!(
+                prefix
+                    .trim_start_matches('\u{feff}')
+                    .lines()
+                    .next()
+                    .map(str::trim),
+                Some("---" | "---yaml" | "---yml")
+            )
+        {
+            return Err(io::Error::other(
+                "cannot classify oversized Markdown with unterminated frontmatter",
+            ));
+        }
+        if !fm.is_empty() {
+            let json = metadata_rs::port::read_properties(fm.to_owned())
+                .map_err(|_| io::Error::other("invalid frontmatter in oversized Markdown"))?;
+            if serde_json::from_str::<Value>(&json)?
+                .get("excalidraw-plugin")
+                .is_some()
+            {
+                return Err(io::Error::other(format!(
+                    "drawing exceeds maxSourceBytes ({limit})"
+                )));
+            }
+        }
+        file.read_to_end(&mut bytes)?;
+    }
+    let source = String::from_utf8(bytes).map_err(|_| io::Error::other("invalid UTF-8 source"))?;
+    let (fm, _) = super::super::pipeline_meta::split_frontmatter(&source);
+    if fm.is_empty()
+        && source.trim_start_matches('\u{feff}').starts_with("---")
+        && (named
+            || source
+                .lines()
+                .any(|line| line.starts_with("excalidraw-plugin:")))
+    {
+        return Err(io::Error::other("unterminated drawing frontmatter"));
+    }
+    if (named || fm.contains("excalidraw-plugin")) && !fm.is_empty() {
+        metadata_rs::port::read_properties(fm.to_owned())
+            .map_err(|_| io::Error::other("invalid drawing frontmatter"))?;
+    }
+    Ok(source)
 }
