@@ -1,0 +1,4 @@
+configuration:
+  pageTitle: Drawing gallery
+plugins:
+  obsidian-plugin-excalidraw: true

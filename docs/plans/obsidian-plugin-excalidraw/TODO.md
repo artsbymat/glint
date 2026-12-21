@@ -1,0 +1,82 @@
+# Implementation checklist
+
+All work is pending. Use [SPEC.md](SPEC.md) as the acceptance contract. Record evidence, remaining gaps and test environments per milestone. Keep generated sites, captures, caches and external checkouts outside tracked files.
+
+## M0 · Feasibility and baseline (Q1–Q8, Q42–Q45, Q97–Q102, Q117)
+
+- [x] Inspect repository instructions, Rust workspace, CLI, baseline, config, Canvas and publish pipeline. Capture unchanged builds with absent and disabled plugin.
+- [ ] Pin upstream Obsidian plugin and renderer versions. Compare Quartz parsing and rendering. Record supported formats, metadata, syntax, licenses and required notices.
+- [ ] Prototype the highest-risk paths with synthetic content. Demonstrate offline preview generation without external browser or Node at build time, bundled fonts, faithful geometry and safe interactive overlays. Document renderer choice and unresolved differences.
+
+## M1 · Input and trust boundaries (after M0, Q24–Q41, Q62–Q78, Q118–Q121)
+
+- [ ] Add opt-in config and validate precedence, invalid options and disabled behavior. Implement bounded format detection, decompression, legacy parsing and contextual diagnostics.
+- [ ] Resolve assets and transclusions with path confinement, publication checks, safe partial subsets, ambiguity handling, cycle detection and depth limits. Test repeated siblings and cross-format cycles.
+- [ ] Build sanitized viewer data. Verify forbidden content is absent from every artifact using synthetic sentinel strings. Test malicious HTML, SVG, links, malformed data, oversized input, traversal, symlinks and denied remote requests.
+
+## M2 · Visual renderer (after M1, Q42–Q61)
+
+- [ ] Implement shapes, arrows, text, fonts, images, pressure, frames, clipping, link indicators, themes, CSS isolation, resolution scaling and safe fallbacks.
+- [ ] Compare identical upstream scenes at fixed viewport, zoom, fonts, pixel ratio and theme. Verify geometry and compare screenshots for both themes. Calibrate tolerances for rasterization and antialiasing only. Record upstream provenance and inspect differences manually.
+
+## M3 · Viewer and embedding (after M2, Q9–Q41, Q71, Q94–Q96)
+
+- [ ] Deliver standalone, inline, partial, static, popover, fullscreen and presentation modes. Verify independent cameras, history, focus, deep links, text copy and scroll restoration.
+- [ ] Cover Markdown, Canvas in both directions, nested drawings, PDF crops and overlays, local media, providers, websites, math, Mermaid and enabled Glint outputs. Verify fallback and activation boundaries.
+- [ ] Automate pointer, keyboard, touch, theme, SPA lifecycle and nested interactions with Playwright. Assert no mutations, editing tools or Obsidian app launches including encoded links and new tabs.
+
+## M4 · Site integration (after M3, Q77–Q96)
+
+- [ ] Verify routes, aliases, equivalent and conflicting pairs, base paths, multilingual sites, explorer, tags, folders, graph, backlinks, search and other embed contexts.
+- [ ] Verify cached thumbnails, Open Graph, indexing, sitemap and no-script previews. Recheck authorization after changes and remove stale output.
+
+## M5 · Runtime and distribution (after M4, Q97–Q117)
+
+- [ ] Bundle reproducibly with notices. Verify lazy loading, deduplication, deterministic builds, dependency invalidation and live reload.
+- [ ] Disable networking and build from cold caches using the distributed executable and local fixtures only. Check DNS and HTTP attempts, external references, thumbnails and local viewing. Record commands and results.
+- [ ] Benchmark 100, 1,000, 5,000, 10,000 and 50,000+ elements plus 50 inline drawings. Record hardware, build time, peak memory, bundle size, initial render, input latency and retained memory after navigation. Tune limits and verify final fidelity.
+
+## M6 · Release gate (after M5, Q122–Q131)
+
+- [ ] Maintain English synthetic fixtures under fixtures/excalidraw with glint.config.yaml covering every prior gate. Include legacy, corrupted, restricted and large cases. Generate bulky stress data on demand.
+- [ ] Run Cargo formatting and workspace tests from the actual workspace. Build existing site, Canvas, Markdown, Bases, multilingual, Graph and Search cases with plugin absent, disabled and enabled. Compare original paths and CLI behavior.
+- [ ] Run visual and interaction suites across the browser matrix. Distinguish emulation from real devices. Missing upstream baselines or untested targets remain open.
+- [ ] Document activation, configuration, formats, syntax, controls, fonts, offline use, security, troubleshooting, limitations, version provenance and licenses in English.
+- [ ] Review staged changes and any commit messages for secrets, personal data and machine paths. Report evidence against every gate. Claim completion only when all requirements pass.
+
+## Implementation evidence · experimental preview
+
+Only completed gates are checked. The implementation advances portions of M0–M6. It is unsuitable for a full compatibility or privacy claim.
+
+### Baseline and renderer
+
+- Baseline fixture with an empty plugin mapping copied flow.excalidraw and generated map.excalidraw.html from Markdown. The original named mapping returned Unknown plugin. The new false setting retains the legacy output, verified on the fixture. With true, both are HTML viewer pages and index embeds both.
+- Inspected Quartz parser, page type, SVG renderer and controls. Its basename lookup and SVG approximations are insufficient as an accuracy reference. Glint uses a Rust SVG projection and a custom element to test local operation. No third-party viewer code or fonts were copied.
+- Upstream reference pin [7c01bb5](https://github.com/zsviczian/obsidian-excalidraw-plugin/tree/7c01bb52191e39651db34dbb170dd01a3f8c8b33) has manifest 2.30.1, AGPLv3, and pins @zsviczian/excalidraw 0.18.155 (MIT package). Its production font directories include Assistant, Cascadia, ComicShanns, Excalifont, Liberation, Lilita, Nunito, Virgil and Xiaolai. Font-specific distribution rights and packaging remain open.
+- The installed 2.30.1 plugin exported the synthetic Map through ExcalidrawAutomate.createSVG with light theme and 16 units padding. Chromium rasterized the export and the Glint SVG at 202 × 162 on white. Exact RGB differed on 2,017 of 32,724 pixels (6.16%). The diamond lacks upstream rough paths and text uses browser metrics. This comparison only covers one scene. There is no approved tolerance or dark baseline.
+
+### Verification
+
+- Run cargo fmt and cargo test --offline with each manifest under rust/app and rust/obsidian-plugin-excalidraw-rs. The app workspace requires local sockets for two server tests. The separate unit tests cover compressed input, malformed input and escaping. The customization test covers opt-in, raw output removal, strict errors, invalid options, internal link conversion and deleted data.
+- Build fixtures/excalidraw/content with its sibling glint.config.yaml. A debug executable emitted 174 files with an empty temporary HOME, empty PATH and a local guard terminating on libc getaddrinfo or internet socket calls under network restrictions. No guard triggered. Release packaging and full network tracing remain open.
+- Run node rust/excalidraw-test.mjs with the output directory. Chromium passed isolated viewer checks for static and interactive embeds, zoom, fit, standalone links and absence of editing inputs. The harness blocks other resources. Full SPA, touch and cross-browser coverage remain open. Existing site, bases and multilingual fixture builds passed with --no-og.
+- Search data included visible Start and Map text and internal graph edges. Deleted and Markdown source sentinels were absent in the enabled output. This does not cover protected dependencies, cache revocation or all metadata.
+
+### Initial performance observations
+
+Single debug runs on a Ryzen 7 4700U with synthetic 20 × 20 rectangles, no OG, isolated Chromium HTML loads, and a two-animation-frame wait. Timings in milliseconds are diagnostic only. The 100-element build also contained a note with 50 copies. Browser tests used a separate combined site.
+
+| Elements | Build | HTML bytes | Navigation through paint | Zoom through paint |
+| --- | ---: | ---: | ---: | ---: |
+| 100 | 457 | 42000 | 96 | 33 |
+| 1000 | 176 | 242403 | 97 | 33 |
+| 5000 | 431 | 1141321 | 250 | 34 |
+| 10000 | 723 | 2265289 | 451 | 35 |
+| 50000 | 3340 | 11335470 | 1819 | 164 |
+| 50 embeds | included above | — | 297 | 34 |
+
+Peak child RSS across the initial builds reached 187432 KiB. The inline viewer script was 5147 bytes. Repeated embeds duplicate SVG. Retained memory, culling, resource sharing, production performance and cache behavior need further measurement.
+
+### Outstanding work
+
+Prioritize publication-safe dependency resolution, protected and partial embeds, theme and font parity, upstream path fidelity, complete Markdown and media composition, presentation controls, SPA navigation, responsive loading, invalidation and automated browser comparisons. Verify each unchecked gate above before release. See the [user guide](../../content/features/excalidraw.md) for current options and limitations.

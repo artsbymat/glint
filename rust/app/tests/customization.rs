@@ -1737,3 +1737,54 @@ fn runs_versioned_markdown_hooks_in_order_and_bypasses_stale_artifacts() {
     p.run(build);
     assert!(p.read("public/index.html").contains("Hello from Glint"));
 }
+
+#[test]
+fn drawing_viewer_is_opt_in_and_filters_scene_data() {
+    let p = Project::new("excalidraw");
+    let config = "configuration:\n  pageTitle: Test\nplugins:\n  obsidian-plugin-excalidraw: ";
+    p.write("glint.config.yaml", &format!("{config}false"));
+    p.write("content/index.md", "![[Sketch.excalidraw]]");
+    p.write("content/Other.md", "Other");
+    p.write("content/Sketch.excalidraw",r#"{"elements":[{"type":"text","text":"Public","link":"obsidian://open?file=Other"},{"type":"text","isDeleted":true,"text":"DELETED_SENTINEL"},{"type":"text","link":"javascript:alert(1)","text":"<script>unsafe</script>"}]}"#);
+    p.run("build --no-og");
+    assert!(!p.read("public/index.html").contains("<glint-drawing "));
+    p.write("glint.config.yaml", &format!("{config}true"));
+    p.run("build --no-og");
+    assert!(!p.0.join("public/sketch.excalidraw").exists());
+    for path in ["public/index.html", "public/sketch.excalidraw.html"] {
+        let html = p.read(path);
+        assert!(html.contains("<glint-drawing "));
+        assert!(html.contains("href=\"/other\""));
+        for denied in [
+            "DELETED_SENTINEL",
+            "obsidian://",
+            "javascript:alert",
+            "<script>unsafe",
+        ] {
+            assert!(!html.contains(denied));
+        }
+    }
+    assert!(
+        !p.read("public/other.html")
+            .contains("customElements.get(\"glint-drawing\")")
+    );
+    let search = p.read("public/static/contentIndex.json");
+    assert!(search.contains("Public") && !search.contains("DELETED_SENTINEL"));
+    p.write("content/Sketch.excalidraw", "invalid");
+    p.write(
+        "glint.config.yaml",
+        &format!("{config}\n    build:\n      strict: true"),
+    );
+    assert!(
+        p.fails("build --no-og")
+            .contains("Sketch.excalidraw: invalid drawing JSON")
+    );
+    p.write(
+        "glint.config.yaml",
+        &format!("{config}\n    fullscreen: invalid"),
+    );
+    assert!(
+        p.fails("build --no-og")
+            .contains("fullscreen must be boolean")
+    );
+}

@@ -205,7 +205,11 @@ fn expand_plugins(cfg: &mut Value) -> io::Result<()> {
                 check_name(local)?;
             } else if !matches!(
                 name,
-                "remove-draft" | "content-index" | "crawl-links" | "hard-line-breaks"
+                "remove-draft"
+                    | "content-index"
+                    | "crawl-links"
+                    | "hard-line-breaks"
+                    | "obsidian-plugin-excalidraw"
             ) {
                 return Err(io::Error::other(format!(
                     "Unknown plugin {name}. Use ./plugins/name for a local plugin"

@@ -15,6 +15,7 @@ name = "glint"
 path = "src/bin/glint.rs"
 
 [dependencies]
+obsidian-plugin-excalidraw-rs = { path = "../obsidian-plugin-excalidraw-rs" }
 roxmltree = "0.20"
 simplecss = "0.2"
 url = "2"

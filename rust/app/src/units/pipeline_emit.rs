@@ -1,5 +1,6 @@
 use super::locales::{counted, label};
 mod encrypted;
+mod excalidraw;
 mod image_assets;
 mod parallel;
 mod preview;
@@ -721,6 +722,34 @@ fn replace_bases_in_hast(
                 .unwrap_or_else(|_| target_slug.to_string());
             let prefix = next_scope_prefix(target_slug, id_counts);
             let base = href.rsplit_once('/').map_or("", |(dir, _)| dir);
+            if body_html.starts_with(excalidraw::START) {
+                let mode = if alias == "static" {
+                    "static"
+                } else {
+                    "inline"
+                };
+                let mut viewer =
+                    body_html.replacen("data-mode=\"page\"", &format!("data-mode=\"{mode}\""), 1);
+                let mut dims = alias
+                    .split('x')
+                    .map(|s| s.parse::<u16>().ok().filter(|n| *n > 0));
+                if let Some(Some(width)) = dims.next() {
+                    let height = dims
+                        .next()
+                        .flatten()
+                        .map_or(String::new(), |h| format!("height:{h}px;"));
+                    viewer = viewer.replacen(
+                        "width:100%;max-height:70vh",
+                        &format!("width:{width}px;max-width:100%;{height}"),
+                        1,
+                    );
+                }
+                node["value"] = json!(format!(
+                    r#"{viewer}<a class="internal" href="{}">Open drawing</a>"#,
+                    html_escape(&href)
+                ));
+                return Ok(true);
+            }
             let body = standalone::scoped_html(body_html, &prefix, base);
             node["value"] = json!(obsidian_embed_html(
                 target_slug,
@@ -941,7 +970,11 @@ fn resolve_bases_blocks_in_docs(
 
     let mut canvas_pages: HashMap<String, (String, String)> = HashMap::new();
     for doc in docs.iter() {
-        if doc.slug.ends_with(".canvas") && !doc.encrypted && !doc.body_html.is_empty() {
+        if (doc.slug.ends_with(".canvas")
+            || (!doc.unlisted && doc.body_html.starts_with(excalidraw::START)))
+            && !doc.encrypted
+            && !doc.body_html.is_empty()
+        {
             let title = doc
                 .frontmatter
                 .get("title")
@@ -1969,7 +2002,12 @@ fn render_site_doc_html(
         Some(&fm_val),
         all_files,
     )?;
-    let scripts = cfg.build_after_scripts(&doc.slug)?;
+    let mut scripts = cfg.build_after_scripts(&doc.slug)?;
+    if cfg.plugin_options("obsidian-plugin-excalidraw").is_some()
+        && doc.body_html.contains(excalidraw::START)
+    {
+        scripts.push(json!({"t":"script","p":{"dangerouslySetInnerHTML":{"__html":include_str!("pipeline_emit/drawing.js")}}}));
+    }
     let switcher = index.translations.render(cfg, doc, &mut head)?;
 
     let dark_label = cfg.markup.label(locale, "dark");
@@ -1981,7 +2019,7 @@ fn render_site_doc_html(
         .as_deref()
         .and_then(|p| p.rsplit_once('.'))
         .map(|(_, ext)| ext);
-    let canvas = ext == Some("canvas");
+    let canvas = ext == Some("canvas") || doc.body_html.starts_with(excalidraw::START);
     let bases = ext == Some("base");
     let map = bases && doc.standalone_map;
     let frame = if canvas || map { "canvas" } else { "default" };
@@ -2800,9 +2838,15 @@ pub(crate) fn build_with_phases(
             }
         }
     }
+    let drawing_opts = excalidraw::options(&cfg)?;
+    let raw_drawing = |rel: &str| drawing_opts.is_some() && rel.ends_with(".excalidraw");
     let mut copy = Vec::new();
     for rel in &all_files {
-        if rel.ends_with(".md") || rel.ends_with(".canvas") || rel.ends_with(".base") {
+        if raw_drawing(rel)
+            || rel.ends_with(".md")
+            || rel.ends_with(".canvas")
+            || rel.ends_with(".base")
+        {
             continue;
         }
         if let Some(state) = session.as_deref_mut()
@@ -2836,7 +2880,7 @@ pub(crate) fn build_with_phases(
 
     let md_files: Vec<String> = all_files
         .iter()
-        .filter(|f| f.ends_with(".md"))
+        .filter(|f| f.ends_with(".md") || raw_drawing(f))
         .cloned()
         .collect();
     let mut git_cache = GitRepoCache::default();
@@ -2849,6 +2893,23 @@ pub(crate) fn build_with_phases(
         .filter_map(|doc| Some((doc.relative_path.clone()?, doc.slug.clone())))
         .collect();
     for rel in &md_files {
+        if drawing_opts.is_some() && (raw_drawing(rel) || rel.ends_with(".excalidraw.md")) {
+            let path = content_dir.join(rel);
+            if !path
+                .canonicalize()?
+                .starts_with(content_dir.canonicalize()?)
+                || path.metadata()?.len() > obsidian_plugin_excalidraw_rs::port::LIMIT as u64
+            {
+                return Err(io::Error::other(format!(
+                    "{rel}: drawing exceeds size or path limits"
+                )));
+            }
+            if raw_drawing(rel) && all_files.contains(&format!("{rel}.md")) {
+                return Err(io::Error::other(format!(
+                    "{rel}: conflicting drawing paths"
+                )));
+            }
+        }
         if let Some(state) = session.as_deref()
             && !state.changes.content.contains(rel)
             && let Some(meta) = state.metadata.get(rel)
@@ -2980,6 +3041,18 @@ pub(crate) fn build_with_phases(
     let mut trees = Vec::with_capacity(kept_metas.len());
     let mut embed_urls = HashSet::new();
     let mut base_refs: HashMap<String, Vec<String>> = HashMap::new();
+    let attachments = drawing_opts
+        .map(|_| excalidraw::attachments(&all_files))
+        .unwrap_or_default();
+    let targets: HashSet<String> = kept_metas
+        .iter()
+        .filter(|m| {
+            drawing_opts.is_some()
+                && !unlisted(&cfg, &m.frontmatter)
+                && encryption.as_ref().is_none_or(|e| !e.is_protected(&m.slug))
+        })
+        .map(|m| m.slug.clone())
+        .collect();
     let transformed = parallel::map(
         kept_metas,
         if cfg.build_hooks.is_empty() { jobs } else { 1 },
@@ -2987,6 +3060,7 @@ pub(crate) fn build_with_phases(
         |_, _, mut meta| {
             let redirect = (meta.path_slug.clone(), meta.alias_slugs.clone());
             if let Some(state) = session.as_deref()
+                && drawing_opts.is_none()
                 && !state.dirty.contains(&meta.slug)
                 && let Some(doc) = state.summaries.get(&meta.slug)
             {
@@ -3020,7 +3094,15 @@ pub(crate) fn build_with_phases(
                 Some(enc) => !enc.is_unlisted(&meta.frontmatter)?,
                 None => !unlisted(&cfg, &meta.frontmatter),
             };
-            let tr = transform_markdown_document_with_options(
+            let drawing = if let Some(opts) = drawing_opts.filter(|_| excalidraw::drawing(&meta)) {
+                let rendered =
+                    excalidraw::preview(&meta, opts, &targets, &attachments, &cfg.site_base_path)?;
+                meta.body.clear();
+                Some(rendered)
+            } else {
+                None
+            };
+            let mut tr = transform_markdown_document_with_options(
                 &meta,
                 &graph,
                 &known_tags,
@@ -3031,6 +3113,11 @@ pub(crate) fn build_with_phases(
                 listed,
                 hooks,
             )?;
+            if let Some((html, text, links)) = drawing {
+                tr.body_html = html;
+                tr.page_text = text;
+                tr.outgoing_links = links;
+            }
             let names = if session.is_some() {
                 preview::references(&meta, &tr.hast)
             } else {
