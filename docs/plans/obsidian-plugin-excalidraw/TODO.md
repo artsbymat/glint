@@ -6,7 +6,7 @@ Implementation is in progress. Use [SPEC.md](SPEC.md) as the acceptance contract
 
 - [x] Inspect repository instructions, Rust workspace, CLI, baseline, config, Canvas and publish pipeline. Capture unchanged builds with absent and disabled plugin.
 - [x] Pin upstream Obsidian plugin and renderer versions. Compare Quartz parsing and rendering. Record supported formats, metadata, syntax, licenses and required notices. See [reference audit](UPSTREAM.md) and [version pins](upstream.lock.json).
-- [ ] Prototype the highest-risk paths with synthetic content. Demonstrate offline preview generation without external browser or Node at build time, bundled fonts, faithful geometry and safe interactive overlays. Document renderer choice and unresolved differences.
+- [x] Prototype the highest-risk paths with synthetic content. Demonstrate offline preview generation without external browser or Node at build time, bundled fonts, faithful geometry and safe interactive overlays. Document renderer choice and unresolved differences. See [prototype results](#m0-prototype-results).
 
 ## M1 · Input and trust boundaries (after M0, Q24–Q41, Q62–Q78, Q118–Q121)
 
@@ -51,8 +51,8 @@ Only completed gates are checked. The implementation advances portions of M0–M
 ### Baseline and renderer
 
 - Baseline fixture with an empty plugin mapping copied flow.excalidraw and generated map.excalidraw.html from Markdown. The original named mapping returned Unknown plugin. The new false setting retains the legacy output, verified on the fixture. With true, both are HTML viewer pages and index embeds both.
-- Inspected Quartz parser, page type, SVG renderer and controls. Its basename lookup and SVG approximations are insufficient as an accuracy reference. Glint uses a Rust SVG projection and a custom element to test local operation. No third-party viewer code or fonts were copied.
-- Upstream reference pin [7c01bb5](https://github.com/zsviczian/obsidian-excalidraw-plugin/tree/7c01bb52191e39651db34dbb170dd01a3f8c8b33) has manifest 2.30.1, AGPLv3, and pins @zsviczian/excalidraw 0.18.155 (MIT package). Its production font directories include Assistant, Cascadia, ComicShanns, Excalifont, Liberation, Lilita, Nunito, Virgil and Xiaolai. Font-specific distribution rights and packaging remain open.
+- Inspected Quartz parser, page type, SVG renderer and controls. Its basename lookup and SVG approximations are insufficient as an accuracy reference. Glint uses a Rust SVG projection and a custom element to test local operation. The initial preview used browser fonts. The M0 prototype adds the Excalifont subsets documented in [the reference audit](UPSTREAM.md).
+- Upstream reference pin [7c01bb5](https://github.com/zsviczian/obsidian-excalidraw-plugin/tree/7c01bb52191e39651db34dbb170dd01a3f8c8b33) has manifest 2.30.1, AGPLv3, and pins @zsviczian/excalidraw 0.18.155 (MIT package). Its production font directories include Assistant, Cascadia, ComicShanns, Excalifont, Liberation, Lilita, Nunito, Virgil and Xiaolai. Other font families still need individual review.
 - The installed 2.30.1 plugin exported the synthetic Map through ExcalidrawAutomate.createSVG with light theme and 16 units padding. Chromium rasterized the export and the Glint SVG at 202 × 162 on white. Exact RGB differed on 2,017 of 32,724 pixels (6.16%). The diamond lacks upstream rough paths and text uses browser metrics. This comparison only covers one scene. There is no approved tolerance or dark baseline.
 
 ### Verification
@@ -80,3 +80,22 @@ Peak child RSS across the initial builds reached 187432 KiB. The inline viewer s
 ### Outstanding work
 
 Prioritize publication-safe dependency resolution, protected and partial embeds, theme and font parity, upstream path fidelity, complete Markdown and media composition, presentation controls, SPA navigation, responsive loading, invalidation and automated browser comparisons. Verify each unchecked gate above before release. See the [user guide](../../content/features/excalidraw.md) for current options and limitations.
+
+### M0 prototype results
+
+Rust emits a static SVG for each scene. Native SVG anchors keep the clickable area and scene geometry in the same coordinate system. The browser adds camera controls after loading. This keeps the offline path independent of Node, a DOM renderer and Obsidian. Use the projection as a preview while evaluating upstream stroke fidelity in M2.
+
+Run these checks at repository root with the pinned synthetic fixture. Put the original Map SVG from the upstream export outside the repository. Omit the last argument to skip the optional RGB comparison.
+
+```sh
+cargo build --offline --manifest-path rust/app/Cargo.toml
+sh rust/excalidraw-offline-test.sh
+site=$(mktemp -d)
+rust/app/target/debug/glint build -d fixtures/excalidraw/content -c fixtures/excalidraw/glint.config.yaml -o "$site"
+node rust/excalidraw-test.mjs "$site" "$MAP_REFERENCE_SVG"
+```
+
+- The Linux smoke test emitted 185 files with an empty HOME and PATH. Its developer-side C guard aborts on libc Internet sockets and DNS resolution. It does not trace direct syscalls. Seven WOFF2 subsets and the OFL notice matched the originals. A separate disabled build omitted static/excalidraw. Chromium loaded the Latin subset from generated assets.
+- The Geometry fixture covers negative coordinates, a rotated rectangle, a rotated ellipse, and a reversed polyline. Analytical unit checks verified rotated shape extents with 16 units of padding. Chromium confirmed the combined viewBox of -46 -46 352 297.
+- A rotated internal overlay retained its hit target at 100% and 125% zoom and Enter navigated to /map.excalidraw. The external card made no request to its destination and uses noopener noreferrer. A rejected JavaScript link and embedded HTML sentinel were absent. No iframe or foreignObject runs in the preview.
+- Repeating the light Map comparison with the emitted Latin font embedded for isolated SVG rasterization gave 1,873 different RGB pixels out of 32,724 (5.72%). This single diagnostic supersedes the original browser-font measurement for this prototype. Rough strokes, text layout, exact arrowheads, other fonts, dark mode, clipping and live media remain unresolved. Link cards demonstrate safe interaction only. Complete embedded content and publication tests remain M1–M3 work.

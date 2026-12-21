@@ -787,6 +787,15 @@ pub fn emit_component_resources_portable(
             .ok_or(io::ErrorKind::InvalidData)?
             .extend_from_slice(include_bytes!("assets/mobile-toc.js"));
     }
+    if dynamic::plugin_enabled(&config, "obsidian-plugin-excalidraw") {
+        for (name, bytes) in super::embedded::DRAWING_FONTS {
+            files.insert(format!("static/excalidraw/{name}"), bytes.to_vec());
+        }
+        files
+            .get_mut(&res.component_css)
+            .ok_or(io::ErrorKind::InvalidData)?
+            .extend_from_slice(include_bytes!("assets/excalidraw.css"));
+    }
     if dynamic::plugin_enabled(&config, "obsidian-flavored-markdown") {
         files
             .get_mut(&res.component_css)

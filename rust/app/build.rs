@@ -99,6 +99,11 @@ fn main() {
     );
     emit_slice(
         &mut file,
+        "DRAWING_FONTS",
+        &manifest_dir.join("src/units/drawing_fonts"),
+    );
+    emit_slice(
+        &mut file,
         "DEFAULT_FONTS",
         &manifest_dir.join("src/units/fonts"),
     );

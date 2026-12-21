@@ -33,7 +33,7 @@ Embed the drawing in a note with `![[Flow.excalidraw]]`. Use `![[Flow.excalidraw
 
 The executable includes the SVG generator and controls. A local drawing needs no external renderer, browser process or package manager during build. Without JavaScript the SVG remains visible. External links still require a network connection.
 
-This preview approximates common shapes, lines, strokes, text and raster images. It uses browser fonts. Custom drawing fonts, exact rough strokes, theme conversion, presentations, partial selections, live embedded notes, nested drawings and interactive media are unfinished. Unsupported elements may appear as dashed boxes. Follow a direct page link or reload if controls are missing after client-side navigation.
+This preview approximates common shapes, lines, strokes, text and raster images. It bundles Excalifont for default handwriting and as a substitute for Virgil. Other families use browser fallbacks. Linked website embeds appear as clickable cards without loading the remote page. Custom drawing fonts, exact rough strokes, theme conversion, presentations, partial selections, live embedded notes, nested drawings and interactive media are unfinished. Unsupported elements may appear as dashed boxes. Follow a direct page link or reload if controls are missing after client-side navigation.
 
 Malformed scene data normally produces a warning and placeholder. Enable strict mode to fail on scene parsing or rendering errors. Conflicting paths and oversized drawing files can stop a build regardless of strict mode.
 

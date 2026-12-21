@@ -161,14 +161,50 @@ pub fn render(scene: &Value, mut link: impl FnMut(&str) -> Option<String>) -> Re
             num(&el["width"], 1.).abs(),
             num(&el["height"], 1.).abs(),
         );
-        let (a, b) = (w / 2., h / 2.);
+        let kind = el["type"].as_str().unwrap_or("");
         let angle = num(&el["angle"], 0.);
         let (sin, cos) = angle.sin_cos();
-        let (dx, dy) = (a * cos.abs() + b * sin.abs(), a * sin.abs() + b * cos.abs());
-        left = left.min(x + a - dx);
-        top = top.min(y + b - dy);
-        right = right.max(x + a + dx);
-        bottom = bottom.max(y + b + dy);
+        let (mut a, mut b) = (w / 2., h / 2.);
+        let points = el["points"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let xy = |p: &Value| (num(&p[0], 0.), num(&p[1], 0.));
+        let mut include = |u: f64, v: f64| {
+            left = left.min(x + u);
+            top = top.min(y + v);
+            right = right.max(x + u);
+            bottom = bottom.max(y + v);
+        };
+        if matches!(kind, "line" | "freedraw" | "arrow") && !points.is_empty() {
+            // Linear points are relative to the first point and can be negative.
+            let (mut min_x, mut min_y) = xy(&points[0]);
+            let (mut max_x, mut max_y) = (min_x, min_y);
+            for (u, v) in points.iter().map(xy) {
+                min_x = min_x.min(u);
+                max_x = max_x.max(u);
+                min_y = min_y.min(v);
+                max_y = max_y.max(v);
+            }
+            a = (min_x + max_x) / 2.;
+            b = (min_y + max_y) / 2.;
+            for (u, v) in points.iter().map(xy) {
+                include(
+                    a + (u - a) * cos - (v - b) * sin,
+                    b + (u - a) * sin + (v - b) * cos,
+                );
+            }
+        } else {
+            // Project each shape onto both viewport axes.
+            let extent = |u: f64, v: f64| match kind {
+                "ellipse" => u.hypot(v),
+                "diamond" => u.abs().max(v.abs()),
+                _ => u.abs() + v.abs(),
+            };
+            let (dx, dy) = (extent(a * cos, b * sin), extent(a * sin, b * cos));
+            include(a - dx, b - dy);
+            include(a + dx, b + dy);
+        }
         let stroke = color(&el["strokeColor"], "#1e1e1e");
         let fill = color(&el["backgroundColor"], "transparent");
         let sw = num(&el["strokeWidth"], 2.).clamp(0., 100.);
@@ -189,8 +225,12 @@ pub fn render(scene: &Value, mut link: impl FnMut(&str) -> Option<String>) -> Re
             write!(svg, r#"<a href="{}"{target}>"#, esc(url)).unwrap();
         }
         write!(svg,r#"<g data-element="{id}" transform="translate({x} {y}) rotate({} {a} {b})" opacity="{opacity}" stroke="{stroke}" fill="{fill}" stroke-width="{sw}" stroke-dasharray="{dash}" stroke-linejoin="round">"#,angle.to_degrees()).unwrap();
-        let kind = el["type"].as_str().unwrap_or("");
         match kind {
+            "embeddable" | "iframe" if href.is_some() => {
+                // A native SVG link shares the scene transform. Never interpret
+                // vault HTML or contact the destination until explicit navigation.
+                write!(svg,r##"<rect width="{w}" height="{h}" rx="4" fill="#eef6ff"/><text x="{a}" y="{b}" text-anchor="middle" dominant-baseline="middle" fill="#16385c" stroke="none" font-size="14">Open link</text>"##).unwrap();
+            }
             "image" => {
                 let image = el["fileId"]
                     .as_str()
@@ -219,6 +259,11 @@ pub fn render(scene: &Value, mut link: impl FnMut(&str) -> Option<String>) -> Re
             "ellipse" => write!(svg, r#"<ellipse cx="{a}" cy="{b}" rx="{a}" ry="{b}"/>"#).unwrap(),
             "diamond" => write!(svg, r#"<polygon points="{a},0 {w},{b} {a},{h} 0,{b}"/>"#).unwrap(),
             "text" => {
+                let family = match el["fontFamily"].as_u64().unwrap_or(5) {
+                    5 | 1 => "GlintExcalifont, sans-serif",
+                    3 | 8 => "monospace",
+                    _ => "sans-serif",
+                };
                 let size = num(&el["fontSize"], 20.).clamp(1., 4096.);
                 let line = size * num(&el["lineHeight"], 1.25);
                 let (anchor, tx) = match el["textAlign"].as_str() {
@@ -230,24 +275,19 @@ pub fn render(scene: &Value, mut link: impl FnMut(&str) -> Option<String>) -> Re
                 text.push_str(label);
                 text.push(' ');
                 for (i, row) in label.lines().enumerate() {
-                    write!(svg,r#"<text x="{tx}" y="{}" text-anchor="{anchor}" font-size="{size}" fill="{stroke}" stroke="none" xml:space="preserve">{}</text>"#,size*0.881+i as f64*line,esc(row)).unwrap();
+                    write!(svg,r#"<text x="{tx}" y="{}" text-anchor="{anchor}" font-size="{size}" font-family="{family}" fill="{stroke}" stroke="none" xml:space="preserve">{}</text>"#,size*0.881+i as f64*line,esc(row)).unwrap();
                 }
             }
             "line" | "freedraw" | "arrow" => {
                 let mut last = None;
                 let mut direction = 0.;
                 svg.push_str(r#"<polyline fill="none" points=""#);
-                for p in el["points"].as_array().into_iter().flatten() {
-                    let (u, v) = (num(&p[0], 0.), num(&p[1], 0.));
+                for (u, v) in points.iter().map(xy) {
                     if let Some((px, py)) = last {
                         direction = f64::atan2(v - py, u - px).to_degrees();
                     }
                     write!(svg, "{u},{v} ").unwrap();
                     last = Some((u, v));
-                    left = left.min(x + u);
-                    right = right.max(x + u);
-                    top = top.min(y + v);
-                    bottom = bottom.max(y + v);
                 }
                 svg.push_str("\"/>");
                 if let Some((u, v)) = last
@@ -282,6 +322,46 @@ pub fn render(scene: &Value, mut link: impl FnMut(&str) -> Option<String>) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn bounds(el: Value) -> Vec<f64> {
+        let p = render(&serde_json::json!({"elements":[el]}), |_| None).unwrap();
+        p.svg
+            .split_once("viewBox=\"")
+            .unwrap()
+            .1
+            .split('"')
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .map(|v| v.parse().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn rotated_extents_include_only_the_shape_and_padding() {
+        use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
+        for (kind, radius) in [
+            ("ellipse", 2000_f64.sqrt()),
+            ("diamond", 60. / 2_f64.sqrt()),
+        ] {
+            let actual =
+                bounds(serde_json::json!({"type":kind,"width":120,"height":40,"angle":FRAC_PI_4}));
+            for (v, want) in actual.iter().zip([
+                60. - radius - 16.,
+                20. - radius - 16.,
+                2. * radius + 32.,
+                2. * radius + 32.,
+            ]) {
+                assert!((v - want).abs() < 1e-8);
+            }
+        }
+        let line = bounds(
+            serde_json::json!({"type":"line","x":160,"y":40,"points":[[0,0],[-80,-40]],"angle":FRAC_PI_2}),
+        );
+        for (v, want) in line.iter().zip([84., -36., 72., 112.]) {
+            assert!((v - want).abs() < 1e-8);
+        }
+    }
+
     #[test]
     fn fields() {
         let doc = "## Drawing\r\n```json\r\n{\"elements\":[]}\r\n```";
