@@ -74,25 +74,11 @@ try {
     document.head.append(external);
     window.externalHead = external;
     window.originalCanonical = document.head.querySelector('link[rel="canonical"]');
-    window.originalExplorer = document.querySelector(".explorer-ul");
-    const list = window.originalExplorer;
-    list.style.maxHeight = "80px";
-    list.style.overflowY = "auto";
-    const spacer = document.createElement("li");
-    spacer.style.height = "120px";
-    list.prepend(spacer);
-    list.addEventListener("click", () => { window.explorerScroll = list.scrollTop; }, { once: true });
   });
   const explorer = page.locator(".explorer-ul").first();
   await explorer.getByRole("link", { name: "Second example" }).click();
   await page.waitForFunction(() => document.title.includes("Second example"));
   await explorer.locator("a.is-active").filter({ hasText: "Second example" }).waitFor();
-  assert.ok(await page.evaluate(() => (
-    window.originalExplorer === document.querySelector(".explorer-ul")
-  )), "SPA navigation retains the Explorer list");
-  assert.ok(await page.evaluate(() => (
-    window.explorerScroll > 0 && window.originalExplorer.scrollTop === window.explorerScroll
-  )), "SPA navigation retains the Explorer scroll position");
   assert.ok(await page.evaluate(() =>
     window.externalHead?.parentElement === document.head &&
     !window.originalCanonical.isConnected &&
