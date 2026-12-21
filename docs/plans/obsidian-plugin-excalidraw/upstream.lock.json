@@ -1,0 +1,18 @@
+{
+  "plugin": {
+    "name": "obsidian-excalidraw-plugin",
+    "version": "2.30.1",
+    "commit": "7c01bb52191e39651db34dbb170dd01a3f8c8b33"
+  },
+  "renderer": {
+    "name": "@zsviczian/excalidraw",
+    "version": "0.18.155",
+    "resolved": "https://registry.npmjs.org/@zsviczian/excalidraw/-/excalidraw-0.18.155.tgz",
+    "integrity": "sha512-lwTIwiZnJYE9Itw2YHUH9O56DcsBr1kSKTL+QGANhalv6iIcSFzwL9/H/oS4vGNZ2O6YiIU1RhheMTtUeAwu0Q=="
+  },
+  "quartz": {
+    "name": "@quartz-community/obsidian-plugin-excalidraw",
+    "version": "1.2.3",
+    "commit": "75419fb49a1cdc0525c9e23835ccf7fee56dea9f"
+  }
+}

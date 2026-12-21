@@ -1,0 +1,45 @@
+# Excalidraw compatibility baseline
+
+[upstream.lock.json](upstream.lock.json) pins the comparison inputs for this viewer. These are development references. Glint's executable uses its own Rust SVG projection and browser controls. It reads neither this lock nor the reference checkouts at build time.
+
+## Reproducing the reference
+
+1. Check out [Obsidian Excalidraw 2.30.1](https://github.com/zsviczian/obsidian-excalidraw-plugin/tree/7c01bb52191e39651db34dbb170dd01a3f8c8b33) and [Quartz community 1.2.3](https://github.com/quartz-community/obsidian-plugin-excalidraw/tree/75419fb49a1cdc0525c9e23835ccf7fee56dea9f) at the locked commits outside the repository. Verify each HEAD. Use the Obsidian manifest for the plugin version. Its npm project version is 2.2.5.
+2. Match the plugin dependency and package-lock entry for node_modules/@zsviczian/excalidraw to the locked renderer 0.18.155. Verify the registry archive before unpacking. The base64 output from the following command must equal the integrity value after removing its sha512- prefix. This check passed for the inspected archive.
+
+   ```sh
+   openssl dgst -sha512 -binary zsviczian-excalidraw-0.18.155.tgz | openssl base64 -A
+   ```
+
+3. Use the installed Obsidian plugin for expected output. The local stock @excalidraw/excalidraw 0.18.0 checkout and Quartz viewer are separate implementations. For the light comparison call `ExcalidrawAutomate.createSVG("Map.excalidraw.md", false, undefined, undefined, "light", 16)` in the synthetic fixture vault. See [measured differences](TODO.md#baseline-and-renderer). Recheck version, archive, fonts, license files and visual baselines together on updates.
+
+## Parser and viewer comparison
+
+| Concern | Obsidian reference | Quartz | Glint preview |
+| --- | --- | --- | --- |
+| Recognition | Legacy .excalidraw JSON and Markdown drawing metadata. TextMode.ts recognizes parsed and locked markers. | Dispatches on .excalidraw and .excalidraw.md suffixes. Requires scene type excalidraw. | Also recognizes the excalidraw-plugin key on other Markdown names. Requires an elements array but currently accepts missing type. |
+| Scene extraction | src/shared/excalidrawMarkdownParsing.ts matches level 1 or 2 Drawing sections, JSON and compressed-json fences and legacy fallbacks. | src/parser.ts searches %% blocks, decodes LZ-String base64, accepts JSON, unnamed fences and raw objects. | Reads the final matching section or direct scene, with bounded decompression. Legacy variants still need fixtures. |
+| Text and metadata | Text Elements and block IDs, links and transclusions can affect displayed values. | Renders scene text with a fixed 1.25 line-height factor. | Uses scene text and lineHeight. Does not synchronize edited Markdown text or resolve transcluded text. |
+| Images | Embedded Files maps IDs to references alongside scene files. Preserve upstream representation and resolution context. | Parser accepts lowercase hex IDs and wikilinks. src/pageType.ts uses basename lookup. Inline data URLs take priority. | Restricts inline image types and resolves local raster references from discovered files. Missing or ambiguous suffix matches fall back to placeholders. |
+| Shapes and text | The plugin uses its fork, saved seeds, bindings and font metrics. | src/renderer.ts uses roughjs, perfect-freehand, SVG text and a remote Virgil font URL. | Rust emits primitive shapes, straight polylines, simple arrow tips and browser text. No remote font dependency. |
+| Interaction | Original drawing and partial preview behavior define compatibility. Editing is outside Glint scope. | src/components/scripts/excalidraw.inline.ts handles camera controls. HTML overlays support notes and frames. | Camera controls and safe link projection are implemented. Interactive embedded content, exact frames and presentation playback remain open. |
+
+## Authoring syntax and metadata
+
+The reference contract comes from the pinned plugin README, src/constants/constants.ts, src/shared/TextMode.ts and src/shared/excalidrawMarkdownParsing.ts. These examples distinguish the target syntax from the subset currently available in [Glint](../../content/features/excalidraw.md).
+
+- Whole drawings use `![[Plan.excalidraw]]`. Size and alignment examples include `|600`, `|600x400`, `|300|left` and `|right-wrap`. Glint handles simple numeric dimensions. Quartz's static and interactive modifiers are viewer extensions.
+- Text references use `#^elementID` or a heading. Image selectors include `#^group=elementID`, `#^area=elementID,padding=120`, `#area=Section heading`, `#^frame=frameID` and `#^clippedframe=frameID`. Area padding also affects selection. Treating every bare ID as a graphical crop would change upstream behavior. Glint's page focus does not implement partial export.
+- Drawing text can reference `[[Note|Alias]]`, `![[Note#Section]]` or `![[Note#^blockID]]{40}`. These are distinct from a scrollable embeddable or a raster attachment.
+- Inventory viewer-relevant frontmatter including excalidraw-plugin, excalidraw-export-dark, excalidraw-export-transparent, excalidraw-export-padding, excalidraw-export-svgpadding, excalidraw-export-internal-links, excalidraw-embeddable-theme, excalidraw-font, excalidraw-font-color, excalidraw-custom-fonts, excalidraw-link-brackets and excalidraw-link-prefix. Current Glint detection does not imply support for these overrides. Never execute excalidraw-onload-script. Keep Glint publication rules authoritative.
+
+## License and notice inventory
+
+| Source | Evidence at the pin | Distribution checklist |
+| --- | --- | --- |
+| Obsidian plugin | Root LICENSE contains GNU AGPL version 3. Its package.json declares MIT. | Treat the discrepancy as unresolved. Keep the plugin reference-only. Before adopting source, clarify applicable terms, retain copyright and license notices, and review modification notices, corresponding source and network-use requirements. |
+| Renderer archive | package/LICENSE contains MIT, copyright (c) 2020 Excalidraw. | If adopting code, carry the complete copyright, permission and warranty text. Audit included dependencies separately. |
+| Quartz community plugin | LICENSE contains MIT, copyright (c) 2026 Quartz Community. | Preserve the full MIT notice with any adopted portions. Check roughjs, perfect-freehand, LZ-String and other shipped dependencies independently. |
+| Fonts | Renderer dist/prod/fonts includes Assistant, Cascadia, ComicShanns, Excalifont, Liberation, Lilita, Nunito, Virgil and Xiaolai. | Before bundling each face or subset, verify its source, redistribution and modification terms and include its specific license and attribution. A package-level license alone is insufficient evidence. |
+
+This preview incorporates no files from those three packages or their fonts. Keep existing Glint baseline notices intact. Record any future adoption and the exact shipped notice locations before release.

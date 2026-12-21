@@ -1,11 +1,11 @@
 # Implementation checklist
 
-All work is pending. Use [SPEC.md](SPEC.md) as the acceptance contract. Record evidence, remaining gaps and test environments per milestone. Keep generated sites, captures, caches and external checkouts outside tracked files.
+Implementation is in progress. Use [SPEC.md](SPEC.md) as the acceptance contract. Record evidence, remaining gaps and test environments per milestone. Keep generated sites, captures, caches and external checkouts outside tracked files.
 
 ## M0 · Feasibility and baseline (Q1–Q8, Q42–Q45, Q97–Q102, Q117)
 
 - [x] Inspect repository instructions, Rust workspace, CLI, baseline, config, Canvas and publish pipeline. Capture unchanged builds with absent and disabled plugin.
-- [ ] Pin upstream Obsidian plugin and renderer versions. Compare Quartz parsing and rendering. Record supported formats, metadata, syntax, licenses and required notices.
+- [x] Pin upstream Obsidian plugin and renderer versions. Compare Quartz parsing and rendering. Record supported formats, metadata, syntax, licenses and required notices. See [reference audit](UPSTREAM.md) and [version pins](upstream.lock.json).
 - [ ] Prototype the highest-risk paths with synthetic content. Demonstrate offline preview generation without external browser or Node at build time, bundled fonts, faithful geometry and safe interactive overlays. Document renderer choice and unresolved differences.
 
 ## M1 · Input and trust boundaries (after M0, Q24–Q41, Q62–Q78, Q118–Q121)
