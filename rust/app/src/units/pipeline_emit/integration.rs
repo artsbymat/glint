@@ -644,6 +644,25 @@ fn preview_og_reuses_only_verified_unchanged_cards() {
     fs::write(&note, "---\npublish: true\ntitle: Changed\n---\nExample").unwrap();
     assert!(build(&stage, &mut cache) != first);
     assert_eq!(cache.hits, hits - 1);
+
+    let mut config: Value =
+        serde_yaml::from_str(&fs::read_to_string(&spec.config_path).unwrap()).unwrap();
+    let og_plugin = config["plugins"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|plugin| plugin["source"] == "@quartz-community/og-image")
+        .unwrap();
+    og_plugin["options"]["webpPreset"] = json!("compact");
+    fs::write(&spec.config_path, serde_yaml::to_string(&config).unwrap()).unwrap();
+    fs::write(&note, "---\npublish: true\ntitle: First\n---\nExample").unwrap();
+    let compact = build(&stage, &mut cache);
+    assert_eq!(cache.hits, 0);
+    assert_ne!(compact, first);
+    assert_eq!(
+        image::load_from_memory(&compact).unwrap().to_rgba8(),
+        image::load_from_memory(&first).unwrap().to_rgba8()
+    );
 }
 
 #[test]

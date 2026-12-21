@@ -3644,6 +3644,7 @@ pub(crate) fn build_with_phases(
                     width: 1200,
                     height: 630,
                     format: OgImageFormat::Webp,
+                    webp_preset: cfg.og_webp_preset,
                     template: template.clone(),
                 };
                 let (webp, entry) = match cache.as_deref() {

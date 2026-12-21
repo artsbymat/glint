@@ -1,6 +1,7 @@
 use super::assets::{HashedResources, load_hashed_resources_portable};
 use super::latex_render::LatexConfig;
 use super::locales::label;
+use super::og_render::OgWebpPreset;
 use build_plan_rs::port::parse_fixture;
 use chrono::{DateTime, Datelike, Local};
 use latex_rs::port::latex as latex_crate;
@@ -43,6 +44,7 @@ pub struct PipelineConfig {
     pub katex_css_url: String,
     pub latex_enabled: bool,
     pub generate_og: bool,
+    pub(super) og_webp_preset: OgWebpPreset,
     pub footer: Option<FooterConfig>,
 }
 
@@ -431,6 +433,26 @@ impl PipelineConfig {
 
         let latex_enabled = LatexConfig::from_config(&config).enabled;
         let footer = extract_footer_config_portable(&config, repo_root);
+        let og_plugin = config["plugins"].as_array().and_then(|entries| {
+            entries
+                .iter()
+                .find(|entry| entry["source"] == "@quartz-community/og-image")
+        });
+        let preset = og_plugin.map_or(&Value::Null, |entry| &entry["options"]["webpPreset"]);
+        let og_webp_preset = match preset {
+            Value::Null => OgWebpPreset::Fast,
+            Value::String(value) if matches!(value.trim(), "" | "fast") => OgWebpPreset::Fast,
+            Value::String(value) if value.trim() == "compact" => OgWebpPreset::Compact,
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!(
+                        "{}: plugins.og-image.webpPreset must be 'fast' or 'compact', got {preset}",
+                        config_path.display()
+                    ),
+                ));
+            }
+        };
 
         Ok(Self {
             hide_drafts,
@@ -444,11 +466,8 @@ impl PipelineConfig {
             locale,
             multilingual,
             lang,
-            generate_og: config["plugins"].as_array().is_some_and(|entries| {
-                entries.iter().any(|entry| {
-                    entry["source"] == "@quartz-community/og-image" && entry["enabled"] == true
-                })
-            }),
+            generate_og: og_plugin.is_some(),
+            og_webp_preset,
             raw_config: config,
             markup,
             build_hooks,

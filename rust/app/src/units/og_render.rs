@@ -7,6 +7,7 @@ use cosmic_text::{
     Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight, Wrap, fontdb,
 };
 use image::codecs::jpeg::JpegEncoder;
+use image::codecs::webp::WebPEncoder;
 use image::{ColorType, ImageEncoder};
 use resvg::tiny_skia::Pixmap;
 use resvg::usvg::{self, Options, Tree};
@@ -74,7 +75,14 @@ pub struct OgCardInput {
     pub width: u32,
     pub height: u32,
     pub format: OgImageFormat,
+    pub webp_preset: OgWebpPreset,
     pub template: Template,
+}
+
+#[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OgWebpPreset {
+    Fast,
+    Compact,
 }
 
 fn xml_escape(s: &str) -> String {
@@ -604,7 +612,7 @@ impl OgWorker {
         }
         self.draw_footer(card, &footer, &mut pixmap);
         unpremultiply_rgba(pixmap.data_mut());
-        encode_image(pixmap.data(), card.width, card.height, card.format)
+        encode_image(pixmap.data(), card)
     }
 
     fn draw_footer(&mut self, card: &OgCardInput, footer: &MeasuredFooter, pixmap: &mut Pixmap) {
@@ -725,13 +733,16 @@ fn unpremultiply_rgba(pixels: &mut [u8]) {
     }
 }
 
-fn encode_image(
-    rgba: &[u8],
-    width: u32,
-    height: u32,
-    format: OgImageFormat,
-) -> io::Result<Vec<u8>> {
-    match format {
+fn encode_image(rgba: &[u8], card: &OgCardInput) -> io::Result<Vec<u8>> {
+    let (width, height) = (card.width, card.height);
+    match card.format {
+        OgImageFormat::Webp if card.webp_preset == OgWebpPreset::Fast => {
+            let mut buf = Vec::new();
+            WebPEncoder::new_lossless(&mut buf)
+                .write_image(rgba, width, height, ColorType::Rgba8.into())
+                .map_err(|err| io::Error::other(format!("encoding OG WebP: {err}")))?;
+            Ok(buf)
+        }
         OgImageFormat::Webp => {
             let mut config = webp::WebPConfig::new()
                 .map_err(|()| io::Error::other("initializing OG WebP encoder"))?;
@@ -762,7 +773,6 @@ fn encode_image(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use image::codecs::webp::WebPEncoder;
 
     #[test]
     fn renders_og_webp_and_jpeg_cards_at_exact_dimensions() {
@@ -781,6 +791,7 @@ mod tests {
             width: 1200,
             height: 630,
             format: OgImageFormat::Webp,
+            webp_preset: OgWebpPreset::Compact,
             template: Template::load(&repo.join("og.yaml"),&serde_json::Value::Null).unwrap(),
         };
 
@@ -792,12 +803,11 @@ mod tests {
         assert_eq!((decoded.width(), decoded.height()), (1200, 630));
 
         let img = decoded.to_rgba8();
-        let mut previous = Vec::new();
-        WebPEncoder::new_lossless(&mut previous)
-            .write_image(img.as_raw(), 1200, 630, ColorType::Rgba8.into())
-            .unwrap();
-        assert!(webp_bytes.len() < previous.len());
-        assert_eq!(image::load_from_memory(&previous).unwrap().to_rgba8(), img);
+        let mut fast_card = card.clone();
+        fast_card.webp_preset = OgWebpPreset::Fast;
+        let fast_webp = encode_image(img.as_raw(), &fast_card).unwrap();
+        assert!(webp_bytes.len() < fast_webp.len());
+        assert_eq!(image::load_from_memory(&fast_webp).unwrap().to_rgba8(), img);
         let bg = img.get_pixel(0, 0).0;
         let non_bg = img.pixels().filter(|p| p.0 != bg).count();
         assert!(

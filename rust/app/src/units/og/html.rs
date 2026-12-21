@@ -340,6 +340,6 @@ impl Layout {
             next_y = y + height + gap + f32::from(card.template.quartz_body);
         }
         unpremultiply_rgba(pixmap.data_mut());
-        encode_image(pixmap.data(), card.width, card.height, card.format)
+        encode_image(pixmap.data(), card)
     }
 }

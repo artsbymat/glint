@@ -16,6 +16,14 @@ Glint generates Open Graph cards (`og:image`) from the theme colors, page title,
 - Skip image generation during fast local iterations with `glint build --no-og`.
 - Customize the card design by running `glint component eject og --html`, which writes `themes/<theme>/og.yaml` and `themes/<theme>/og/{template.html,style.css}`.
 
+Glint uses the lossless WebP preset `fast` when `webpPreset` is omitted or left blank. Set it to `compact` to spend more encoding time on smaller files.
+
+```yaml
+plugins:
+  og-image:
+    webpPreset: compact
+```
+
 ### Favicon (`favicon`)
 
 Save the favicon as `static/icon.png` and enable `favicon: true`.
