@@ -1007,6 +1007,18 @@ fn text_metrics(el: &Value) -> (f64, f64) {
     (size, line)
 }
 
+fn element_height(el: &Value) -> f64 {
+    // Some plugin exports store zero height until the label is measured.
+    // Recover the line box before positioning or rotating the element.
+    if el["type"] == "text" && num(&el["height"], 0.) <= 0. {
+        let (_, line) = text_metrics(el);
+        let rows = el["text"].as_str().unwrap_or("").split('\n').count();
+        (line * rows as f64).min(1e7)
+    } else {
+        num(&el["height"], 1.).abs()
+    }
+}
+
 fn point_center(points: &[Point]) -> Point {
     let (mut left, mut top) = points[0];
     let (mut right, mut bottom) = (left, top);
@@ -1176,6 +1188,52 @@ impl ArrowRoute {
             lengths,
             center,
         }
+    }
+
+    // Cut the label out of the arrow only. A paper-colored rectangle would
+    // hide objects below the arrow and would be wrong on transparent paper.
+    fn label_mask(&self, arrow: &Value, labels: &[&Value]) -> Result<String> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let angle = num(&arrow["angle"], 0.);
+        let mut holes = String::new();
+        for label in labels {
+            let (x, y) = self.label_center(arrow, label["labelPosition"].as_f64());
+            let (cx, cy) = rotate(
+                (x - num(&arrow["x"], 0.), y - num(&arrow["y"], 0.)),
+                self.center,
+                -angle,
+            );
+            let w = num(&label["width"], 1.).abs() + 10.;
+            let h = element_height(label) + 10.;
+            let relative = (num(&label["angle"], 0.) - angle).to_degrees();
+            write!(holes,r##"<rect x="{}" y="{}" width="{w}" height="{h}" transform="rotate({relative} {cx} {cy})" fill="#000" stroke="none"/>"##,cx-w/2.,cy-h/2.).unwrap();
+            if holes.len() > LIMIT * 2 {
+                return Err("preview too large");
+            }
+        }
+        // User-space bounds keep horizontal and vertical arrows visible even
+        // when their geometric bounding box has zero height or width.
+        let (mut left, mut top) = self.center;
+        for &(x, y) in &self.points {
+            left = left.min(x);
+            top = top.min(y);
+        }
+        let padding = 64. + num(&arrow["strokeWidth"], 2.).clamp(0., 100.) * 2.;
+        left -= padding;
+        top -= padding;
+        let region = format!(
+            r#"x="{left}" y="{top}" width="{}" height="{}""#,
+            2. * (self.center.0 - left),
+            2. * (self.center.1 - top)
+        );
+        // Identical masks may share a fragment across inline copies. Never use
+        // a source element ID, which can recur with different geometry.
+        let mut hash = DefaultHasher::new();
+        (&region, &holes).hash(&mut hash);
+        let id = format!("glint-arrow-{:016x}", hash.finish());
+        Ok(format!(
+            r##"<defs><mask id="{id}" maskUnits="userSpaceOnUse" {region}><rect {region} fill="#fff" stroke="none"/>{holes}</mask></defs><g mask="url(#{id})">"##
+        ))
     }
 
     fn label_center(&self, parent: &Value, position: Option<f64>) -> Point {
@@ -1901,6 +1959,17 @@ pub fn render_with_fonts(
             routes.insert(id, ArrowRoute::new(el, raw, &objects));
         }
     }
+    // Collect only published labels, independently of scene stacking order.
+    let mut labels = std::collections::HashMap::new();
+    for label in elements {
+        if label["type"] == "text"
+            && visible(label)
+            && let Some(id) = label["containerId"].as_str()
+            && routes.contains_key(id)
+        {
+            labels.entry(id).or_insert_with(Vec::new).push(label);
+        }
+    }
     let settings = &scene["appState"]["frameRendering"];
     let selected = scene["clippedSelection"] == true;
     let enabled = selected || settings["enabled"] != false;
@@ -1914,15 +1983,7 @@ pub fn render_with_fonts(
             .filter(|_| el["type"] == "text");
         let kind = el["type"].as_str().unwrap_or("");
         let w = num(&el["width"], 1.).abs();
-        // Some plugin exports store zero height until the label is measured.
-        // Recover the line box before positioning or rotating the element.
-        let h = if kind == "text" && num(&el["height"], 0.) <= 0. {
-            let (_, line) = text_metrics(el);
-            let rows = el["text"].as_str().unwrap_or("").split('\n').count();
-            (line * rows as f64).min(1e7)
-        } else {
-            num(&el["height"], 1.).abs()
-        };
+        let h = element_height(el);
         let center = |axis: &str, size: &str, extent: f64| {
             parent.map_or(0., |container| {
                 num(&container[axis], 0.) + (num(&container[size], 0.) - extent) / 2.
@@ -2123,6 +2184,10 @@ pub fn render_with_fonts(
             };
             write!(svg,r#"<defs><pattern id="{pattern}" width="{gap}" height="{gap}" patternUnits="userSpaceOnUse"><path stroke="{fill}" stroke-width="{}" fill="none" stroke-dasharray="none" d="M0 {gap}L{gap} 0{extra}"/></pattern></defs>"#,sw.max(1.)/2.).unwrap();
             write!(svg, r#"<g fill="url(#{pattern})">"#).unwrap();
+        } else if kind == "arrow"
+            && let Some(bound) = labels.get(id)
+        {
+            svg.push_str(&routes[id].label_mask(el, bound)?);
         } else {
             svg.push_str("<g>")
         }
@@ -2317,9 +2382,6 @@ pub fn render_with_fonts(
                 write!(svg, r#"<text x="10" y="{y}">{}</text></svg>"#, esc(&row)).unwrap();
             }
             "text" => {
-                if label_center.is_some() {
-                    write!(svg,r#"<rect x="-3" y="-2" width="{}" height="{}" rx="3" fill="var(--drawing-paper,white)" stroke="none"/>"#,w+6.,h+4.).unwrap();
-                }
                 let font = drawing_font(&el["fontFamily"]);
                 let custom_family;
                 let family = if let Some(face) = fonts.get(&el["fontFamily"]) {
@@ -2756,6 +2818,37 @@ mod tests {
             assert_eq!(still.poster, image.poster);
             assert!(still.animation.is_none());
         }
+    }
+
+    #[test]
+    fn bound_label_masks_are_local_to_visible_geometry() {
+        let mut scene = serde_json::json!({"elements":[
+            {"type":"text","id":"label","containerId":"edge","width":40,"height":20,"text":"Flow"},
+            {"type":"arrow","id":"edge","points":[[0,0],[100,0]],"angle":std::f64::consts::FRAC_PI_2},
+            {"type":"text","id":"hidden","containerId":"edge","width":400,"text":"Excluded","hidden":true}
+        ]});
+        let preview = |scene: &Value| render(scene, |_| None).unwrap().svg;
+        let svg = preview(&scene);
+        assert_eq!(svg, preview(&scene));
+        assert!(svg.contains(r#"maskUnits="userSpaceOnUse""#));
+        assert!(
+            svg.contains(r#"x="25" y="-15" width="50" height="30" transform="rotate(-90 50 0)""#)
+        );
+        assert_eq!(svg.matches(r##"fill="#000""##).count(), 1);
+        assert!(!svg.contains("Excluded"));
+        let mask_id = |svg: &str| {
+            svg.split_once("<mask id=\"")
+                .unwrap()
+                .1
+                .split('"')
+                .next()
+                .unwrap()
+                .to_owned()
+        };
+        scene["elements"][0]["width"] = 60.into();
+        assert_ne!(mask_id(&svg), mask_id(&preview(&scene)));
+        scene["elements"][0]["isDeleted"] = true.into();
+        assert!(!preview(&scene).contains("<mask"));
     }
 
     #[test]

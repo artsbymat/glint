@@ -11,7 +11,7 @@ assert.ok(site && output && (!flag || flag === "--export"),
   "Usage: node rust/excalidraw-compare.mjs SITE OUTPUT [--export]")
 const vault = resolve("fixtures/excalidraw")
 const pin = JSON.parse(await readFile("docs/plans/obsidian-plugin-excalidraw/upstream.lock.json"))
-const fixtures = ["Map.excalidraw.md", "Visual.excalidraw"]
+const fixtures = ["Map.excalidraw.md", "Visual.excalidraw", "Bound.excalidraw"]
 const themes = ["light","dark"]
 const hash = data => createHash("sha256").update(data).digest("hex")
 const sources = {}
@@ -19,7 +19,7 @@ for (const file of fixtures) sources[file] = hash(await readFile(join(vault,"con
 await mkdir(output,{recursive:true})
 const manifest = join(output,"reference.json")
 if (flag) {
-  // Use the pinned plugin's public API only on the two synthetic local files.
+  // Use the pinned plugin's public API only on the synthetic local files.
   const code = `(async()=>{
     const plugin=app.plugins.plugins["obsidian-excalidraw-plugin"]
     if (app.vault.adapter.getBasePath()!==${JSON.stringify(vault)}
@@ -57,7 +57,7 @@ try {
     const url = new URL(route.request().url())
     const file = url.pathname.slice(1)
     if (url.origin!=="https://fixture.invalid" ||
-        !/^(?:map\.excalidraw\.html|visual\.excalidraw\.html|component-[a-f0-9]+\.css|static\/excalidraw\/Excalifont-Regular-[a-f0-9]+\.woff2)$/.test(file))
+        !/^(?:(?:map|visual|bound)\.excalidraw\.html|component-[a-f0-9]+\.css|static\/excalidraw\/Excalifont-Regular-[a-f0-9]+\.woff2)$/.test(file))
       return route.abort()
     await route.fulfill({path:join(site,file)})
   })
@@ -114,6 +114,17 @@ try {
           const exported=[...upstream.querySelectorAll("path")]
           geometry=paths.length===2 && exported.length===2 && paths.every((p,i)=>
             equal(numbers(p.getAttribute("d")),numbers(exported[i].getAttribute("d"))))
+        }else if(clone.querySelector('[data-element="route"]')){
+          const paths=clone.querySelectorAll("path")
+          const expectedPaths=upstream.querySelectorAll("path")
+          const label=clone.querySelector('[data-element="label"] text')
+          const referenceLabel=upstream.querySelector("text")
+          const [x,y]=numbers(label.closest("[data-element]").getAttribute("transform"))
+          const [u,v]=numbers(referenceLabel.parentElement.getAttribute("transform"))
+          geometry=label.textContent===referenceLabel.textContent &&
+            equal([x-box.x,y-box.y],[u,v]) && paths.length===7 &&
+            paths.length===expectedPaths.length && [...paths].every((p,i)=>
+              equal(numbers(p.getAttribute("d")),numbers(expectedPaths[i].getAttribute("d"))))
         }else{
           const border=clone.querySelector('[data-element="panel"] rect')
           const exported=upstream.querySelector("rect[transform]")

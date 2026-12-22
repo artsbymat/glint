@@ -138,7 +138,7 @@ node rust/excalidraw-test.mjs "$site" "$MAP_REFERENCE_SVG"
 
 ### M2 paired comparisons
 
-The installed Obsidian Excalidraw plugin 2.30.1 exported Map and Visual in light and dark mode with 16 units of padding, backgrounds enabled and inline fonts. See [reproduction steps](UPSTREAM.md#paired-visual-exports). Linux Chromium 160.0.8195.19 used a 1024 × 768 viewport, 100% zoom and a device pixel ratio of 2. Each SVG was rasterized at its own natural dimensions with the same origin. Duplicate reference renders were pixel-identical, so the measurements below count every RGB difference.
+The installed Obsidian Excalidraw plugin 2.30.1 exported Map, Visual and Bound in light and dark mode with 16 units of padding, backgrounds enabled and inline fonts. See [reproduction steps](UPSTREAM.md#paired-visual-exports). Linux Chromium 160.0.8195.19 used a 1024 × 768 viewport, 100% zoom and a device pixel ratio of 2. Each SVG was rasterized at its own natural dimensions with the same origin. Duplicate reference renders were pixel-identical, so the measurements below count every RGB difference.
 
 | Scene | Pixels | Changed with square clip | Changed with rounded clip | Rounded clip and identical font files |
 | --- | ---: | ---: | ---: | ---: |
@@ -149,9 +149,10 @@ The installed Obsidian Excalidraw plugin 2.30.1 exported Map and Visual in light
 
 The harness sets intrinsic SVG dimensions as well as CSS dimensions. CSS sizing alone changed text rasterization in Chromium. The square-clip experiment disabled the rounded clip on the Glint frame viewport while retaining overflow clipping. Both columns use the original plugin font subset.
 
-The last column replaces the reference's per-export Excalifont subset with Glint's bundled subsets. All four comparisons require zero RGB differences in this control. Raw comparisons still show differences on Excalifont labels. No tolerance has been assigned to font or geometry differences.
+The last column replaces the reference's per-export Excalifont subset with Glint's bundled subsets. All six comparisons require zero RGB differences in this control. Raw comparisons still show differences on Excalifont labels. No tolerance has been assigned to font or geometry differences.
 
 - Map measures 202 × 162 CSS pixels. Both diamond paths match the reference vertices and Bézier controls.
 - Visual measures 272 × 212.5 CSS pixels. The frame geometry and all eight path coordinate sequences match in both themes. These cover the cross-hatch, rounded outline, elbow shaft, circle and triangle fills and strokes, and pressure outline. Removing the 8-unit corner radius changed 601 light and 639 dark pixels in the identical-font control. Chromium hit testing verifies the clipped corner excludes pointer targets.
 - Seeded rectangle hatching uses at most 4,097 scanlines per direction. Larger spans retain the compact repeating SVG pattern. Other patterned shapes, sharp pressure reversals, alternative arrow markers and arbitrary routed curves need their own paired fixtures.
-- Bindings returned a plugin load diagnostic and a missing label during the initial export attempt. It remains covered by the Glint geometry tests and excluded from these pixel results. Other scenes and browser engines still need paired references.
+- [Bound](../../../fixtures/excalidraw/content/Bound.excalidraw) measures 412 × 192 CSS pixels. The fixture stores reciprocal binding references, saved endpoints, original text and the measured label width. Both themes match the label origin and seven path coordinate sequences. Out of 316,416 pixels, 188 differ in light mode and 176 in dark mode with the original font subsets. Both counts fall to zero with identical font files. The arrow mask leaves five units of space around the label without covering underlying objects.
+- [Bindings](../../../fixtures/excalidraw/content/Bindings.excalidraw) separately exercises recovery from stale endpoints and label coordinates. The pinned plugin reports a load diagnostic and omits the label, so this case remains a Glint geometry test. Other scenes and browser engines still need paired references.
