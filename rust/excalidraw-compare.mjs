@@ -126,6 +126,10 @@ try {
             paths.length===8 && paths.length===expectedPaths.length && [...paths].every((p,i)=>
               equal(numbers(p.getAttribute("d")),numbers(expectedPaths[i].getAttribute("d"))))
         }
+        // SVG image decoding uses intrinsic dimensions for text rasterization.
+        // Preserve each scene's own viewport, including fractional heights.
+        clone.setAttribute("width",box.width)
+        clone.setAttribute("height",box.height)
         clone.style.cssText+=";width:"+box.width+"px;height:"+box.height+"px;max-height:none"
         const scale=devicePixelRatio
         const w=Math.ceil(Math.max(actual[0],target[0])*scale)
@@ -183,9 +187,10 @@ try {
     }
   }
   await writeFile(join(output,"results.json"),JSON.stringify({chromium:browser.version(),results},null,2))
-  for(const {actual,target,key,geometry} of results) {
+  for(const {actual,target,key,geometry,matchedFontChanged} of results) {
     assert.deepEqual(actual,target,key+" viewport")
     assert.ok(geometry,key+" geometry")
+    assert.equal(matchedFontChanged,0,key+" pixels with identical font files")
   }
 } finally {
   await browser.close()

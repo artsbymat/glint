@@ -1838,7 +1838,9 @@ fn frame_clip(svg: &mut String, frame: &Value) {
     );
     let (cx, cy) = (x + w / 2., y + h / 2.);
     let angle = num(&frame["angle"], 0.).to_degrees();
-    write!(svg,r#"<g transform="rotate({angle} {cx} {cy})"><svg x="{x}" y="{y}" width="{w}" height="{h}" viewBox="{x} {y} {w} {h}" overflow="hidden"><g transform="rotate({} {cx} {cy})">"#,-angle).unwrap();
+    // A local viewport keeps the rounded clip independent of the scene origin
+    // and avoids shared clipPath IDs across repeated and nested drawings.
+    write!(svg,r#"<g transform="rotate({angle} {cx} {cy})"><svg x="{x}" y="{y}" width="{w}" height="{h}" viewBox="0 0 {w} {h}" overflow="hidden" style="clip-path:inset(0 round 8px) view-box"><g transform="translate({} {}) rotate({} {cx} {cy})">"#,-x,-y,-angle).unwrap();
 }
 
 pub struct Preview {
@@ -2911,6 +2913,19 @@ mod tests {
                 && svg.contains("M-8.126")
                 && svg.contains("M-18.126")
         );
+    }
+
+    #[test]
+    fn rotated_frame_clips_in_local_coordinates() {
+        let mut svg = String::new();
+        frame_clip(
+            &mut svg,
+            &serde_json::json!({"x":50,"y":-30,"width":80,"height":40,"angle":std::f64::consts::FRAC_PI_2}),
+        );
+        assert!(svg.contains("rotate(90 90 -10)"));
+        assert!(svg.contains(r#"viewBox="0 0 80 40""#));
+        assert!(svg.contains("clip-path:inset(0 round 8px) view-box"));
+        assert!(svg.contains("translate(-50 30) rotate(-90 90 -10)"));
     }
 
     #[test]

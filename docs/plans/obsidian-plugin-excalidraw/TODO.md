@@ -140,16 +140,18 @@ node rust/excalidraw-test.mjs "$site" "$MAP_REFERENCE_SVG"
 
 The installed Obsidian Excalidraw plugin 2.30.1 exported Map and Visual in light and dark mode with 16 units of padding, backgrounds enabled and inline fonts. See [reproduction steps](UPSTREAM.md#paired-visual-exports). Linux Chromium 160.0.8195.19 used a 1024 × 768 viewport, 100% zoom and a device pixel ratio of 2. Each SVG was rasterized at its own natural dimensions with the same origin. Duplicate reference renders were pixel-identical, so the measurements below count every RGB difference.
 
-| Scene | Pixels | Changed before (e3dd0d3) | Changed after | Changed with identical font files |
+| Scene | Pixels | Changed with square clip | Changed with rounded clip | Rounded clip and identical font files |
 | --- | ---: | ---: | ---: | ---: |
-| Map light | 130,896 | 430 | 430 | 167 |
-| Map dark | 130,896 | 430 | 430 | 164 |
-| Visual light | 231,200 | 28,022 | 1,498 | 1,360 |
-| Visual dark | 231,200 | 28,500 | 1,515 | 1,390 |
+| Map light | 130,896 | 354 | 354 | 0 |
+| Map dark | 130,896 | 354 | 354 | 0 |
+| Visual light | 231,200 | 1,502 | 901 | 0 |
+| Visual dark | 231,200 | 1,537 | 898 | 0 |
 
-The control replaces the reference's per-export Excalifont subset with Glint's bundled subsets. Its figures are separate measurements. Font substitution and geometry differences have no tolerance allowance.
+The harness sets intrinsic SVG dimensions as well as CSS dimensions. CSS sizing alone changed text rasterization in Chromium. The square-clip experiment disabled the rounded clip on the Glint frame viewport while retaining overflow clipping. Both columns use the original plugin font subset.
 
-- Map measures 202 × 162 CSS pixels. Both diamond paths match the reference vertices and Bézier controls. Manual inspection localized the remaining visible differences to the text.
-- Visual measures 272 × 212.5 CSS pixels. The frame geometry and all eight path coordinate sequences match in both themes. These paths cover the cross-hatch, rounded outline, elbow shaft, circle and triangle fills and strokes, and pressure outline. Manual inspection still shows differences in the text. Pixel differences also remain along clipped stroke edges. The cause of the remaining differences has not been isolated.
+The last column replaces the reference's per-export Excalifont subset with Glint's bundled subsets. All four comparisons require zero RGB differences in this control. Raw comparisons still show differences on Excalifont labels. No tolerance has been assigned to font or geometry differences.
+
+- Map measures 202 × 162 CSS pixels. Both diamond paths match the reference vertices and Bézier controls.
+- Visual measures 272 × 212.5 CSS pixels. The frame geometry and all eight path coordinate sequences match in both themes. These cover the cross-hatch, rounded outline, elbow shaft, circle and triangle fills and strokes, and pressure outline. Removing the 8-unit corner radius changed 601 light and 639 dark pixels in the identical-font control. Chromium hit testing verifies the clipped corner excludes pointer targets.
 - Seeded rectangle hatching uses at most 4,097 scanlines per direction. Larger spans retain the compact repeating SVG pattern. Other patterned shapes, sharp pressure reversals, alternative arrow markers and arbitrary routed curves need their own paired fixtures.
 - Bindings returned a plugin load diagnostic and a missing label during the initial export attempt. It remains covered by the Glint geometry tests and excluded from these pixel results. Other scenes and browser engines still need paired references.
