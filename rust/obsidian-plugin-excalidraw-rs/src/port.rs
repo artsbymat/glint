@@ -1000,6 +1000,13 @@ fn rotate((x, y): Point, (a, b): Point, angle: f64) -> Point {
     (a + (x - a) * c - (y - b) * s, b + (x - a) * s + (y - b) * c)
 }
 
+fn text_metrics(el: &Value) -> (f64, f64) {
+    let size = num(&el["fontSize"], 20.).clamp(1., 4096.);
+    let font = drawing_font(&el["fontFamily"]);
+    let line = size * num(&el["lineHeight"], font.line_height).clamp(0.5, 10.);
+    (size, line)
+}
+
 fn point_center(points: &[Point]) -> Point {
     let (mut left, mut top) = points[0];
     let (mut right, mut bottom) = (left, top);
@@ -1202,9 +1209,16 @@ impl ArrowRoute {
     }
 }
 
-fn arrowhead(svg: &mut String, head: &Value, (x, y): Point, (u, v): Point, stroke: &str, sw: f64) {
+fn arrowhead(
+    svg: &mut String,
+    head: &Value,
+    (x, y): Point,
+    ((u, v), length): (Point, f64),
+    stroke: &str,
+    sw: f64,
+    (seed, rough): (u32, f64),
+) {
     let Some(name) = head.as_str() else { return };
-    let length = (x - u).hypot(y - v);
     if length == 0. {
         return;
     }
@@ -1214,8 +1228,41 @@ fn arrowhead(svg: &mut String, head: &Value, (x, y): Point, (u, v): Point, strok
     } else {
         stroke
     };
-    write!(svg,r#"<g transform="translate({x} {y}) rotate({direction})" stroke-dasharray="none" fill="{paint}">"#).unwrap();
     let size = (length / 2.).min(15.);
+    if rough > 0.
+        && matches!(
+            name,
+            "circle" | "circle_outline" | "dot" | "triangle" | "triangle_outline"
+        )
+    {
+        let path = if name.starts_with("triangle") {
+            let point = |angle: f64| {
+                let (sin, cos) = (direction + angle).to_radians().sin_cos();
+                (x - size * cos, y - size * sin)
+            };
+            let mut sample = sketch_samples(seed);
+            let mut path = String::new();
+            for pair in [(x, y), point(-25.), point(25.), (x, y)].windows(2) {
+                sketch_edge(
+                    &mut path,
+                    pair[0],
+                    pair[1],
+                    rough.min(1.),
+                    false,
+                    true,
+                    &mut sample,
+                );
+            }
+            path
+        } else {
+            let r = ((size + sw - 2.) / 2.).max(0.);
+            sketch_ellipse((x, y), (r, r), seed, rough.min(0.5), false)
+        };
+        let joined = path[1..].replace('M', "L");
+        write!(svg,r#"<path d="M{joined}" fill="{paint}" stroke="none"/><path d="{path}" stroke-dasharray="none" fill="none"/>"#).unwrap();
+        return;
+    }
+    write!(svg,r#"<g transform="translate({x} {y}) rotate({direction})" stroke-dasharray="none" fill="{paint}">"#).unwrap();
     match name {
         "dot" | "circle" | "circle_outline" => {
             write!(svg, r#"<circle r="{}"/>"#, ((size + sw - 2.) / 2.).max(0.)).unwrap()
@@ -1288,7 +1335,7 @@ fn arrowhead(svg: &mut String, head: &Value, (x, y): Point, (u, v): Point, strok
     svg.push_str("</g>");
 }
 
-fn ink(svg: &mut String, el: &Value, points: &[Point], stroke: &str, sw: f64) -> Result<()> {
+fn ink(svg: &mut String, el: &Value, points: &[Point], sw: f64) -> Result<()> {
     // Smooth the centerline first. Each side is then a continuous quadratic
     // spline through the pressure offsets, with semicircles at the tips.
     let constant = el["strokeOptions"]["variability"] == "constant";
@@ -1322,49 +1369,358 @@ fn ink(svg: &mut String, el: &Value, points: &[Point], stroke: &str, sw: f64) ->
         let ((x, y), r) = samples[0];
         write!(
             svg,
-            r#"<circle cx="{x}" cy="{y}" r="{r}" stroke="none" fill="{stroke}"/>"#
+            r#"<circle cx="{x}" cy="{y}" r="{r}" stroke="none" fill="inherit"/>"#
         )
         .unwrap();
         return Ok(());
     }
+    // Blend the incoming and outgoing unit tangents according to their
+    // alignment. A long subsequent segment must not dominate a short one.
+    let tangent = |i: usize| {
+        let (x, y) = samples[i].0;
+        let (a, b) = samples[i + 1].0;
+        let len = (a - x).hypot(b - y).max(0.0001);
+        ((a - x) / len, (b - y) / len)
+    };
     let edge = |i: usize, side: f64| {
         let ((x, y), r) = samples[i];
-        let (u, v) = samples[i.saturating_sub(1)].0;
-        let (a, b) = samples[(i + 1).min(last)].0;
-        let (dx, dy) = (a - u, b - v);
-        let k = side * r / dx.hypot(dy).max(0.0001);
-        (x + dy * k, y - dx * k)
+        let (u, v) = tangent(i.saturating_sub(1));
+        let (a, b) = tangent(i.min(last - 1));
+        let dot = (u * a + v * b).clamp(0., 1.);
+        let (dx, dy) = (a + (u - a) * dot, b + (v - b) * dot);
+        (x + side * dy * r, y - side * dx * r)
     };
-    let (x, y) = edge(0, 1.);
+    // The exported outline truncates coordinates after midpoint interpolation.
+    let truncate = |v: f64| (v * 100.).trunc() / 100.;
+    let first = edge(0, 1.);
     write!(
         svg,
-        r#"<path stroke="none" fill="{stroke}" d="M{x:.2} {y:.2}"#
+        r#"<path stroke="none" fill="inherit" d="M{:.2} {:.2}"#,
+        truncate(first.0),
+        truncate(first.1)
     )
     .unwrap();
-    for side in [1., -1.] {
-        let index = |i: usize| if side > 0. { i } else { last - i };
-        for i in 0..last {
-            let (x, y) = edge(index(i), side);
-            let (u, v) = edge(index(i + 1), side);
-            write!(
-                svg,
-                "Q{x:.2} {y:.2} {:.2} {:.2}",
-                (x + u) / 2.,
-                (y + v) / 2.
-            )
-            .unwrap();
-        }
-        let end = index(last);
-        let (x, y) = edge(end, side);
-        let (u, v) = edge(end, -side);
-        let r = samples[end].1;
-        write!(svg, "L{x:.2} {y:.2}A{r:.2} {r:.2} 0 0 1 {u:.2} {v:.2}").unwrap();
+    let mut prev = first;
+    let mut append = |next: Point| -> Result<()> {
         if svg.len() > LIMIT * 2 {
             return Err("preview too large");
         }
+        write!(
+            svg,
+            "Q{:.2} {:.2} {:.2} {:.2}",
+            truncate(prev.0),
+            truncate(prev.1),
+            truncate((prev.0 + next.0) / 2.),
+            truncate((prev.1 + next.1) / 2.)
+        )
+        .unwrap();
+        prev = next;
+        Ok(())
+    };
+    for side in [1., -1.] {
+        for i in 0..=last {
+            if side > 0. && i == 0 {
+                continue;
+            }
+            append(edge(if side > 0. { i } else { last - i }, side))?;
+        }
+        let end = if side > 0. { last } else { 0 };
+        let (x, y) = samples[end].0;
+        let (u, v) = edge(end, side);
+        let (steps, turns) = if side > 0. { (29, 3.) } else { (13, 1.) };
+        for i in 1..=steps {
+            let (sin, cos) =
+                ((std::f64::consts::PI + 0.0001) * turns * i as f64 / steps as f64).sin_cos();
+            append((
+                x + (u - x) * cos - (v - y) * sin,
+                y + (u - x) * sin + (v - y) * cos,
+            ))?;
+        }
     }
-    svg.push_str(r#"Z"/>"#);
+    append(first)?;
+    write!(
+        svg,
+        "L{:.2} {:.2}Z\"/>",
+        truncate(first.0),
+        truncate(first.1)
+    )
+    .unwrap();
     Ok(())
+}
+
+fn sketch_samples(seed: u32) -> impl FnMut() -> f64 {
+    let mut state = if seed == 0 { 1 } else { seed };
+    move || {
+        state = state.wrapping_mul(48271) & 0x7fff_ffff;
+        state as f64 / 2147483648.
+    }
+}
+
+// Interpolate seeded samples around the ellipse with a Catmull-Rom spline.
+fn sketch_ellipse((x, y): Point, (rx, ry): Point, seed: u32, rough: f64, double: bool) -> String {
+    use std::f64::consts::{FRAC_PI_2, TAU};
+    let count = (9. * (TAU * rx.hypot(ry) / std::f64::consts::SQRT_2 / 200.).sqrt())
+        .ceil()
+        .clamp(9., 512.) as usize;
+    let step = TAU / count as f64;
+    let mut sample = sketch_samples(seed);
+    let mut random = |a: f64, b: f64| rough * (a + (b - a) * sample());
+    let rx = rx + random(-rx * 0.05, rx * 0.05);
+    let ry = ry + random(-ry * 0.05, ry * 0.05);
+    let max = random(0.4, 1.);
+    let overlap = step * random(0.1, max);
+    let mut path = String::new();
+    for (jitter, extra) in [(1., overlap), (1.5, 0.)]
+        .into_iter()
+        .take(if double { 2 } else { 1 })
+    {
+        let start = random(-0.5, 0.5) - FRAC_PI_2;
+        let mut point = |angle: f64, scale: f64| {
+            let (sin, cos) = angle.sin_cos();
+            (
+                x + random(-jitter, jitter) + scale * rx * cos,
+                y + random(-jitter, jitter) + scale * ry * sin,
+            )
+        };
+        let mut points = vec![point(start - step, 0.9)];
+        for i in 0..count {
+            points.push(point(start + i as f64 * step, 1.));
+        }
+        points.push(point(start + extra / 2., 1.));
+        points.push(point(start + extra, 0.98));
+        points.push(point(start + extra / 2., 0.9));
+        write!(path, "M{:.2} {:.2}", points[1].0, points[1].1).unwrap();
+        for p in points.windows(4) {
+            let (a, b, c, d) = (p[0], p[1], p[2], p[3]);
+            write!(
+                path,
+                "C{:.2} {:.2} {:.2} {:.2} {:.2} {:.2}",
+                b.0 + (c.0 - a.0) / 6.,
+                b.1 + (c.1 - a.1) / 6.,
+                c.0 + (b.0 - d.0) / 6.,
+                c.1 + (b.1 - d.1) / 6.,
+                c.0,
+                c.1
+            )
+            .unwrap();
+        }
+    }
+    path
+}
+
+fn sketch_edge(
+    outline: &mut String,
+    (x, y): Point,
+    (u, v): Point,
+    rough: f64,
+    solid: bool,
+    preserve: bool,
+    sample: &mut impl FnMut() -> f64,
+) -> [Point; 2] {
+    let mut controls = [(0., 0.); 2];
+    let (dx, dy) = (u - x, v - y);
+    let length = dx.hypot(dy);
+    let gain = rough
+        * if length < 200. {
+            1.
+        } else if length > 500. {
+            0.4
+        } else {
+            1.233334 - length * 0.0016668
+        };
+    for pass in 0..if solid { 2 } else { 1 } {
+        let span = 0.2 * (1. + sample());
+        let mut jitter = |radius: f64| gain * radius * (2. * sample() - 1.);
+        let (bx, by) = (x + jitter(dy / 100.), y + jitter(-dx / 100.));
+        let radius = (length / 10.).min(2.) / (1 + pass) as f64;
+
+        write!(
+            outline,
+            "M{:.2} {:.2}C",
+            x + if preserve { 0. } else { jitter(radius) },
+            y + if preserve { 0. } else { jitter(radius) }
+        )
+        .unwrap();
+        for (point, t) in controls.iter_mut().zip([span, span * 2.]) {
+            *point = (bx + t * dx + jitter(radius), by + t * dy + jitter(radius));
+            write!(outline, "{:.2} {:.2} ", point.0, point.1).unwrap();
+        }
+        write!(
+            outline,
+            "{:.2} {:.2}",
+            u + if preserve { 0. } else { jitter(radius) },
+            v + if preserve { 0. } else { jitter(radius) }
+        )
+        .unwrap();
+    }
+    controls
+}
+
+// Rounded rectangles and elbows use quadratic joins expressed as cubic SVG curves.
+fn sketch_join(
+    out: &mut String,
+    start: Point,
+    corner: Point,
+    end: Point,
+    rough: f64,
+    solid: bool,
+    sample: &mut impl FnMut() -> f64,
+) {
+    for radius in [2., 2.3].into_iter().take(if solid { 2 } else { 1 }) {
+        let mut control =
+            |a: f64, b: f64| (a + 2. * b) / 3. + rough * radius * (2. * sample() - 1.);
+        write!(
+            out,
+            "M{:.2} {:.2}C{:.2} {:.2} {:.2} {:.2} {:.2} {:.2}",
+            start.0,
+            start.1,
+            control(start.0, corner.0),
+            control(start.1, corner.1),
+            control(end.0, corner.0),
+            control(end.1, corner.1),
+            end.0,
+            end.1
+        )
+        .unwrap();
+    }
+}
+
+// Douglas-Peucker simplification is limited to the sampled rectangle corners.
+fn simplify_boundary(points: &[Point], tolerance: f64, result: &mut Vec<Point>) {
+    let (x, y) = points[0];
+    let &(u, v) = points.last().unwrap();
+    let (dx, dy) = (u - x, v - y);
+    let mut max = 0.;
+    let mut index = 0;
+    for (i, &(a, b)) in points.iter().enumerate().skip(1).take(points.len() - 2) {
+        let t = if dx == 0. && dy == 0. {
+            0.
+        } else {
+            (((a - x) * dx + (b - y) * dy) / (dx * dx + dy * dy)).clamp(0., 1.)
+        };
+        let distance = (a - (x + t * dx)).hypot(b - (y + t * dy));
+        if distance > max {
+            max = distance;
+            index = i;
+        }
+    }
+    if max > tolerance {
+        simplify_boundary(&points[..=index], tolerance, result);
+        simplify_boundary(&points[index..], tolerance, result);
+    } else {
+        result.push((u, v));
+    }
+}
+
+fn sketch_elbow(
+    points: &[Point],
+    radius: f64,
+    seed: u32,
+    rough: f64,
+    solid: bool,
+) -> Result<(String, Point)> {
+    let mut sample = sketch_samples(seed);
+    let mut out = String::new();
+    let mut prev = points[0];
+    for triple in points.windows(3) {
+        let (x, y) = triple[1];
+        let radius = radius
+            .min((triple[0].0 - x).hypot(triple[0].1 - y) / 2.)
+            .min((triple[2].0 - x).hypot(triple[2].1 - y) / 2.);
+        let inset = |p: Point| {
+            let t = (radius / (p.0 - x).hypot(p.1 - y).max(0.001)).min(0.5);
+            (x + (p.0 - x) * t, y + (p.1 - y) * t)
+        };
+        let start = inset(triple[0]);
+        let end = inset(triple[2]);
+        sketch_edge(&mut out, prev, start, rough, solid, true, &mut sample);
+        sketch_join(&mut out, start, (x, y), end, rough, solid, &mut sample);
+        if out.len() > LIMIT * 2 {
+            return Err("preview too large");
+        }
+        prev = end;
+    }
+    let [a, b] = sketch_edge(
+        &mut out,
+        prev,
+        *points.last().unwrap(),
+        rough,
+        solid,
+        true,
+        &mut sample,
+    );
+    // Orient the tip using the last pass of the cubic shaft at t = 0.7.
+    let last = *points.last().unwrap();
+    let at = |p: f64, a: f64, b: f64, q: f64| 0.027 * p + 0.189 * a + 0.441 * b + 0.343 * q;
+    Ok((
+        out,
+        (at(prev.0, a.0, b.0, last.0), at(prev.1, a.1, b.1, last.1)),
+    ))
+}
+
+// Rotate the convex boundary into scanline space. Advance each edge from
+// the first sampled row where it becomes active, as in the pinned generator.
+fn sketch_hatch(
+    boundary: &[Point],
+    style: &str,
+    sw: f64,
+    rough: f64,
+    sample: &mut impl FnMut() -> f64,
+) -> String {
+    let gap = (sw * 4.).round().max(1.);
+    let mut out = String::new();
+    for angle in [49_f64, 139.]
+        .into_iter()
+        .take(if style == "cross-hatch" { 2 } else { 1 })
+    {
+        let (sin, cos) = angle.to_radians().sin_cos();
+        let rotated: Vec<_> = boundary
+            .iter()
+            .map(|&(x, y)| (x * cos - y * sin, x * sin + y * cos))
+            .collect();
+        let top = rotated.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
+        let step = if rough >= 1. && sample() > 0.7 {
+            gap
+        } else {
+            1.
+        };
+        for row in 0..=4096 {
+            let y = top + row as f64 * gap;
+            let mut hits = rotated
+                .iter()
+                .zip(rotated.iter().cycle().skip(1))
+                .filter_map(|(&a, &b)| {
+                    let ((x0, y0), (x1, y1)) = if a.1 < b.1 { (a, b) } else { (b, a) };
+                    if y < y0 || y >= y1 {
+                        return None;
+                    }
+                    let first = top + ((y0 - top) / step).ceil() * step;
+                    Some((x0 + (y - first) * (x1 - x0) / (y1 - y0) + 0.5).floor())
+                });
+            let (Some(a), Some(b)) = (hits.next(), hits.next()) else {
+                break;
+            };
+            let point = |x: f64| (x * cos + y * sin, y * cos - x * sin);
+            let start = point(a.min(b));
+            let end = point(a.max(b));
+            if style == "zigzag" {
+                for sign in [-0.5, 0.5] {
+                    sketch_edge(
+                        &mut out,
+                        (start.0 + sign * gap * sin, start.1 + sign * gap * cos),
+                        end,
+                        rough,
+                        true,
+                        true,
+                        sample,
+                    );
+                }
+            } else {
+                sketch_edge(&mut out, start, end, rough, true, true, sample);
+            }
+        }
+    }
+    out
 }
 
 // The pinned renderer advances the seed for both passes of each edge
@@ -1377,56 +1733,20 @@ fn sketch_polygon(
     solid: bool,
     fill: bool,
 ) {
-    let mut state = if seed == 0 { 1 } else { seed };
-    let mut sample = || {
-        state = state.wrapping_mul(48271) & 0x7fff_ffff;
-        state as f64 / 2147483648.
-    };
+    let mut sample = sketch_samples(seed);
     let mut outline = String::new();
     for i in 0..4 {
         let (x, y) = corners[i];
         let (u, v) = corners[(i + 1) % 4];
-        let (dx, dy) = (u - x, v - y);
-        let length = dx.hypot(dy);
-        let gain = rough
-            * if length < 200. {
-                1.
-            } else if length > 500. {
-                0.4
-            } else {
-                1.233334 - length * 0.0016668
-            };
-        for pass in 0..if solid { 2 } else { 1 } {
-            let span = 0.2 * (1. + sample());
-            let mut jitter = |radius: f64| gain * radius * (2. * sample() - 1.);
-            let (bx, by) = (x + jitter(dy / 100.), y + jitter(-dx / 100.));
-            let radius = (length / 10.).min(2.) / (1 + pass) as f64;
-            let endpoint = if rough >= 2. { radius } else { 0. };
-            let mut offset = |r| if r == 0. { 0. } else { jitter(r) };
-            write!(
-                outline,
-                "M{:.2} {:.2}C",
-                x + offset(endpoint),
-                y + offset(endpoint)
-            )
-            .unwrap();
-            for t in [span, span * 2.] {
-                write!(
-                    outline,
-                    "{:.2} {:.2} ",
-                    bx + t * dx + offset(radius),
-                    by + t * dy + offset(radius)
-                )
-                .unwrap();
-            }
-            write!(
-                outline,
-                "{:.2} {:.2}",
-                u + offset(endpoint),
-                v + offset(endpoint)
-            )
-            .unwrap();
-        }
+        sketch_edge(
+            &mut outline,
+            (x, y),
+            (u, v),
+            rough,
+            solid,
+            rough < 2.,
+            &mut sample,
+        );
     }
     if fill {
         svg.push_str(r#"<path stroke="none" fill-rule="evenodd" d="M"#);
@@ -1590,17 +1910,24 @@ pub fn render_with_fonts(
             .as_str()
             .and_then(|id| objects.get(id).copied())
             .filter(|_| el["type"] == "text");
-        let center = |axis: &str, size: &str| {
+        let kind = el["type"].as_str().unwrap_or("");
+        let w = num(&el["width"], 1.).abs();
+        // Some plugin exports store zero height until the label is measured.
+        // Recover the line box before positioning or rotating the element.
+        let h = if kind == "text" && num(&el["height"], 0.) <= 0. {
+            let (_, line) = text_metrics(el);
+            let rows = el["text"].as_str().unwrap_or("").split('\n').count();
+            (line * rows as f64).min(1e7)
+        } else {
+            num(&el["height"], 1.).abs()
+        };
+        let center = |axis: &str, size: &str, extent: f64| {
             parent.map_or(0., |container| {
-                num(&container[axis], 0.) + (num(&container[size], 0.) - num(&el[size], 0.)) / 2.
+                num(&container[axis], 0.) + (num(&container[size], 0.) - extent) / 2.
             })
         };
-        let (mut x, mut y, w, h) = (
-            num(&el["x"], center("x", "width")),
-            num(&el["y"], center("y", "height")),
-            num(&el["width"], 1.).abs(),
-            num(&el["height"], 1.).abs(),
-        );
+        let mut x = num(&el["x"], center("x", "width", w));
+        let mut y = num(&el["y"], center("y", "height", h));
         let label_center = parent.and_then(|container| {
             Some(
                 routes
@@ -1612,7 +1939,6 @@ pub fn render_with_fonts(
             x = px - w / 2.;
             y = py - h / 2.;
         }
-        let kind = el["type"].as_str().unwrap_or("");
         let angle = num(
             &el["angle"],
             parent
@@ -1714,7 +2040,9 @@ pub fn render_with_fonts(
         let radius = if el["roundness"].is_object() || el["elbowed"] == true {
             num(
                 &el["roundness"]["value"],
-                if el["roundness"]["type"] == 2 {
+                if kind == "rectangle" && el["roundness"]["type"] == 3 {
+                    (w.min(h) * 0.25).min(32.)
+                } else if el["roundness"]["type"] == 2 {
                     w.min(h) * 0.25
                 } else {
                     16.
@@ -1742,9 +2070,20 @@ pub fn render_with_fonts(
                 el["fillStyle"].as_str(),
                 Some("hachure" | "cross-hatch" | "zigzag")
             );
-        let fill = if kind == "text" { stroke } else { fill };
+        let fill = if matches!(kind, "text" | "freedraw" | "arrow") {
+            stroke
+        } else {
+            fill
+        };
         let paint;
-        let vector = if !patterned && (polygon || matches!(kind, "text" | "ellipse")) {
+        let hatched_rect = patterned
+            && kind == "rectangle"
+            && w > 0.
+            && h > 0.
+            && (w + h) <= 4096. * (sw * 4.).round().max(1.);
+        let vector = if (!patterned || hatched_rect)
+            && (polygon || matches!(kind, "text" | "ellipse" | "freedraw" | "arrow" | "line"))
+        {
             let paint_fill = fill;
             paint = format!(
                 r#" style="stroke:light-dark({stroke},{});fill:light-dark({paint_fill},{})""#,
@@ -1752,7 +2091,7 @@ pub fn render_with_fonts(
                 night_color(paint_fill)
             );
             &paint
-        } else if kind == "video"
+        } else if matches!(kind, "video" | "frame" | "magicframe")
             || (kind == "image" && !invert_image)
             || nested.contains_key(&index)
         {
@@ -1771,7 +2110,7 @@ pub fn render_with_fonts(
             write!(svg, r#"<a href="{}"{target}>"#, esc(url)).unwrap();
         }
         write!(svg,r#"<g data-element="{id}" transform="translate({x} {y}) rotate({} {a} {b})" opacity="{opacity}" stroke="{stroke}" fill="{fill}" stroke-width="{sw}" stroke-dasharray="{dash}" stroke-linejoin="round" stroke-linecap="round"{vector}>"#,angle.to_degrees()).unwrap();
-        if patterned {
+        if patterned && !hatched_rect {
             let style = el["fillStyle"].as_str().unwrap();
             let gap = (sw * 4.).max(4.);
             let pattern = format!("glint-{style}-{}-{}", &fill[1..], sw.to_bits());
@@ -1830,24 +2169,95 @@ pub fn render_with_fonts(
             }
             "frame" | "magicframe" => {
                 if !selected && enabled && settings["outline"] != false {
-                    write!(svg,r##"<rect width="{w}" height="{h}" rx="8" fill="none" stroke="{}" stroke-width="1"/>"##,color(&custom["frameColor"]["stroke"],"#d4d4d4")).unwrap();
+                    let border = color(&custom["frameColor"]["stroke"], "#d4d4d4");
+                    write!(svg,r#"<rect width="{w}" height="{h}" rx="8" fill="none" stroke="{border}" style="stroke:light-dark({border},{})" stroke-width="1"/>"#,night_color(border)).unwrap();
                 }
                 if let Some(name) = title {
                     let ink = color(&custom["frameColor"]["nameColor"], "#7a7a7a");
-                    write!(svg,r#"<text y="-7.9697265625" fill="{ink}" stroke="none" font-size="14" font-family="Helvetica, sans-serif">{}</text>"#,esc(name)).unwrap();
+                    write!(svg,r#"<text y="-7.9697265625" fill="{ink}" style="fill:light-dark({ink},{})" stroke="none" font-size="14" font-family="Helvetica, sans-serif">{}</text>"#,night_color(ink),esc(name)).unwrap();
                 }
+            }
+            "rectangle" if hatched_rect => {
+                let r = radius.min(a.min(b));
+                let mut sample = sketch_samples(seed);
+                let mut outline = String::new();
+                // Keep the space between strokes clickable within the frame clip.
+                write!(
+                    svg,
+                    r#"<rect width="{w}" height="{h}" rx="{r}" stroke="none" fill="transparent"/>"#
+                )
+                .unwrap();
+                let mut boundary = vec![(r, 0.)];
+                let mut prev = (r, 0.);
+                for (start, corner, end) in [
+                    ((w - r, 0.), (w, 0.), (w, r)),
+                    ((w, h - r), (w, h), (w - r, h)),
+                    ((r, h), (0., h), (0., h - r)),
+                    ((0., r), (0., 0.), (r, 0.)),
+                ] {
+                    sketch_edge(
+                        &mut outline,
+                        prev,
+                        start,
+                        rough,
+                        dash == "none",
+                        true,
+                        &mut sample,
+                    );
+                    boundary.push(start);
+                    if r > 0. {
+                        sketch_join(
+                            &mut outline,
+                            start,
+                            corner,
+                            end,
+                            rough,
+                            dash == "none",
+                            &mut sample,
+                        );
+                        let mut steps = 1;
+                        while 2. * r * r >= (steps as f64).powi(4) {
+                            steps *= 2;
+                        }
+                        for i in 1..=steps {
+                            let t = i as f64 / steps as f64;
+                            let q = |a: f64, b: f64, c: f64| {
+                                a * (1. - t) * (1. - t) + 2. * b * t * (1. - t) + c * t * t
+                            };
+                            boundary
+                                .push((q(start.0, corner.0, end.0), q(start.1, corner.1, end.1)));
+                        }
+                    }
+                    prev = end;
+                }
+                let mut simplified = vec![boundary[0]];
+                simplify_boundary(
+                    &boundary,
+                    ((1. + rough) / 2.).min(w.min(h) / 4.),
+                    &mut simplified,
+                );
+                let hatch = sketch_hatch(
+                    &simplified,
+                    el["fillStyle"].as_str().unwrap(),
+                    sw,
+                    rough,
+                    &mut sample,
+                );
+                write!(svg,r#"<path style="stroke:light-dark({fill},{})" stroke-width="{}" stroke-dasharray="none" fill="none" d="{hatch}"/><path fill="none" d="{outline}"/>"#,night_color(fill),sw/2.).unwrap();
             }
             "rectangle" if rough == 0. => {
                 let r = radius.min(a.min(b));
                 write!(svg, r#"<rect width="{w}" height="{h}" rx="{r}"/>"#).unwrap();
             }
-            "ellipse" => {
-                write!(svg, r#"<ellipse cx="{a}" cy="{b}" rx="{a}" ry="{b}"/>"#).unwrap();
-                if rough > 0. {
-                    let shift = (seed % 101) as f64 / 100. * rough;
-                    write!(svg,r#"<ellipse cx="{a}" cy="{b}" rx="{a}" ry="{b}" transform="translate({shift} {})" fill="none"/>"#,shift-rough).unwrap();
+            "ellipse" if rough > 0. => {
+                let path = sketch_ellipse((a, b), (a, b), seed, rough, dash == "none");
+                if fill != "transparent" {
+                    let first = path[1..].split('M').next().unwrap();
+                    write!(svg, r#"<path stroke="none" d="M{first}Z"/>"#).unwrap();
                 }
+                write!(svg, r#"<path d="{path}" fill="none"/>"#).unwrap();
             }
+            "ellipse" => write!(svg, r#"<ellipse cx="{a}" cy="{b}" rx="{a}" ry="{b}"/>"#).unwrap(),
             "diamond" | "rectangle" => {
                 let corners = if kind == "diamond" {
                     let (mx, my) = ((a.floor() + 1.).min(w), (b.floor() + 1.).min(h));
@@ -1919,8 +2329,7 @@ pub fn render_with_fonts(
                 } else {
                     font.family
                 };
-                let size = num(&el["fontSize"], 20.).clamp(1., 4096.);
-                let line = size * num(&el["lineHeight"], font.line_height).clamp(0.5, 10.);
+                let (size, line) = text_metrics(el);
                 let (anchor, tx) = match el["textAlign"].as_str() {
                     Some("center") => ("middle", a),
                     Some("right") => ("end", w),
@@ -1966,7 +2375,7 @@ pub fn render_with_fonts(
                     write!(svg,r#"<text x="{tx}" y="{}" text-anchor="{anchor}" font-size="{size}" font-family="{family}" fill="inherit" stroke="none" xml:space="preserve" direction="{direction}"{fit}>{}</text>"#,offset+size*font.center+(i as f64+0.5)*line,esc(row)).unwrap();
                 }
             }
-            "freedraw" if !points.is_empty() => ink(&mut svg, el, points, stroke, sw)?,
+            "freedraw" if !points.is_empty() => ink(&mut svg, el, points, sw)?,
             "line" | "arrow" if points.len() >= 2 => {
                 let mut pts = points.to_vec();
                 let first = pts[0];
@@ -1974,17 +2383,41 @@ pub fn render_with_fonts(
                 if rough > 0. && pts.len() == 2 && el["elbowed"] != true {
                     pts.insert(1, ((first.0 + last.0) / 2., (first.1 + last.1) / 2.));
                 }
-                let d = path_data(&pts, radius, false, seed, rough);
+                let (d, approach) = if el["elbowed"] == true && rough > 0. {
+                    sketch_elbow(&pts, radius, seed, rough, dash == "none")?
+                } else {
+                    (
+                        path_data(&pts, radius, false, seed, rough),
+                        pts[pts.len() - 2],
+                    )
+                };
                 let paint = if kind == "arrow" { "none" } else { "inherit" };
                 write!(svg, r#"<path d="{d}" fill="{paint}"/>"#).unwrap();
-                arrowhead(&mut svg, &el["startArrowhead"], first, pts[1], stroke, sw);
+                let marker = if kind == "arrow" { "inherit" } else { stroke };
+                arrowhead(
+                    &mut svg,
+                    &el["startArrowhead"],
+                    first,
+                    (
+                        points[1],
+                        (first.0 - points[1].0).hypot(first.1 - points[1].1),
+                    ),
+                    marker,
+                    sw,
+                    (seed, rough),
+                );
                 arrowhead(
                     &mut svg,
                     &el["endArrowhead"],
                     last,
-                    pts[pts.len() - 2],
-                    stroke,
+                    (
+                        approach,
+                        (last.0 - points[points.len() - 2].0)
+                            .hypot(last.1 - points[points.len() - 2].1),
+                    ),
+                    marker,
                     sw,
+                    (seed, rough),
                 );
             }
             _ => placeholder(&mut svg, w, h),
@@ -2075,6 +2508,14 @@ mod tests {
             .split_whitespace()
             .map(|v| v.parse().unwrap())
             .collect()
+    }
+
+    #[test]
+    fn zero_height_labels_use_their_line_box_before_rotation() {
+        let label = serde_json::json!({"type":"text","text":"one\ntwo","width":80,"height":0,"fontSize":20,"lineHeight":1.25,"angle":std::f64::consts::FRAC_PI_2});
+        for (actual, expected) in bounds(label).into_iter().zip([-1., -31., 82., 112.]) {
+            assert!((actual - expected).abs() < 1e-9);
+        }
     }
 
     #[test]
@@ -2432,6 +2873,29 @@ mod tests {
         assert!(svg.contains("M86.00 0.00C103.11 13.99 118.73 27.39 170.00 66.00"));
         assert!(svg.contains("M85.53 0.23 168.11 65.71"));
         assert!(svg.contains(r#"direction="rtl""#) && svg.contains(r#"text-anchor="end""#));
+    }
+
+    #[test]
+    fn seeded_hatches_and_elbows_match_exported_controls() {
+        let scene = serde_json::json!({"elements":[
+            {"type":"rectangle","width":180,"height":90,"roundness":{"type":3},"roughness":2,"seed":73,"backgroundColor":"#74c0fc","fillStyle":"cross-hatch"},
+            {"type":"arrow","points":[[0,0],[0,30],[130,30]],"elbowed":true,"seed":1,"roughness":1,"startArrowhead":"circle","endArrowhead":"triangle"}
+        ]});
+        let svg = render(&scene, |_| None).unwrap().svg;
+        assert!(svg.contains("M0.87 23.28C8.89 10.95 12.56 9.14 20.56 0.64"));
+        assert!(svg.contains("M22.50 0.00C46.70 -5.42 77.90 -0.32 157.50 0.00"));
+        assert!(svg.contains("M0.00 15.00C-1.30 25.53 5.88 31.63 15.00 30.00"));
+        assert!(svg.contains("M0.74 -7.72C2.21 -7.67"));
+        assert!(svg.contains("M130.00 30.00C127.84 31.94"));
+    }
+
+    #[test]
+    fn dense_hatches_have_a_bounded_fallback() {
+        let scene = serde_json::json!({"elements":[
+            {"type":"rectangle","width":10000,"height":10000,"strokeWidth":0.1,"backgroundColor":"#123456","fillStyle":"zigzag"}
+        ]});
+        let svg = render(&scene, |_| None).unwrap().svg;
+        assert!(svg.contains("<pattern ") && svg.len() < 10000);
     }
 
     #[test]

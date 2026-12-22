@@ -120,7 +120,11 @@ try {
           const [x,y]=numbers(border.closest("[data-element]").getAttribute("transform"))
           const [u,v]=numbers(exported.getAttribute("transform"))
           const size=el=>["width","height","rx"].map(attr=>parseFloat(el.getAttribute(attr)))
-          geometry=equal([x-box.x,y-box.y,...size(border)],[u,v,...size(exported)])
+          const paths=clone.querySelectorAll('[data-element="stripe"] path, [data-element="turn"] path, [data-element="pen"] path')
+          const expectedPaths=upstream.querySelectorAll("path")
+          geometry=equal([x-box.x,y-box.y,...size(border)],[u,v,...size(exported)]) &&
+            paths.length===8 && paths.length===expectedPaths.length && [...paths].every((p,i)=>
+              equal(numbers(p.getAttribute("d")),numbers(expectedPaths[i].getAttribute("d"))))
         }
         clone.style.cssText+=";width:"+box.width+"px;height:"+box.height+"px;max-height:none"
         const scale=devicePixelRatio

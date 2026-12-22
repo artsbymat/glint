@@ -143,8 +143,8 @@ try {
   await viewers.getByRole("button", {name:"Fit drawing"}).click()
   assert.equal(await root.getAttribute("viewBox"), "-16 -36.5 272 212.5")
   assert.equal(await root.locator('[data-element="copy"] text').count(), 2)
-  assert.equal(await root.locator('[data-element="turn"] circle').count(), 1)
-  assert.ok(await root.locator('[data-element="turn"] path').first().evaluate(p => p.getAttribute("d").includes("Q")))
+  assert.equal(await root.locator('[data-element="turn"] path').count(), 5)
+  assert.ok(await root.locator('[data-element="turn"] path').first().evaluate(p => p.getAttribute("d").split("C").length === 7))
   const pen = root.locator('[data-element="pen"] path')
   assert.ok(await pen.evaluate(path => {
     // The held end is wider than the light start of the stroke.

@@ -140,15 +140,16 @@ node rust/excalidraw-test.mjs "$site" "$MAP_REFERENCE_SVG"
 
 The installed Obsidian Excalidraw plugin 2.30.1 exported Map and Visual in light and dark mode with 16 units of padding, backgrounds enabled and inline fonts. See [reproduction steps](UPSTREAM.md#paired-visual-exports). Linux Chromium 160.0.8195.19 used a 1024 × 768 viewport, 100% zoom and a device pixel ratio of 2. Each SVG was rasterized at its own natural dimensions with the same origin. Duplicate reference renders were pixel-identical, so the measurements below count every RGB difference.
 
-| Scene | Pixels | Changed before (98275eb) | Changed after | Changed with identical font files |
+| Scene | Pixels | Changed before (e3dd0d3) | Changed after | Changed with identical font files |
 | --- | ---: | ---: | ---: | ---: |
-| Map light | 130,896 | 5,231 | 430 | 167 |
-| Map dark | 130,896 | 45,368 | 430 | 164 |
-| Visual light | 231,200 | 59,094 | 28,022 | 27,884 |
-| Visual dark | 231,200 | 59,064 | 28,500 | 28,375 |
+| Map light | 130,896 | 430 | 430 | 167 |
+| Map dark | 130,896 | 430 | 430 | 164 |
+| Visual light | 231,200 | 28,022 | 1,498 | 1,360 |
+| Visual dark | 231,200 | 28,500 | 1,515 | 1,390 |
 
 The control replaces the reference's per-export Excalifont subset with Glint's bundled subsets. Its figures are separate measurements. Font substitution and geometry differences have no tolerance allowance.
 
 - Map measures 202 × 162 CSS pixels. Both diamond paths match the reference vertices and Bézier controls. Manual inspection localized the remaining visible differences to the text.
-- Visual now measures 272 × 212.5 CSS pixels. Including the frame title recovered the missing 20.5 units above the frame. Its border position, dimensions and radius match the reference. The mixed Arabic and emoji line follows the label's base direction. A smooth pressure outline replaces the visible joins. The largest remaining difference is the regular hatch pattern inside the clipped rounded rectangle. Arrow curves, tips and the freehand outline also differ.
+- Visual measures 272 × 212.5 CSS pixels. The frame geometry and all eight path coordinate sequences match in both themes. These paths cover the cross-hatch, rounded outline, elbow shaft, circle and triangle fills and strokes, and pressure outline. Manual inspection still shows differences in the text. Pixel differences also remain along clipped stroke edges. The cause of the remaining differences has not been isolated.
+- Seeded rectangle hatching uses at most 4,097 scanlines per direction. Larger spans retain the compact repeating SVG pattern. Other patterned shapes, sharp pressure reversals, alternative arrow markers and arbitrary routed curves need their own paired fixtures.
 - Bindings returned a plugin load diagnostic and a missing label during the initial export attempt. It remains covered by the Glint geometry tests and excluded from these pixel results. Other scenes and browser engines still need paired references.
