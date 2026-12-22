@@ -4,7 +4,41 @@ description: Recent Glint changes and live examples from the documentation.
 publish: true
 ---
 
-## Optional WebP image optimization
+## v0.1.9 · Mermaid zoom and social previews
+
+Open a [[math-and-diagrams#Mermaid diagrams|Mermaid diagram]] and zoom in. The view now stays centered on the diagram even when the surrounding page is wider.
+
+Glint uses the `fast` lossless WebP preset for [[social-and-comments#Social previews and favicons|Open Graph images]] by default. Set `plugins.og-image.webpPreset` to `compact` to spend more build time reducing file sizes. This setting is independent of WebP optimization for images in notes.
+
+This release also restores the Explorer behavior from before the large-vault optimizations.
+
+## v0.1.8 · Inline tags and tag search
+
+Click #navigation to browse its tag page. Nested tags such as `#guides/markdown` also link to their own pages.
+
+Open [[search-explorer-graph|Search]] with `Ctrl+Shift+K` or `Cmd+Shift+K` to browse tags. Try `explorer #navigation` to find notes that match both the text and the tag.
+
+On mobile, Explorer closes when you follow a link with SPA navigation enabled.
+
+## v0.1.7 · Explorer navigation
+
+In v0.1.7, Explorer began reusing its folder tree to preserve the scroll position between notes. Glint reverted this change in v0.1.9.
+
+Search now waits until the first query to build its index in the browser.
+
+## v0.1.6 · Publishing, navigation, and build tools
+
+- **Multilingual sites.** Set `configuration.multilingual` in `glint.config.yaml`. Keep notes in the default language at their existing paths and put translations in language folders such as `content/en/`.
+- **Mobile outline.** Tap the list icon in this page’s mobile toolbar to jump to a heading. Enable `mobile: true` on the `table-of-contents` plugin to add it to your site.
+- **Incremental builds.** Run `glint build --cache-dir .glint-cache` to reuse unchanged work across builds. See [[incremental-builds|Incremental builds]] for cache setup and limitations.
+- **Custom layouts and HTML.** Choose where components appear in [[layout-and-components|your layout]] and edit their [[markup-and-widgets|HTML templates]].
+- **Markdown processing.** Use [[build-hooks|Markdown build hooks]] to change source text, transform the parsed document, or edit rendered HTML. For standard Markdown line wrapping, set `strictLineBreaks: true` under `plugins.obsidian-flavored-markdown`.
+
+## v0.1.5 · Embedded posts and image optimization
+
+Glint can build [[links-and-embeds|embedded posts from X]] offline. The browser loads the widget as the post approaches the viewport. If the widget is blocked, readers can still follow the original link.
+
+### Optional WebP image optimization
 
 Enable `configuration.assets.webp` to serve smaller WebP versions of JPEG and PNG images in Markdown and Obsidian embeds. Glint keeps the original files available at their published URLs. Encoding can substantially increase build time on sites with many or large images. See [[configuration#WebP image optimization|WebP image optimization]] for configuration and format details.
 
