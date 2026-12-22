@@ -20,8 +20,12 @@ checkout path is supported. Use the same binary, OS, and timezone across runs.
 Fetch the Git history needed for the dates you want published. If files use
 checkout timestamps as dates, a fresh checkout can change their rendered output.
 
-Multilingual builds, builds with password-protected content, link-checking
-builds, and builds with overlapping output paths use the clean pipeline. A missing, incompatible, or damaged snapshot
+Glint reparses and re-encrypts password-protected notes on each build. It
+omits their source metadata and page summaries from the snapshot. Other pages
+can still use the cache.
+
+Multilingual builds, link-checking builds, and builds with overlapping output paths
+use the clean pipeline. A missing, incompatible, or damaged snapshot
 also triggers a clean build. Keep caches within the project's trust boundary.
 They can include parsed metadata from source notes and copies of generated
 pages. Scope storage by project and target, and allow only trusted jobs to

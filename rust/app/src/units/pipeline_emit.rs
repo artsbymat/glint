@@ -2896,24 +2896,6 @@ pub(crate) fn build_with_phases(
 
     // Apply publication filters before transforming Markdown.
     let mut encryption = encrypted::Encryption::load(&cfg)?;
-    if session.as_deref().is_some_and(|state| state.persistent)
-        && let Some(opts) = cfg.plugin_options("encrypted-pages")
-    {
-        let field = opts["passwordField"].as_str().unwrap_or("password");
-        if parsed_metas.iter().any(|meta| {
-            [&meta.frontmatter, &meta.raw_frontmatter]
-                .into_iter()
-                .any(|props| {
-                    props
-                        .get(field)
-                        .is_some_and(|value| !value.is_null() && value.as_str() != Some(""))
-                })
-        }) {
-            return Err(io::Error::other(cache::CleanBuildRequired(
-                "password-protected content requires a clean build",
-            )));
-        }
-    }
     let mut kept_metas = Vec::new();
     let mut removed: HashMap<String, String> = HashMap::new();
     for mut meta in parsed_metas {
@@ -3189,6 +3171,7 @@ pub(crate) fn build_with_phases(
         }
     }
     let markdown_count = trees.len();
+    let has_protected = docs.iter().any(|doc| doc.encrypted);
     let mut broken_links: Vec<BrokenLink> = Vec::new();
     for (doc, (bytes, embeds)) in docs.iter_mut().zip(trees) {
         let mut tree: Value = if bytes.is_empty() {
@@ -3208,7 +3191,10 @@ pub(crate) fn build_with_phases(
                 !doc.unlisted,
                 None,
             )?;
-            // Only the referencing page needs this tree. Keep the target's published body.
+            // Encrypted whole-note embeds also need the public target's rendered HTML.
+            if has_protected && !doc.encrypted {
+                doc.body_html = state.article(&doc.slug)?;
+            }
             let mut tree = tr.hast;
             mark_links_recursive(&mut tree, &live, &removed, None);
             if let Some(source) = md_pages.get_mut(&doc.slug) {

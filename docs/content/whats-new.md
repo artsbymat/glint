@@ -4,6 +4,10 @@ description: Recent Glint changes and live examples from the documentation.
 publish: true
 ---
 
+## v0.1.10 · Incremental builds with protected notes
+
+With `--cache-dir`, Glint now reuses unchanged public pages even when your site includes password-protected notes. It reparses and re-encrypts protected notes on every build and omits their source metadata and page summaries from the snapshot. See [[incremental-builds|Incremental builds]].
+
 ## v0.1.9 · Mermaid zoom and social previews
 
 Open a [[math-and-diagrams#Mermaid diagrams|Mermaid diagram]] and zoom in. The view now stays centered on the diagram even when the surrounding page is wider.

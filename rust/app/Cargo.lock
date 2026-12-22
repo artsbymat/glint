@@ -667,7 +667,7 @@ dependencies = [
 
 [[package]]
 name = "glint"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "ast-rs",
  "base64",

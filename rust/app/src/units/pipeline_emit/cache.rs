@@ -367,6 +367,21 @@ pub(crate) fn run(
 
     report(output, &stats, outputs.len())?;
 
+    // Metadata predates publication filtering and password removal. Drop it even
+    // for excluded notes. Missing summaries force fresh encryption on restore.
+    if let Some(opts) = cfg.plugin_options("encrypted-pages") {
+        let field = opts["passwordField"].as_str().unwrap_or("password");
+        state.metadata.retain(|_, meta| {
+            [&meta.frontmatter, &meta.raw_frontmatter]
+                .into_iter()
+                .all(|props| {
+                    props
+                        .get(field)
+                        .is_none_or(|v| v.is_null() || v.as_str() == Some(""))
+                })
+        });
+        state.summaries.retain(|_, doc| !doc.encrypted);
+    }
     let snapshot = Snapshot {
         build,
         now_ms,

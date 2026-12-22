@@ -156,13 +156,22 @@ def main():
         same(output, clean)
 
         # Password-protected metadata stays outside the persistent snapshot.
-        active_before_private = active_file.read_bytes()
-        filepath.write_text("---\npublish: true\npassword: synthetic-cache-marker\n---\nPrivate note.\n")
-        private = build(next_project, output, restored)
-        assert "password-protected content requires a clean build" in private
-        assert active_file.read_bytes() == active_before_private
-        for state in restored.glob("snapshot-*/state.json"):
-            assert b"synthetic-cache-marker" not in state.read_bytes()
+        filepath.write_text("---\npublish: true\npassword: synthetic-cache-marker\n---\nPrivate note.\n![[Renamed]]\n")
+        for _ in range(2):
+            private = build(next_project, output, restored)
+            assert "Build cache hit" in private and "Build cache fallback" not in private
+            assert "Build cache work: parsed 1," in private
+            assert 'data-encrypted="' in (output / "source.html").read_text()
+            for path in restored.rglob("*"):
+                if path.is_file():
+                    data = path.read_bytes()
+                    assert b"synthetic-cache-marker" not in data, path
+                    assert b"Private note." not in data, path
+
+        filepath.write_text("---\npublish: true\n---\nPublic again.\n")
+        build(next_project, output, restored)
+        build(next_project, clean)
+        same(output, clean)
 
 
 if __name__ == "__main__":
