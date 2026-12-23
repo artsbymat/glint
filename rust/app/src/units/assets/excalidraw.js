@@ -189,12 +189,14 @@ if (!customElements.get("glint-drawing")) {
       const openPlayer = (link, card) => {
         const group = card.closest("g[data-element]")
         const before = [...group.childNodes]
+        const vector = group.classList.contains("drawing-vector")
         const box = document.createElementNS(svg.namespaceURI, "foreignObject")
         const scale = Number(card.dataset.scale) || 1
         for (const side of ["width", "height"]) box.setAttribute(side, card.getAttribute(side) / scale)
         box.setAttribute("transform", `scale(${scale})`)
         const close = () => {
           if (!opened.delete(close)) return
+          group.classList.toggle("drawing-vector", vector)
           group.replaceChildren(...before)
           if (group.isConnected) group.replaceWith(link)
           link.append(group)
@@ -202,6 +204,8 @@ if (!customElements.get("glint-drawing")) {
         const focus = player(card, link, box, () => { close(); link.focus({preventScroll:true}) })
         if (!focus) return
         opened.add(close)
+        // Keep the drawing's dark-mode filter off the live player.
+        group.classList.remove("drawing-vector")
         group.replaceChildren(box)
         link.replaceWith(group)
         return focus
