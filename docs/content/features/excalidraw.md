@@ -114,14 +114,14 @@ Glint looks for a local reference beside its source first. Use `../images/Badge.
 | Canvas | Cards, groups, straight edges and embedded files. Text cards show plain text |
 | PDF page or `rect` crop | The page drawn at build time, with your marks on top. An embed also opens the PDF on click |
 | Local video or audio | A card that loads the player on click |
-| `https` website | A card that loads the page or player on click |
+| `https` website | A live page or player that loads when the interactive drawing opens |
 | LaTeX formula, Mermaid image | The saved picture, or a new one made from the source |
 
 Click a note or nested drawing to scroll or move it, or focus it with Tab and press Enter. Escape returns to the drawing around it. Text elements can include note text with `![[Note#Visible]]` or `![[Note#^focus]]`. Add `{40}` to wrap that text at 40 characters.
 
 Drawings also work inside Canvas, both as cards and inside notes on cards. Canvas pages load website cards immediately, as they do without this plugin.
 
-YouTube uses its cookie-free address and Vimeo its do-not-track setting. Google Drive, Figma, X, Reddit, Instagram, GIPHY, Val Town and Microsoft Forms use their embed pages. Glint shows a plain card instead of a provider thumbnail, because a thumbnail would contact the provider before the click. Some websites refuse to load in a frame. Use **Open in new tab** below the frame. Plain `http` pages and GitHub gists stay links. Set `embed.external: false` to keep every external card a link.
+YouTube uses its cookie-free address and displays the video thumbnail in its player before playback. Vimeo uses its do-not-track setting. Google Drive, Figma, X, Reddit, Instagram, GIPHY, Val Town and Microsoft Forms use their embed pages. Some websites refuse to load in a frame. Use **Open in new tab** below the frame. Plain `http` pages and GitHub gists stay links. Set `embed.external: false` to keep every external card a link.
 
 Formulas need the KaTeX stylesheet that Glint loads from its CDN for math in notes. PDF pages have at most 4 million pixels and follow the attachment exclusion rules.
 
@@ -168,7 +168,7 @@ Glint accepts a static subset of local SVG attachments and base64 SVG data. The 
 
 Ordinary published attachment files still use Glint’s separate asset pipeline. Review those files and their metadata before publishing.
 
-External HTTP(S) links without embedded credentials are ordinary navigation links. The viewer does not fetch remote images or run vault scripts. After a click, a website card creates a sandboxed frame without permission to submit forms, open windows, download files or move the page. The frame receives no referrer, except that YouTube receives the site address because it requires one. The site’s own analytics and other plugins have separate network policies.
+External HTTP(S) links without embedded credentials are ordinary navigation links. The viewer skips remote drawing images and vault scripts. When external embeds are enabled, an interactive drawing contacts the providers as soon as it opens. Each website frame is sandboxed and receives no referrer, except that YouTube receives the site address because it requires one. The site’s own analytics and other plugins have separate network policies.
 
 ## Publication
 

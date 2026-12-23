@@ -183,7 +183,7 @@ Moving the comparison into the real page exposed two defects that the earlier is
 
 - Notes and bases in drawings reuse the embed pass of ordinary pages. Publication, encryption, cycle and link rules therefore apply once, in the page that shows the drawing.
 - The test compares pixels of a PDF crop and a page rotated by 90 degrees. The Rust tests cover missing pages, malformed files and oversized crops. Crops of pages rotated by 90 or 270 degrees copy the plugin's arithmetic and were not compared with Obsidian.
-- No external request, frame or player starts before a click. The test covers sandbox and referrer attributes, closing, client-side navigation, the `embed.external` switch and pages without JavaScript.
+- Interactive drawings load eligible website and YouTube frames immediately when `embed.external` is enabled. YouTube displays its own thumbnail before playback. Local media and PDF players still open on click. The test covers sandbox and referrer attributes, closing, client-side navigation, the `embed.external` switch and pages without JavaScript.
 - Provider addresses have unit tests. Live providers were not contacted, so playback and their frame policies are unverified.
 - Formulas and Mermaid diagrams are regenerated only when the drawing has no saved picture. Their fonts differ from Obsidian's MathJax and Mermaid output.
 - Not implemented: per-element note styling (`mdProps`), Markdown in Canvas text cards, Canvas edge labels and curves, provider thumbnails and gist frames.

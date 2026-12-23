@@ -130,7 +130,6 @@ if (!customElements.get("glint-drawing")) {
         })
       }
 
-      // Keep the native link until activation, including modified clicks.
       // The player shares the element's transform and frame clip.
       const opened = new Set()
       const player = (card, link, box, close) => {
@@ -187,12 +186,7 @@ if (!customElements.get("glint-drawing")) {
         })
         return media
       }
-      on(svg, "click", event => {
-        if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
-        const link = event.target.closest("a")
-        if (!(link instanceof SVGElement)) return
-        const card = link.querySelector(":is([data-local-video],[data-local-audio],[data-local-pdf],[data-embed])")
-        if (!card) return
+      const openPlayer = (link, card) => {
         const group = card.closest("g[data-element]")
         const before = [...group.childNodes]
         const box = document.createElementNS(svg.namespaceURI, "foreignObject")
@@ -207,12 +201,28 @@ if (!customElements.get("glint-drawing")) {
         }
         const focus = player(card, link, box, () => { close(); link.focus({preventScroll:true}) })
         if (!focus) return
-        event.preventDefault()
         opened.add(close)
         group.replaceChildren(box)
         link.replaceWith(group)
+        return focus
+      }
+      on(svg, "click", event => {
+        if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+        const link = event.target.closest("a")
+        if (!(link instanceof SVGElement)) return
+        const card = link.querySelector(":is([data-local-video],[data-local-audio],[data-local-pdf],[data-embed])")
+        if (!card) return
+        const focus = openPlayer(link, card)
+        if (!focus) return
+        event.preventDefault()
         focus.focus({preventScroll:true})
       })
+      // YouTube's player displays its own thumbnail before playback.
+      if (this.dataset.external === "true") {
+        for (const card of svg.querySelectorAll("a [data-embed]")) {
+          if (card.closest("svg") === svg) openPlayer(card.closest("a"), card)
+        }
+      }
       this.controls = document.createElement("div")
       this.controls.className = "drawing-controls"
       this.controls.style.cssText = "position:absolute;bottom:8px;right:8px;display:flex;gap:4px;background:var(--light,white);color:var(--dark,black);padding:5px;border-radius:8px"
