@@ -11,7 +11,8 @@ assert.ok(site && output && (!flag || flag === "--export"),
   "Usage: node rust/excalidraw-compare.mjs SITE OUTPUT [--export]")
 const vault = resolve("fixtures/excalidraw")
 const pin = JSON.parse(await readFile("docs/plans/obsidian-plugin-excalidraw/upstream.lock.json"))
-const fixtures = ["Map.excalidraw.md", "Visual.excalidraw.md", "Bound.excalidraw.md", "Sketch.excalidraw.md"]
+const fixtures = ["Map.excalidraw.md", "Visual.excalidraw.md", "Bound.excalidraw.md",
+  "Sketch.excalidraw.md", "Text.excalidraw.md", "Images.excalidraw.md"]
 const themes = ["light","dark"]
 const hash = data => createHash("sha256").update(data).digest("hex")
 const sources = {}
@@ -40,7 +41,7 @@ if (flag) {
   const exports = {}
   for (const [key,svg] of Object.entries(refs)) {
     assert.ok(fixtures.some(file => themes.some(theme => key === file+"-"+theme)))
-    assert.ok(svg.includes("data:font/woff2;base64,") && svg.includes("<text "))
+    assert.ok(svg.startsWith("<svg "))
     exports[key] = hash(svg)
     await writeFile(join(output,key+".svg"),svg)
   }
@@ -50,169 +51,144 @@ const ref = JSON.parse(await readFile(manifest))
 assert.deepEqual(ref.sources,sources,"Changed fixtures require new exports")
 assert.deepEqual(ref.plugin,pin.plugin)
 assert.deepEqual(ref.renderer,pin.renderer)
+// The browser loads the built page and, in a second page without Glint styles,
+// the export. Both drawings sit at the origin at their natural size.
+const viewport = {width:1600,height:1100}
+const origin = "https://fixture.invalid/"
 const browser = await chromium.launch()
 try {
-  const page = await browser.newPage({viewport:{width:1024,height:768},deviceScaleFactor:2})
-  await page.route("**/*",async route => {
-    const url = new URL(route.request().url())
-    const file = url.pathname.slice(1)
-    if (url.origin!=="https://fixture.invalid" ||
-        !/^(?:(?:map|visual|bound|sketch)\.excalidraw\.html|component-[a-f0-9]+\.css|static\/excalidraw\/Excalifont-Regular-[a-f0-9]+\.woff2)$/.test(file))
+  const context = await browser.newContext({viewport,deviceScaleFactor:2,reducedMotion:"reduce"})
+  await context.route("**/*",async route => {
+    const url = route.request().url()
+    const file = url.slice(origin.length)
+    if (url===origin+"reference") return route.fulfill({contentType:"text/html",body:"<!doctype html><title>Reference</title>"})
+    if (!url.startsWith(origin) ||
+        !/^(?:[a-z]+\.excalidraw\.html|(?:static\/)?[\w-]+\.css|tiles\.png|static\/excalidraw\/[\w-]+\.woff2)$/.test(file))
       return route.abort()
     await route.fulfill({path:join(site,file)})
   })
+  const page = await context.newPage()
+  const reference = await context.newPage()
+  await reference.goto(origin+"reference")
+  // Painted geometry in viewport coordinates, independent of SVG syntax.
+  const measure = svg => {
+    const visible = name => [...svg.querySelectorAll(name)].filter(el => !el.closest("defs,mask,clipPath,symbol"))
+    const at = (el,x,y) => { const p = new DOMPoint(x,y).matrixTransform(el.getScreenCTM()); return [p.x,p.y] }
+    return {
+      size: [svg.viewBox.baseVal.width,svg.viewBox.baseVal.height],
+      paths: visible("path").map(el => ({
+        d: el.getAttribute("d").match(/-?\d+(?:\.\d+)?/g).map(Number),
+        at: [[0,0],[100,0],[0,100]].flatMap(p => at(el,...p)),
+      })),
+      texts: visible("text").filter(el => el.textContent.trim()).map(el => {
+        const start = el.getStartPositionOfChar(0)
+        return {text: el.textContent, at: at(el,start.x,start.y)}
+      }),
+      images: visible("image,use").map(el => {
+        const {x,y,width,height} = el.getBoundingClientRect()
+        return {at: [x,y,width,height]}
+      }),
+    }
+  }
+  const near = (a,b,limit) => a.length===b.length && a.every((v,i) => Math.abs(v-b[i])<=limit)
+  const same = (a,b) => ["paths","texts","images"].every(kind => a[kind].length===b[kind].length &&
+    a[kind].every((item,i) => near(item.at,b[kind][i].at,0.01) && item.text===b[kind][i].text &&
+      near(item.d ?? [],b[kind][i].d ?? [],1e-8)))
   const results = []
   for (const file of fixtures) {
-    const slug = file.replace(/\.md$/,"").toLowerCase()
-    await page.goto("https://fixture.invalid/"+slug+".html")
-    await page.evaluate(() => document.fonts.ready)
+    await page.goto(origin+file.replace(/\.md$/,"").toLowerCase()+".html")
+    const faces = await page.evaluate(() => [...document.styleSheets]
+      .filter(sheet => !sheet.href || sheet.href.startsWith(location.origin)).flatMap(sheet => [...sheet.cssRules]
+      .filter(rule => rule.type===CSSRule.FONT_FACE_RULE && rule.cssText.includes("Glint"))
+      .map(rule => rule.cssText.replace(/url\("([^"]+)"\)/g,(_,path) => `url("${new URL(path,sheet.href ?? location.href)}")`))).join("\n"))
+    assert.ok(faces,"No local font rules")
+    await page.addStyleTag({content:"body * { visibility:hidden !important } glint-drawing > svg, glint-drawing > svg * { visibility:visible !important }"})
     for (const theme of themes) {
       const key = file+"-"+theme
-      const reference = await readFile(join(output,key+".svg"),"utf8")
-      assert.equal(hash(reference),ref.exports[key])
-      const {png,...metrics} = await page.locator("glint-drawing > svg").evaluate(async (root,{reference,theme})=>{
-        const host = root.parentElement
-        host.dataset.theme = theme
-        const clone = root.cloneNode(true)
-        // Isolated SVG image documents cannot fetch webfonts or inherit page CSS.
-        const faces=[]
-        const sheets=[...document.styleSheets].filter(sheet=>sheet.href?.startsWith(location.origin+"/component-"))
-        for(const rule of sheets.flatMap(sheet=>[...sheet.cssRules])) {
-          if(rule.type!==CSSRule.FONT_FACE_RULE || !rule.cssText.includes("GlintExcalifont")) continue
-          const path=rule.cssText.match(/url\("([^"]+)"\)/)[1]
-          const response=await fetch(new URL(path,rule.parentStyleSheet.href))
-          if(!response.ok) throw Error("Missing Excalifont subset")
-          const data=btoa(String.fromCharCode(...new Uint8Array(await response.arrayBuffer())))
-          faces.push(rule.cssText.replace(path,"data:font/woff2;base64,"+data))
-        }
-        if(!faces.length) throw Error("No local font rules")
-        const style=document.createElementNS(root.namespaceURI,"style")
-        style.textContent=faces.join("\n")
-        clone.prepend(style)
-        for(const key of ["--drawing-bg","--drawing-filter","--drawing-paper","color-scheme"])
-          clone.style.setProperty(key,getComputedStyle(root).getPropertyValue(key))
-        const originals=root.querySelectorAll("[data-element]")
-        clone.querySelectorAll("[data-element]").forEach((el,i)=>{
-          const css=getComputedStyle(originals[i])
-          el.style.filter=css.filter
-          el.style.fill=css.fill
-          el.style.stroke=css.stroke
-        })
-        const box=root.viewBox.baseVal
-        const actual=[box.width,box.height]
-        const upstream=new DOMParser().parseFromString(reference,"image/svg+xml").documentElement
-        const expected=upstream.viewBox.baseVal
-        const target=[expected.width,expected.height]
-        // SVG syntax differs (implicit line segments and separators). Compare
-        // actual vertices and control points, independently of rasterization.
-        const numbers=value=>value.match(/-?\d+(?:\.\d+)?/g).map(Number)
-        const equal=(a,b)=>a.length===b.length && a.every((v,i)=>Math.abs(v-b[i])<1e-8)
-        let geometry
-        const diamond=clone.querySelector('[data-element="a"]')
-        if(clone.querySelector('[data-element="wedge"]')){
-          // The broad scene: every painted path, whatever generator drew it.
-          const painted=svg=>[...svg.querySelectorAll("path")].filter(p=>!p.closest("defs,mask,clipPath"))
-          const paths=painted(clone), expectedPaths=painted(upstream)
-          geometry=paths.length===68 && paths.length===expectedPaths.length && paths.every((p,i)=>
-            equal(numbers(p.getAttribute("d")),numbers(expectedPaths[i].getAttribute("d"))))
-        }else if(diamond){
-          const paths=[...diamond.querySelectorAll("path")]
-          const exported=[...upstream.querySelectorAll("path")]
-          geometry=paths.length===2 && exported.length===2 && paths.every((p,i)=>
-            equal(numbers(p.getAttribute("d")),numbers(exported[i].getAttribute("d"))))
-        }else if(clone.querySelector('[data-element="route"]')){
-          const paths=clone.querySelectorAll("path")
-          const expectedPaths=upstream.querySelectorAll("path")
-          const label=clone.querySelector('[data-element="label"] text')
-          const referenceLabel=upstream.querySelector("text")
-          const [x,y]=numbers(label.closest("[data-element]").getAttribute("transform"))
-          const [u,v]=numbers(referenceLabel.parentElement.getAttribute("transform"))
-          geometry=label.textContent===referenceLabel.textContent &&
-            equal([x-box.x,y-box.y],[u,v]) && paths.length===7 &&
-            paths.length===expectedPaths.length && [...paths].every((p,i)=>
-              equal(numbers(p.getAttribute("d")),numbers(expectedPaths[i].getAttribute("d"))))
-        }else{
-          const border=clone.querySelector('[data-element="panel"] rect')
-          const exported=upstream.querySelector("rect[transform]")
-          const [x,y]=numbers(border.closest("[data-element]").getAttribute("transform"))
-          const [u,v]=numbers(exported.getAttribute("transform"))
-          const size=el=>["width","height","rx"].map(attr=>parseFloat(el.getAttribute(attr)))
-          const paths=clone.querySelectorAll('[data-element="stripe"] path, [data-element="turn"] path, [data-element="pen"] path')
-          const expectedPaths=upstream.querySelectorAll("path")
-          geometry=equal([x-box.x,y-box.y,...size(border)],[u,v,...size(exported)]) &&
-            paths.length===8 && paths.length===expectedPaths.length && [...paths].every((p,i)=>
-              equal(numbers(p.getAttribute("d")),numbers(expectedPaths[i].getAttribute("d"))))
-        }
-        // SVG image decoding uses intrinsic dimensions for text rasterization.
-        // Preserve each scene's own viewport, including fractional heights.
-        clone.setAttribute("width",box.width)
-        clone.setAttribute("height",box.height)
-        clone.style.cssText+=";width:"+box.width+"px;height:"+box.height+"px;max-height:none"
-        const scale=devicePixelRatio
-        const w=Math.ceil(Math.max(actual[0],target[0])*scale)
-        const h=Math.ceil(Math.max(actual[1],target[1])*scale)
-        if(w>4096||h>4096) throw Error("Oversized comparison")
-        const canvas=document.createElement("canvas")
-        canvas.width=3*w
-        canvas.height=h
-        const ctx=canvas.getContext("2d")
-        // Always rasterize at the same origin, then copy pixels into the montage.
-        const surface=document.createElement("canvas")
-        surface.width=w
-        surface.height=h
-        const raster=surface.getContext("2d",{willReadFrequently:true})
-        async function paint(src,size,x){
-          const image=new Image()
-          image.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(src)
+      const source = await readFile(join(output,key+".svg"),"utf8")
+      assert.equal(hash(source),ref.exports[key])
+      const root = page.locator("glint-drawing > svg")
+      const actual = await root.evaluate(async (svg,theme) => {
+        svg.parentElement.dataset.theme = theme
+        const {width,height} = svg.viewBox.baseVal
+        svg.style.cssText += `;position:fixed;inset:0 auto auto 0;margin:0;z-index:2147483647;max-width:none;max-height:none;width:${width}px;height:${height}px`
+        await document.fonts.ready
+        await Promise.all([...svg.querySelectorAll("image")].map(async el => {
+          const image = new Image()
+          image.src = el.href.baseVal
           await image.decode()
-          raster.fillStyle=theme==="light"?"white":"#121212"
-          raster.fillRect(0,0,w,h)
-          raster.drawImage(image,0,0,size[0]*scale,size[1]*scale)
-          const result=raster.getImageData(0,0,w,h)
-          if(x!==undefined)ctx.putImageData(result,x,0)
-          return result.data
-        }
-        const a=await paint(reference,target,0)
-        const repeat=await paint(reference,target)
-        if(!a.every((value,index)=>value===repeat[index]))throw Error("Unstable reference rasterization")
-        const b=await paint(new XMLSerializer().serializeToString(clone),actual,w)
-        // Control for the upstream export's per-drawing font subsetting.
-        // Keep the raw reference and comparison unchanged in the first two panels.
-        upstream.querySelector("style.style-fonts").textContent=faces.join("\n").replaceAll("GlintExcalifont","Excalifont")
-        const control=await paint(new XMLSerializer().serializeToString(upstream),target)
-        const diff=ctx.createImageData(w,h)
-        let changed=0,absolute=0,matchedFontChanged=0,matchedFontMax=0,subsetChanged=0
-        for(let i=0;i<a.length;i+=4){
-          let max=0
-          for(let j=i;j<i+3;j++){
-            const delta=Math.abs(a[j]-b[j])
-            absolute+=delta
-            max=Math.max(max,delta)
+        }))
+      },theme).then(() => root.evaluate(measure))
+      // Pixels past a fractional edge show the page behind the drawing.
+      const clip = {x:0,y:0,width:Math.floor(actual.size[0]*2)/2,height:Math.floor(actual.size[1]*2)/2}
+      assert.ok(clip.width<=viewport.width && clip.height<=viewport.height,key+" exceeds the viewport")
+      const shot = async target => (await target.screenshot({clip})).toString("base64")
+      // `faces` swaps the export's per-drawing font subsets for Glint's files.
+      const show = async faces => {
+        await reference.evaluate(async ({source,faces}) => {
+          document.body.style.margin = 0
+          document.body.innerHTML = source
+          const svg = document.body.firstElementChild
+          // Same stacking as the page: compositing affects antialiasing.
+          svg.style.cssText += ";display:block;position:fixed;inset:0 auto auto 0;z-index:2147483647"
+          if (faces) {
+            svg.querySelector("style.style-fonts").textContent = faces
+            for (const el of svg.querySelectorAll("[font-family]"))
+              el.setAttribute("font-family",el.getAttribute("font-family")
+                .replace(/^"?(Excalifont|Virgil|Nunito|Lilita|Comic Shanns|Assistant)(?: One)?/,(_,name) => "Glint"+name.replace(" ","")))
           }
-          if(max)changed++
-          const delta=Math.max(...[0,1,2].map(j=>Math.abs(control[i+j]-b[i+j])))
-          if(delta)matchedFontChanged++
-          matchedFontMax=Math.max(matchedFontMax,delta)
-          if(control[i]!==a[i]||control[i+1]!==a[i+1]||control[i+2]!==a[i+2])subsetChanged++
-          diff.data[i]=max
-          diff.data[i+3]=255
+          await Promise.all([...document.fonts].map(face => face.load()))
+        },{source,faces})
+        return shot(reference)
+      }
+      const raw = await show()
+      assert.equal(await shot(reference),raw,"Unstable reference rasterization")
+      const matched = await show(faces)
+      const expected = await reference.locator("svg").first().evaluate(measure)
+      const {png,...pixels} = await reference.evaluate(async shots => {
+        const [raw,matched,mine] = await Promise.all(shots.map(async data => {
+          const image = new Image()
+          image.src = "data:image/png;base64,"+data
+          await image.decode()
+          const ctx = Object.assign(document.createElement("canvas"),{width:image.width,height:image.height}).getContext("2d")
+          ctx.drawImage(image,0,0)
+          return ctx.getImageData(0,0,image.width,image.height)
+        }))
+        const {width,height} = mine
+        const montage = Object.assign(document.createElement("canvas"),{width:4*width,height})
+        const ctx = montage.getContext("2d")
+        const diff = ctx.createImageData(width,height)
+        const controlDiff = ctx.createImageData(width,height)
+        let changed = 0, matchedFontChanged = 0, matchedFontAbove2 = 0, matchedFontMax = 0
+        for (let i=0;i<mine.data.length;i+=4) {
+          const delta = other => Math.max(...[0,1,2].map(j => Math.abs(other.data[i+j]-mine.data[i+j])))
+          diff.data[i] = delta(raw)
+          diff.data[i+3] = controlDiff.data[i+3] = 255
+          if (diff.data[i]) changed++
+          const control = controlDiff.data[i] = delta(matched)
+          if (control) matchedFontChanged++
+          if (control>2) matchedFontAbove2++
+          matchedFontMax = Math.max(matchedFontMax,control)
         }
-        ctx.putImageData(diff,2*w,0)
-        return {actual,target,geometry,scale,changed,matchedFontChanged,matchedFontMax,subsetChanged,pixels:w*h,meanAbsoluteRGB:absolute/(3*w*h),png:canvas.toDataURL().split(",")[1]}
-      },{reference,theme})
+        ;[raw,mine,diff,controlDiff].forEach((data,i) => ctx.putImageData(data,i*width,0))
+        return {pixels:width*height,changed,matchedFontChanged,matchedFontAbove2,matchedFontMax,png:montage.toDataURL().split(",")[1]}
+      },[raw,matched,await shot(page)])
       await writeFile(join(output,key+".png"),Buffer.from(png,"base64"))
+      const metrics = {size:actual.size,target:expected.size,geometry:same(actual,expected),
+        compared:[actual.paths.length,actual.texts.length,actual.images.length],...pixels}
       results.push({key,...metrics})
       console.log(key,JSON.stringify(metrics))
     }
   }
-  await writeFile(join(output,"results.json"),JSON.stringify({chromium:browser.version(),results},null,2))
-  for(const {actual,target,key,geometry,matchedFontChanged,matchedFontMax} of results) {
-    assert.deepEqual(actual,target,key+" viewport")
+  await writeFile(join(output,"results.json"),JSON.stringify({chromium:browser.version(),viewport,results},null,2))
+  for (const {key,size,target,geometry,matchedFontChanged,matchedFontAbove2,matchedFontMax} of results) {
+    assert.ok(near(size,target,1e-9),key+" viewport")
     assert.ok(geometry,key+" geometry")
-    // Nested translations round differently in the wide scene, which moves the
-    // antialiasing of a few curve pixels by at most three of 255 levels.
-    if(key.startsWith("Sketch")) assert.ok(matchedFontMax<=3 && matchedFontChanged<200,key+" pixels with identical font files")
-    else assert.equal(matchedFontChanged,0,key+" pixels with identical font files")
+    // Rasterization only: masks, rotated text and half-transparent images round
+    // differently when nested groups replace the export's flat structure.
+    const exact = /^(?:Map|Visual|Bound)\./.test(key)
+    assert.ok(exact ? matchedFontChanged===0 : matchedFontMax<=6 && matchedFontAbove2<=60,
+      `${key}: ${matchedFontChanged} pixels differ with identical font files, by up to ${matchedFontMax}`)
   }
 } finally {
   await browser.close()

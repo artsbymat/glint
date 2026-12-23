@@ -11,11 +11,18 @@ if (!customElements.get("glint-drawing")) {
       if (!svg) return
       // Measure in scene units after web fonts settle. Keep saved line breaks
       // and constrain substitutions that would spill past a label's box.
-      const ready = document.fonts.ready.then(() => {
+      // fonts.ready alone can resolve before the first layout requests a font.
+      const lines = Array.from(svg.querySelectorAll("text[data-line-width]"))
+      const ready = Promise.allSettled(lines.map(line =>
+        document.fonts.load(getComputedStyle(line).font, line.textContent))).then(() => {
         if (!svg.isConnected) return
-        for (const line of svg.querySelectorAll("text[data-line-width]")) {
+        for (const line of lines) {
           const width = Number(line.dataset.lineWidth)
-          if (line.getComputedTextLength() > width + 1) {
+          // Hinted advances vary by several percent with the display scale.
+          line.style.textRendering = "geometricPrecision"
+          const natural = line.getComputedTextLength()
+          line.style.textRendering = ""
+          if (natural > width * 1.02 + 1) {
             line.setAttribute("lengthAdjust", "spacingAndGlyphs")
             line.setAttribute("textLength", width)
           }

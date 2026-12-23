@@ -132,6 +132,8 @@ glint-drawing > svg {
 }
 glint-drawing svg svg { max-width: none; max-height: none; margin: 0; }
 glint-drawing svg text { white-space: pre; }
+/* Site rules for links and text would replace the colors saved in the drawing. */
+glint-drawing svg :is(a, text) { fill: inherit; font-weight: inherit; }
 glint-drawing svg a { text-decoration: none; color: inherit; }
 glint-drawing svg .drawing-vector { filter: var(--drawing-filter, none); }
 glint-drawing svg a:is(:hover, :focus-visible) > g.drawing-vector {
