@@ -980,7 +980,16 @@ impl Catalog {
         let mut scene = if let Some(board) = self.boards.get(owner) {
             walk.charge(board.len())?;
             let board = serde_json::from_str(board).map_err(|_| "invalid canvas")?;
-            port::canvas_scene(&board, self.opts.limits.elements)?
+            port::canvas_scene(&board, self.opts.limits.elements, |edge, from, to| {
+                call_json(navigation(
+                    json!(["edge", {
+                        "from": from, "to": to,
+                        "fromSide": edge["fromSide"], "toSide": edge["toSide"],
+                    }])
+                    .to_string(),
+                ))
+                .ok()
+            })?
         } else {
             port::parse(body, self.opts.limits)?
         };
@@ -1029,7 +1038,8 @@ impl Catalog {
                     | "image"
                     | "iframe"
                     | "embeddable"
-            ) && !(kind == "note" && self.boards.contains_key(owner))
+            ) && !(matches!(kind.as_str(), "note" | "canvas-group")
+                && self.boards.contains_key(owner))
             {
                 self.warn(
                     owner,
@@ -1037,6 +1047,40 @@ impl Catalog {
                 )?;
                 el["type"] = json!("unavailable");
                 el["link"] = Value::Null;
+                continue;
+            }
+            if kind == "note" {
+                let text = el["text"].as_str().unwrap_or_default();
+                let mut tree = ofm_rs::port::parse_markdown_value(text, false, false, true)?;
+                // Canvas text cards render Markdown without accepting raw HTML.
+                fn drop_html(node: &mut Value) {
+                    if let Some(children) = node["children"].as_array_mut() {
+                        children.retain(|child| child["type"] != "html");
+                        for child in children {
+                            drop_html(child);
+                        }
+                    }
+                }
+                drop_html(&mut tree);
+                let html = hast_to_html(&ast_rs::port::to_hast_tree(&tree));
+                let html = port::safe_html(&html, |link| self.href(owner, link, links));
+                total += html.len();
+                if total > port::LIMIT {
+                    return Err("canvas preview size limit".into());
+                }
+                nested.insert(
+                    index,
+                    port::Preview {
+                        svg: String::new(),
+                        text: text.to_owned(),
+                        html: Some(port::Html {
+                            body: format!(
+                                r#"<div class="drawing-html drawing-canvas-text">{html}</div>"#
+                            ),
+                            scale: 1.,
+                        }),
+                    },
+                );
                 continue;
             }
             let saved_link = element_links.get(label.as_str());

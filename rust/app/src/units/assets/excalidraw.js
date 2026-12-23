@@ -210,7 +210,8 @@ if (!customElements.get("glint-drawing")) {
         opened.add(close)
         // Keep the drawing's dark-mode filter off the live player.
         group.classList.remove("drawing-vector")
-        group.replaceChildren(box)
+        const decorations = group.querySelectorAll(":scope > :is(.drawing-canvas-label, .drawing-canvas-card)")
+        group.replaceChildren(...decorations, box)
         link.replaceWith(group)
         return focus
       }
@@ -228,7 +229,11 @@ if (!customElements.get("glint-drawing")) {
       // YouTube's player displays its own thumbnail before playback.
       if (this.dataset.external === "true") {
         for (const card of svg.querySelectorAll("a [data-embed]")) {
-          if (card.closest("svg") === svg) openPlayer(card.closest("a"), card)
+          const scene = card.closest("svg")
+          if (card.closest("glint-drawing") === this &&
+              (scene === svg || scene?.hasAttribute("data-drawing-canvas"))) {
+            openPlayer(card.closest("a"), card)
+          }
         }
       }
       this.controls = document.createElement("div")

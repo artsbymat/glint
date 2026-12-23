@@ -111,7 +111,7 @@ Glint looks for a local reference beside its source first. Use `../images/Badge.
 | Note as an image | The same note, still and without links |
 | `.base` file | The published table or cards |
 | Drawing | A still image, or an embed with its own camera |
-| Canvas | Cards, groups, straight edges and embedded files. Text cards show plain text |
+| Canvas | Markdown cards, groups, curved edges and embedded files |
 | PDF page or `rect` crop | The page drawn at build time, with your marks on top. An embed also opens the PDF on click |
 | Local video or audio | A card that loads the player on click |
 | `https` website | A live page or player that loads when the interactive drawing opens |
@@ -119,7 +119,7 @@ Glint looks for a local reference beside its source first. Use `../images/Badge.
 
 Click a note or nested drawing to scroll or move it, or focus it with Tab and press Enter. Escape returns to the drawing around it. Text elements can include note text with `![[Note#Visible]]` or `![[Note#^focus]]`. Add `{40}` to wrap that text at 40 characters.
 
-Drawings also work inside Canvas, both as cards and inside notes on cards. Canvas pages load website cards immediately, as they do without this plugin.
+Drawings also work inside Canvas, both as cards and inside notes on cards. Canvas pages load website cards immediately. A Canvas inside an interactive drawing also loads eligible website cards when external embeds are enabled.
 
 YouTube uses its cookie-free address and displays the video thumbnail in its player before playback. Vimeo uses its do-not-track setting. Google Drive, Figma, X, Reddit, Instagram, GIPHY, Val Town and Microsoft Forms use their embed pages. Some websites refuse to load in a frame. Use **Open in new tab** below the frame. Plain `http` pages and GitHub gists stay links. Set `embed.external: false` to keep every external card a link.
 

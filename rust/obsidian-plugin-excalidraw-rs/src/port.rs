@@ -3432,6 +3432,38 @@ pub fn render_with_fonts(
 ) -> Result<Preview> {
     let mut emitted = std::collections::HashSet::new();
     let mut svg = String::new();
+    let canvas = scene["canvasEdges"].is_array();
+    if let Some(edges) = scene["canvasEdges"].as_array() {
+        let marker = fragment_id("canvas-arrow", &scene["canvasEdges"].to_string());
+        write!(svg, r#"<defs><marker id="{marker}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="context-stroke"/></marker></defs>"#).unwrap();
+        for edge in edges {
+            let Some(path) = edge["d"].as_str() else {
+                continue;
+            };
+            let tint = color(&edge["tint"], "transparent");
+            let stroke = if tint == "transparent" {
+                "var(--gray, #868e96)"
+            } else {
+                &tint
+            };
+            write!(svg, r#"<path class="drawing-canvas-edge" d="{}" stroke="{stroke}" stroke-width="2" fill="none""#, esc(path)).unwrap();
+            for side in ["start", "end"]
+                .into_iter()
+                .filter(|side| edge[*side] == true)
+            {
+                write!(svg, r#" marker-{side}="url(#{marker})""#).unwrap();
+            }
+            svg.push_str("/>");
+            if let (Some(label), Some(x), Some(y)) = (
+                edge["label"].as_str(),
+                edge["mid"]["x"].as_f64(),
+                edge["mid"]["y"].as_f64(),
+            ) {
+                write!(svg, r#"<text class="drawing-canvas-label" x="{x}" y="{}" text-anchor="middle">{}</text>"#, y - 8., esc(label)).unwrap();
+            }
+        }
+    }
+
     let mut text = String::new();
     let (mut left, mut top, mut right, mut bottom) = (
         f64::INFINITY,
@@ -3733,7 +3765,36 @@ pub fn render_with_fonts(
         if let Some(group) = el["groupIds"].as_array().and_then(|a| a.last()?.as_str()) {
             write!(marks, r#" data-group="{}""#, esc(group)).unwrap();
         }
+        if canvas {
+            marks.push_str(r#" data-canvas-node="""#);
+        }
         write!(svg,r#"<g data-element="{id}"{marks} transform="translate({x} {y}) rotate({} {a} {b})" stroke="{stroke}" fill="{fill}" stroke-width="{outline}" stroke-dasharray="{dash}" stroke-linecap="round"{fade}{vector}>"#,angle.to_degrees()).unwrap();
+        if canvas && let Some(label) = el["canvasLabel"].as_str() {
+            write!(
+                svg,
+                r#"<text class="drawing-canvas-label" x="0" y="-8">{}</text>"#,
+                esc(label)
+            )
+            .unwrap();
+        }
+        if canvas && matches!(kind, "note" | "embeddable" | "iframe" | "canvas-group") {
+            let tint = color(&el["canvasTint"], "transparent");
+            let tint = if tint != "transparent" {
+                format!(r#" style="--canvas-node-color:{tint}""#)
+            } else {
+                String::new()
+            };
+            let class = if kind == "canvas-group" {
+                "drawing-canvas-group"
+            } else {
+                "drawing-canvas-card"
+            };
+            write!(
+                svg,
+                r#"<rect class="{class}" width="{w}" height="{h}" rx="6"{tint}/>"#
+            )
+            .unwrap();
+        }
         if let Some(route) = route
             && let Some(bound) = labels.get(id)
         {
@@ -3876,6 +3937,16 @@ pub fn render_with_fonts(
                     write!(svg,r#"<text x="{}" y="{}" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="end" direction="ltr" style="{}">{date}</text>"#,w-16.,h-14.,themed("fill",stroke)).unwrap();
                 }
                 svg.push_str("</g>");
+            }
+            "canvas-group" => {
+                if let Some(label) = el["text"].as_str() {
+                    write!(
+                        svg,
+                        r#"<text class="drawing-canvas-label" x="8" y="-9">{}</text>"#,
+                        esc(label)
+                    )
+                    .unwrap();
+                }
             }
             "note" => {
                 let label = el["text"].as_str().unwrap_or_default();
@@ -4050,12 +4121,26 @@ pub fn render_with_fonts(
             );
         }
     }
+    let mut view_left = left - 16.;
+    let mut view_top = top - 16.;
+    let mut view_width = right - left + 32.;
+    let mut view_height = bottom - top + 32.;
+    let board = if canvas {
+        // Labels sit just above their cards, so leave room above the entire board.
+        view_left -= 4.;
+        view_top -= 16.;
+        view_width += 8.;
+        view_height += 16.;
+        let grid = r#"<defs><pattern id="glint-canvas-grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle class="drawing-canvas-dot" cx="1" cy="1" r="1"/></pattern></defs>"#;
+        svg = format!(
+            r#"{grid}<rect class="drawing-canvas-paper" x="{view_left}" y="{view_top}" width="{view_width}" height="{view_height}"/><rect x="{view_left}" y="{view_top}" width="{view_width}" height="{view_height}" fill="url(#glint-canvas-grid)"/>{svg}"#
+        );
+        r#" data-drawing-canvas="""#
+    } else {
+        ""
+    };
     let svg = format!(
-        r#"<svg data-original="{theme}"{show} xmlns="http://www.w3.org/2000/svg" style="display:block;width:100%;max-height:70vh;--drawing-paper:{bg};--drawing-night:{night};background:var(--drawing-bg,{bg})" viewBox="{} {} {} {}">{svg}</svg>"#,
-        left - 16.,
-        top - 16.,
-        right - left + 32.,
-        bottom - top + 32.
+        r#"<svg data-original="{theme}"{show}{board} xmlns="http://www.w3.org/2000/svg" style="display:block;width:100%;max-height:70vh;--drawing-paper:{bg};--drawing-night:{night};background:var(--drawing-bg,{bg})" viewBox="{view_left} {view_top} {view_width} {view_height}">{svg}</svg>"#,
     );
     Ok(Preview {
         svg,
@@ -4074,7 +4159,11 @@ pub fn raster(path: &str) -> bool {
 
 // Project only supported fields. Canvas file nodes enter the same traversal
 // as drawing references, never a second independent recursion.
-pub fn canvas_scene(board: &Value, limit: usize) -> Result<Value> {
+pub fn canvas_scene(
+    board: &Value,
+    limit: usize,
+    mut geometry: impl FnMut(&Value, &Value, &Value) -> Option<Value>,
+) -> Result<Value> {
     use serde_json::json;
     let empty = Vec::new();
     let nodes = board["nodes"].as_array().ok_or("invalid canvas")?;
@@ -4082,7 +4171,7 @@ pub fn canvas_scene(board: &Value, limit: usize) -> Result<Value> {
     if nodes.len() + edges.len() > limit {
         return Err("canvas exceeds maxElements");
     }
-    let tint = |v: &Value| -> String {
+    let tint = |v: &Value| -> Option<String> {
         let color = match v["color"].as_str() {
             Some("1") => "#fb464c",
             Some("2") => "#e9973f",
@@ -4090,22 +4179,32 @@ pub fn canvas_scene(board: &Value, limit: usize) -> Result<Value> {
             Some("4") => "#44cf6e",
             Some("5") => "#53dfdd",
             Some("6") => "#a882ff",
-            Some(custom) if custom.starts_with('#') => custom,
-            _ => "#868e96",
+            Some(custom)
+                if matches!(custom.len(), 4 | 5 | 7 | 9)
+                    && custom.starts_with('#')
+                    && custom[1..].bytes().all(|c| c.is_ascii_hexdigit()) =>
+            {
+                custom
+            }
+            _ => return None,
         };
-        color.to_owned()
+        Some(color.to_owned())
     };
-    let area =
-        |node: &Value| ["x", "y", "width", "height"].map(|key| node[key].as_f64().unwrap_or(0.));
     let mut elements = Vec::new();
     for node in nodes {
-        let mut el = json!({"id":node["id"],"x":node["x"],"y":node["y"],"width":node["width"],"height":node["height"]});
+        let mut el = json!({"id":node["id"],"x":node["x"],"y":node["y"],"width":node["width"],"height":node["height"],"canvasTint":tint(node)});
         match node["type"].as_str() {
             Some("file") => {
                 let file = node["file"].as_str().ok_or("invalid canvas file")?;
                 let fragment = node["subpath"].as_str().unwrap_or("");
                 el["type"] = "embeddable".into();
                 el["link"] = format!("[[/{file}{fragment}]]").into();
+                el["canvasLabel"] = file
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(file)
+                    .trim_end_matches(".md")
+                    .into();
             }
             Some("text") => {
                 el["type"] = "note".into();
@@ -4114,63 +4213,40 @@ pub fn canvas_scene(board: &Value, limit: usize) -> Result<Value> {
             Some("link") => {
                 el["type"] = "embeddable".into();
                 el["link"] = node["url"].clone();
+                if let Some(host) = node["url"]
+                    .as_str()
+                    .and_then(|url| url.split_once("://"))
+                    .and_then(|(_, rest)| rest.split(['/', '?', '#']).next())
+                {
+                    el["canvasLabel"] = host.into();
+                }
             }
             Some("group") => {
-                el["type"] = "rectangle".into();
-                el["strokeColor"] = tint(node).into();
-                el["roughness"] = 0.into();
-                if let Some(label) = node["label"].as_str().filter(|s| !s.trim().is_empty()) {
-                    let [x, y, w, _] = area(node);
-                    elements.push(json!({"type":"text","x":x,"y":y-24.,"width":w,"height":20,"fontSize":16,"fontFamily":2,"text":label}));
-                }
+                el["type"] = "canvas-group".into();
+                el["text"] = node["label"].clone();
             }
             _ => continue,
         }
         elements.push(el);
     }
-    // shortcut: edges are straight lines without labels, trace curves when previews need them.
-    for edge in edges {
-        let find = |key: &str| {
-            nodes
-                .iter()
-                .find(|n| n["id"] == edge[key] && n["id"].is_string())
-        };
-        let (Some(from), Some(to)) = (find("fromNode"), find("toNode")) else {
-            continue;
-        };
-        let middle = |node: &Value| {
-            let [x, y, w, h] = area(node);
-            (x + w / 2., y + h / 2.)
-        };
-        let anchor = |node: &Value, side: &Value, other: &Value| {
-            let [x, y, w, h] = area(node);
-            let (cx, cy) = middle(node);
-            let (ox, oy) = middle(other);
-            let side = side.as_str().unwrap_or(match (ox - cx, oy - cy) {
-                (dx, dy) if dx.abs() >= dy.abs() && dx >= 0. => "right",
-                (dx, dy) if dx.abs() >= dy.abs() => "left",
-                (_, dy) if dy >= 0. => "bottom",
-                _ => "top",
-            });
-            match side {
-                "left" => (x, cy),
-                "right" => (x + w, cy),
-                "top" => (cx, y),
-                _ => (cx, y + h),
-            }
-        };
-        let (x, y) = anchor(from, &edge["fromSide"], to);
-        let (tx, ty) = anchor(to, &edge["toSide"], from);
-        let head = |key: &str, default: &str| {
-            (edge[key].as_str().unwrap_or(default) == "arrow").then_some("arrow")
-        };
-        elements.push(
-            json!({"type":"arrow","x":x,"y":y,"points":[[0,0],[tx-x,ty-y]],
-            "width":(tx-x).abs(),"height":(ty-y).abs(),"strokeColor":tint(edge),"roughness":0,
-            "startArrowhead":head("fromEnd","none"),"endArrowhead":head("toEnd","arrow")}),
-        );
-    }
-    Ok(json!({"elements":elements}))
+    let by_id: std::collections::HashMap<_, _> = nodes
+        .iter()
+        .filter_map(|node| Some((node["id"].as_str()?, node)))
+        .collect();
+    let curves: Vec<_> = edges
+        .iter()
+        .filter_map(|edge| {
+            let from = by_id.get(edge["fromNode"].as_str()?)?;
+            let to = by_id.get(edge["toNode"].as_str()?)?;
+            let mut path = geometry(edge, from, to)?;
+            path["tint"] = tint(edge).into();
+            path["start"] = (edge["fromEnd"] == "arrow").into();
+            path["end"] = (edge["toEnd"].as_str().unwrap_or("arrow") == "arrow").into();
+            path["label"] = edge["label"].clone();
+            Some(path)
+        })
+        .collect();
+    Ok(json!({"elements":elements,"canvasEdges":curves}))
 }
 
 /// Applies the link rules of drawings to the published HTML of a note inside one.

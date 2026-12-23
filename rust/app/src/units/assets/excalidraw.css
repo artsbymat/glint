@@ -262,3 +262,35 @@ glint-drawing :is([data-nested], .drawing-note):is([data-active], :focus-visible
 }
 
 glint-drawing tspan.highlight { fill: var(--secondary); text-decoration: underline; }
+
+.drawing-canvas-paper { fill: var(--light, #fff); }
+.drawing-canvas-dot { fill: var(--lightgray, #ddd); }
+.drawing-canvas-card,
+.drawing-canvas-group {
+  stroke: var(--canvas-node-color, var(--gray, #868e96));
+  stroke-width: 1;
+}
+.drawing-canvas-card {
+  fill: color-mix(in srgb, var(--canvas-node-color, var(--light, white)) 9%, var(--light, white));
+}
+.drawing-canvas-group {
+  fill: color-mix(in srgb, var(--canvas-node-color, var(--gray, #868e96)) 7%, transparent);
+}
+glint-drawing svg .drawing-canvas-label {
+  fill: var(--darkgray, #444);
+  stroke: none;
+}
+.drawing-canvas-text {
+  box-sizing: border-box;
+  padding: 12px;
+  overflow: hidden;
+  color: var(--dark, #222);
+  font: 14px/1.5 var(--bodyFont, sans-serif);
+}
+.drawing-canvas-text p { margin: 0 0 .6em; }
+svg[data-drawing-canvas] [data-canvas-node] .drawing-note {
+  border-radius: 6px;
+}
+svg[data-drawing-canvas] [data-canvas-node] .drawing-note .embed-title {
+  display: none;
+}

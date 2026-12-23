@@ -1,0 +1,37 @@
+.canvas-container .canvas-node {
+  border-width: 1px;
+  box-shadow: none;
+}
+.canvas-container .canvas-node-text {
+  background: color-mix(in srgb, var(--canvas-node-color, var(--light)) 9%, var(--light));
+}
+.canvas-container .canvas-node-group {
+  border-style: solid;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--canvas-node-color, var(--gray)) 7%, transparent);
+}
+.canvas-container .canvas-node-group .canvas-group-label {
+  top: auto;
+  bottom: 100%;
+  left: 0;
+  padding: 2px 8px;
+  font-size: 1.15rem;
+  font-weight: 500;
+}
+.canvas-container .canvas-node :is(.canvas-file-label, .canvas-link-label) {
+  padding-left: 0;
+}
+.canvas-container .canvas-node :is(.canvas-file-label, .canvas-link-label) a {
+  color: var(--canvas-node-color, var(--gray));
+}
+.canvas-container .canvas-node-link .canvas-iframe-wrapper {
+  border-radius: inherit;
+}
+.canvas-node-file .canvas-node-content:has(> .canvas-embed-content > glint-drawing) {
+  display: flex;
+  align-items: center;
+  padding: 0;
+}
+.canvas-node-file .canvas-embed-content:has(> glint-drawing) {
+  width: 100%;
+}
