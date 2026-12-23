@@ -47,6 +47,7 @@ plugins:
   og-image: true
   cname: false
   canvas-page: true
+  obsidian-plugin-excalidraw: true
   content-page: true
   folder-page: true
   tag-page: true

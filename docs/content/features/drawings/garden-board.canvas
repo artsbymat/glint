@@ -1,0 +1,11 @@
+{
+  "nodes": [
+    {"id":"start","type":"text","text":"**Garden journal**\n\nFollow the drawing to the observations.","x":0,"y":0,"width":520,"height":100,"color":"4"},
+    {"id":"stages","type":"file","file":"features/drawings/garden.excalidraw.md","x":0,"y":160,"width":520,"height":245},
+    {"id":"notes","type":"file","file":"features/drawings/field-notes.md","x":610,"y":0,"width":340,"height":405}
+  ],
+  "edges": [
+    {"id":"down","fromNode":"start","fromSide":"bottom","toNode":"stages","toSide":"top"},
+    {"id":"across","fromNode":"stages","fromSide":"right","toNode":"notes","toSide":"left"}
+  ]
+}

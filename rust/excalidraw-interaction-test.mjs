@@ -44,6 +44,7 @@ const open = async (path, options = {}) => {
     window.open = (...args) => { window.opened.push(String(args[0])); return native.apply(window,args) }
   })
   await page.goto(origin+path)
+  if (path === "/viewer") await page.locator("glint-drawing").first().scrollIntoViewIfNeeded()
   await page.locator("glint-drawing .drawing-controls").first().waitFor()
   return {page, context, session, visits, writes}
 }
@@ -308,6 +309,10 @@ const checks = {
     await page.evaluate(() => { window.sameDocument = true })
     const go = async path => {
       await page.evaluate(path => window.spaNavigate(new URL(path,location.origin)),path)
+      if (path === "/viewer") {
+        await page.waitForFunction(path => location.pathname === path,path)
+        await page.locator("glint-drawing[data-mode=inline]").first().scrollIntoViewIfNeeded()
+      }
       await page.waitForFunction(path => location.pathname === path && document.querySelector(".drawing-controls"),path)
     }
     const svg = page.locator("glint-drawing > svg").first()

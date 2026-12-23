@@ -18,11 +18,34 @@ if (!customElements.get("glint-drawing")) {
     for (const viewer of viewers()) viewer.start?.()
   })
 
+  // Keep the server-rendered SVG available while distant embeds wait.
+  const nearby = typeof IntersectionObserver === "function" && new IntersectionObserver(entries => {
+    for (const {target, isIntersecting} of entries) {
+      if (isIntersecting && target.pending && target.isConnected && !moving) {
+        target.activate()
+      }
+    }
+  }, {rootMargin: "1200px"})
+
   customElements.define("glint-drawing", class extends HTMLElement {
     disconnectedCallback() { this.stop() }
     connectedCallback() { if (!moving) this.start() }
 
+    cancelPending() {
+      if (!this.pending) return
+      this.pending = false
+      nearby.unobserve(this)
+      this.removeEventListener("focusin", this.activate)
+      this.removeEventListener("pointerdown", this.activate, true)
+    }
+
+    activate() {
+      this.cancelPending()
+      this.start(true)
+    }
+
     stop() {
+      this.cancelPending()
       this.events?.abort()
       this.events = null
       for (const player of this.querySelectorAll("video,audio")) player.pause()
@@ -31,7 +54,14 @@ if (!customElements.get("glint-drawing")) {
       this.restore = null
     }
 
-    start() {
+    start(immediate = false) {
+      if (!immediate && nearby && this.dataset.mode === "inline" && !this.events) {
+        this.pending = true
+        nearby.observe(this)
+        this.addEventListener("focusin", this.activate)
+        this.addEventListener("pointerdown", this.activate, true)
+        return
+      }
       const svg = this.querySelector(":scope > svg")
       if (!svg || this.events) return
       // Measure in scene units after web fonts settle. Keep saved line breaks

@@ -230,8 +230,13 @@ try {
     assert.equal(await page.locator(".drawing-controls").count(),1)
     await page.goBack()
     await page.waitForFunction(() => document.querySelectorAll("glint-drawing").length === 5)
-    await page.waitForFunction(() => document.querySelectorAll(".drawing-controls").length === 4)
     await page.waitForFunction(() => Math.abs(scrollY-400) < 3)
+    // Distant embeds initialize as they approach the viewport after history restoration.
+    for (const inline of await page.locator('glint-drawing[data-mode="inline"]').all()) {
+      await inline.scrollIntoViewIfNeeded()
+      await inline.locator(":scope > .drawing-controls").waitFor()
+    }
+    assert.equal(await page.locator(".drawing-controls").count(),4)
     await go("/slides.excalidraw")
     await page.getByRole("button",{name:"Zoom in"}).click()
     await go("/map.excalidraw")
