@@ -27,8 +27,8 @@ Implementation is in progress. Use [SPEC.md](SPEC.md) as the acceptance contract
 
 ## M4 · Site integration (after M3, Q77–Q96)
 
-- [ ] Verify routes, aliases, equivalent and conflicting pairs, base paths, multilingual sites, explorer, tags, folders, graph, backlinks, search and other embed contexts.
-- [ ] Verify cached thumbnails, Open Graph, indexing, sitemap and no-script previews. Recheck authorization after changes and remove stale output.
+- [x] Verify routes, aliases, equivalent and conflicting pairs, base paths, multilingual sites, explorer, tags, folders, graph, backlinks, search and other embed contexts.
+- [x] Verify cached thumbnails, Open Graph, indexing, sitemap and no-script previews. Recheck authorization after changes and remove stale output.
 
 ## M5 · Runtime and distribution (after M4, Q97–Q117)
 
@@ -197,3 +197,10 @@ Moving the comparison into the real page exposed two defects that the earlier is
 - Repeated client-side visits keep the number of outside listeners, controls and players constant.
 - Every address in every built drawing is decoded repeatedly and limited to web, mail and telephone schemes. Click, double click, middle click, Control click and the menu open no other application, and new tabs have no opener. Chromium reports attempted navigations through its debugging protocol, so the test does not need an installed handler.
 - The suite detected an altered link, a missing touch activation rule and missing listener cleanup when each was introduced on purpose.
+
+### M4 site integration checks
+
+- Linux, Chromium via Playwright. A synthetic site under `/garden` exposed the drawing in Explorer, rendered local and global graph canvases, highlighted a search hit inside SVG text and displayed Indonesian zoom controls. The drawing text stayed visible with JavaScript disabled. Playwright served D3 7.9.2 and PixiJS locally at the configured URLs with browser integrity checks enabled. Standalone drawings intentionally omit graph and backlinks panels. Other browsers were outside this check.
+- The customization suite checks alias redirects, canonical URLs, tags, folder listings, explicit social images, search content, sitemap, normalized collisions, matching and conflicting exports, Indonesian and English targets, Canvas edges and backlinks on linked notes. Pair equality compares live elements only.
+- Eleven isolated cache scenarios compare the rebuilt output with a clean build at fixed time. They cover nested drawing withdrawal by draft, password, deletion, exclusion or unlisting, draft and password changes to notes, deleted PNG and PDF sources, and draft and password changes to the outer drawing. Encrypted HTML varies by salt. Tests scan for withdrawn text, check unlisted index and feed omissions, and check social card replacement or deletion for PNG and outer drawing changes. The cached SVG input includes resolved images. HTML notes and formulas are omitted from social cards.
+- Both Rust crates passed formatting and tests (146 app tests and 31 plugin tests, one external Shiki corpus test ignored). The interaction, embed, viewer, render, font, offline and incremental cache suites passed. The comparison script passed all six existing reference scenes in both themes using saved upstream exports.

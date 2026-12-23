@@ -81,6 +81,9 @@ pub(super) fn append(
                 && by.is_empty()
             {
                 doc.body_html = state.article(&doc.slug)?;
+                if let Some(catalog) = drawings {
+                    doc.outgoing_links = drawing_links(catalog, &raw);
+                }
                 docs.push(doc);
                 continue;
             }
@@ -139,12 +142,33 @@ pub(super) fn append(
                 },
             );
         }
+        if let Some(catalog) = drawings {
+            // A board that shows a drawing appears in its backlinks and graph.
+            if ext == "canvas" {
+                doc.outgoing_links = drawing_links(catalog, &raw);
+            }
+        }
         if let Some(enc) = encryption {
             enc.mark(&mut doc, &by)?;
         }
         docs.push(doc);
     }
     Ok(bases)
+}
+
+fn drawing_links(catalog: &excalidraw::Catalog, raw: &str) -> Vec<String> {
+    let board: Value = serde_json::from_str(raw).unwrap_or_default();
+    let mut links = Vec::new();
+    for node in board["nodes"].as_array().into_iter().flatten() {
+        if let Some(file) = node["file"].as_str()
+            && let Ok(slug) = slugify_file_path(file.into(), false)
+            && catalog.is_drawing(&slug)
+            && !links.contains(&slug)
+        {
+            links.push(slug);
+        }
+    }
+    links
 }
 
 fn color(v: &Value) -> Option<&str> {

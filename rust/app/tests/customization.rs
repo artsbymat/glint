@@ -2438,3 +2438,393 @@ fn drawing_custom_fonts_follow_publication_and_override_order() {
         assert!(p.fails(build).contains("fonts.families"));
     }
 }
+
+fn drawing_note(front: &str, sections: &str, elements: &str) -> String {
+    format!(
+        "---\nexcalidraw-plugin: parsed\n{front}---\n# Excalidraw Data\n{sections}\n%%\n## Drawing\n```json\n{{\"elements\":[{elements}]}}\n```\n%%\n"
+    )
+}
+
+fn drawing_index(p: &Project, file: &str) -> serde_json::Value {
+    serde_json::from_str(&p.read(&format!("public/static/{file}"))).unwrap()
+}
+
+#[test]
+fn drawing_links_titles_and_boards_join_the_site() {
+    let p = drawing_resolution_project("drawing-site", "");
+    p.write("content/Target.md", "Target");
+    p.write("content/Renamed.md", "Renamed");
+    p.write("content/Second.md", "Second");
+    p.write(
+        "content/Map.excalidraw.md",
+        &drawing_note(
+            "socialImage: Cover.png\n",
+            "## Text Elements\nsee [[Target|it]] and [[Second]] ^textaaaa\n\n## Element Links\nboxaaaaa: [[Renamed]]\n",
+            r#"{"type":"text","id":"textaaaa","text":"see it and Second","width":200,"height":25},{"type":"rectangle","id":"boxaaaaa","width":50,"height":50,"y":50,"link":"[[Old name]]"}"#,
+        ),
+    );
+    p.write("content/Cover.png", "synthetic");
+    p.write("content/Raw.excalidraw", r#"{"elements":[]}"#);
+    p.write("content/Board.canvas",r#"{"nodes":[{"id":"a","type":"file","file":"Map.excalidraw.md","x":0,"y":0,"width":300,"height":300}],"edges":[]}"#);
+    p.run("build --no-og");
+    let index = drawing_index(&p, "contentIndex.json");
+    let map = &index["map.excalidraw"];
+    assert_eq!(map["title"], "Map");
+    assert_eq!(index["raw.excalidraw"]["title"], "Raw");
+    let links = map["links"].as_array().unwrap();
+    for target in ["target", "second", "renamed"] {
+        assert!(links.contains(&target.into()), "{target}: {links:?}");
+        assert!(
+            p.read(&format!("public/{target}.html"))
+                .contains("map.excalidraw"),
+            "{target} backlink"
+        );
+    }
+    assert_eq!(
+        index["board.canvas"]["links"],
+        serde_json::json!(["map.excalidraw"])
+    );
+    let page = p.read("public/map.excalidraw.html");
+    let drawing = &page[page.find("<glint-drawing").unwrap()..];
+    assert!(drawing.contains(r#"href="/target"><g data-element="textaaaa""#));
+    assert!(drawing.contains(r#"href="/renamed"><g data-element="boxaaaaa""#));
+    assert!(!page.contains("Old name"));
+}
+
+#[test]
+fn drawing_pairs_share_a_route_only_when_equal() {
+    let p = drawing_resolution_project("drawing-pairs", "");
+    let shape = r#"{"type":"text","id":"one","text":"PAIR"}"#;
+    p.write(
+        "content/Pair.excalidraw.md",
+        &drawing_note("title: Kept\n", "", shape),
+    );
+    p.write(
+        "content/Pair.excalidraw",
+        &format!(r#"{{"elements":[{shape},{{"type":"text","isDeleted":true,"text":"gone"}}]}}"#),
+    );
+    p.run("build --no-og");
+    let index = drawing_index(&p, "contentIndex.json");
+    assert_eq!(index["pair.excalidraw"]["title"], "Kept");
+    assert_eq!(index["pair.excalidraw"]["filePath"], "Pair.excalidraw.md");
+    p.write(
+        "content/Pair.excalidraw",
+        r#"{"elements":[{"type":"text","id":"one","text":"CHANGED"}]}"#,
+    );
+    let error = p.fails("build --no-og");
+    assert!(
+        error.contains("Pair.excalidraw: conflicting drawing paths, Pair.excalidraw.md"),
+        "{error}"
+    );
+    fs::remove_file(p.0.join("content/Pair.excalidraw")).unwrap();
+    p.write("content/A b.excalidraw", r#"{"elements":[]}"#);
+    p.write("content/a-B.excalidraw", r#"{"elements":[]}"#);
+    let error = p.fails("build --no-og");
+    assert!(
+        error.contains("A b.excalidraw") && error.contains("a-B.excalidraw"),
+        "{error}"
+    );
+}
+
+#[test]
+fn drawings_prefer_their_own_language() {
+    let p = Project::new("drawing-languages");
+    p.write("glint.config.yaml","configuration:\n  pageTitle: Languages\n  baseUrl: example.com/garden\n  locale: id-ID\n  multilingual:\n    defaultLanguage: id\n    languages:\n      - { code: id, locale: id-ID, label: Indonesia }\n      - { code: en, locale: en-US, label: English }\nplugins:\n  obsidian-plugin-excalidraw: true\n");
+    for (dir, word) in [("", "SATU"), ("en/", "ONE")] {
+        p.write(&format!("content/{dir}index.md"), "![[Map.excalidraw]]");
+        p.write(&format!("content/{dir}Target.md"), word);
+        p.write(&format!("content/{dir}Inner.md"), &format!("INNER_{word}"));
+        p.write(
+            &format!("content/{dir}Map.excalidraw"),
+            r#"{"elements":[{"type":"rectangle","id":"box","width":50,"height":50,"link":"[[Target]]"},{"type":"embeddable","id":"note","width":200,"height":100,"y":60,"link":"[[Inner]]"}]}"#,
+        );
+    }
+    p.run("build --no-og");
+    let page = p.read("public/map.excalidraw.html");
+    assert!(page.contains(r#"href="/garden/target""#) && page.contains("INNER_SATU"));
+    assert!(!page.contains("INNER_ONE"));
+    let page = p.read("public/en/map.excalidraw.html");
+    assert!(page.contains(r#"href="/garden/en/target""#) && page.contains("INNER_ONE"));
+    assert!(!page.contains("INNER_SATU"));
+    assert!(p.read("public/index.html").contains(">Buka gambar</a>"));
+    assert!(p.read("public/en/index.html").contains(">Open drawing</a>"));
+}
+
+fn tree(root: &std::path::Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    let mut found = std::collections::BTreeMap::new();
+    let mut dirs = vec![root.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else {
+                let rel = path.strip_prefix(root).unwrap().to_str().unwrap();
+                found.insert(rel.to_owned(), fs::read(&path).unwrap());
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn withdrawn_drawings_and_sources_leave_no_stale_output() {
+    // Each case has its own project, so the slow builds can run side by side.
+    std::thread::scope(|scope| {
+        let cases: Vec<_> = (0..11)
+            .map(|case| scope.spawn(move || withdraw(case)))
+            .collect();
+        for case in cases {
+            case.join().unwrap();
+        }
+    });
+}
+
+fn withdraw(case: usize) {
+    let p = Project::new(&format!("drawing-withdrawn-{case}"));
+    p.write("glint.config.yaml","configuration:\n  pageTitle: Withdrawn\n  baseUrl: example.com\n  ignorePatterns: [private]\nplugins:\n  obsidian-plugin-excalidraw: true\n  og-image: true\n  encrypted-pages: true\n  unlisted-pages: true\n");
+    let text = |word: &str| format!(r#"{{"type":"text","id":"t","text":"{word}"}}"#);
+    let public = || {
+        p.write("content/index.md", "![[Outer.excalidraw]]");
+        p.write(
+            "content/Outer.excalidraw.md",
+            &drawing_note(
+                "",
+                "## Embedded Files\npic: [[Pic.png]]\npdf: [[Paper.pdf#page=1]]\n",
+                r#"{"type":"text","id":"o","text":"OUTER"},{"type":"embeddable","id":"d","width":200,"height":100,"y":40,"link":"[[Inner.excalidraw]]"},{"type":"embeddable","id":"n","width":200,"height":100,"y":160,"link":"[[Note]]"},{"type":"image","id":"i","fileId":"pic","width":80,"height":80,"y":280},{"type":"image","id":"paper","fileId":"pdf","width":80,"height":80,"y":380}"#,
+            ),
+        );
+        p.write(
+            "content/Inner.excalidraw.md",
+            &drawing_note("", "", &text("INNER_SECRET")),
+        );
+        p.write("content/Note.md", "NOTE_SECRET");
+        fs::write(
+            p.0.join("content/Paper.pdf"),
+            include_bytes!("../../../fixtures/excalidraw/content/Paper.pdf"),
+        )
+        .unwrap();
+        fs::copy(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/excalidraw/content/Tiles.png"),
+            p.0.join("content/Pic.png"),
+        )
+        .unwrap();
+    };
+    let build = |args: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_glint"))
+            .current_dir(&p.0)
+            .args(args.split_ascii_whitespace())
+            .env("GLINT_FIXED_NOW", "1797120000000")
+            .env("TZ", "UTC")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    let locked = |front: &str, word: &str| drawing_note(front, "", &text(word));
+    type Change<'a> = (&'a str, &'a [&'a str], Box<dyn Fn() + 'a>);
+    let changes: Vec<Change> = vec![
+        (
+            "inner draft",
+            &["INNER_SECRET"],
+            Box::new(|| {
+                p.write(
+                    "content/Inner.excalidraw.md",
+                    &locked("draft: true\n", "INNER_SECRET"),
+                );
+            }),
+        ),
+        (
+            "inner password",
+            &["INNER_SECRET"],
+            Box::new(|| {
+                p.write(
+                    "content/Inner.excalidraw.md",
+                    &locked("password: fixture\n", "INNER_SECRET"),
+                );
+            }),
+        ),
+        (
+            "inner removed",
+            &["INNER_SECRET"],
+            Box::new(|| {
+                fs::remove_file(p.0.join("content/Inner.excalidraw.md")).unwrap();
+            }),
+        ),
+        (
+            "inner excluded",
+            &["INNER_SECRET"],
+            Box::new(|| {
+                fs::create_dir_all(p.0.join("content/private")).unwrap();
+                fs::rename(
+                    p.0.join("content/Inner.excalidraw.md"),
+                    p.0.join("content/private/Inner.excalidraw.md"),
+                )
+                .unwrap();
+            }),
+        ),
+        (
+            "note draft",
+            &["NOTE_SECRET"],
+            Box::new(|| {
+                p.write("content/Note.md", "---\ndraft: true\n---\nNOTE_SECRET");
+            }),
+        ),
+        (
+            "note password",
+            &["NOTE_SECRET"],
+            Box::new(|| {
+                p.write(
+                    "content/Note.md",
+                    "---\npassword: fixture\n---\nNOTE_SECRET",
+                );
+            }),
+        ),
+        (
+            "pdf removed",
+            &[],
+            Box::new(|| fs::remove_file(p.0.join("content/Paper.pdf")).unwrap()),
+        ),
+        (
+            "image removed",
+            &[],
+            Box::new(|| {
+                fs::remove_file(p.0.join("content/Pic.png")).unwrap();
+            }),
+        ),
+        (
+            "outer password",
+            &["OUTER"],
+            Box::new(|| {
+                p.write(
+                    "content/Outer.excalidraw.md",
+                    &locked("password: fixture\n", "OUTER"),
+                );
+            }),
+        ),
+        (
+            "outer draft",
+            &["OUTER"],
+            Box::new(|| {
+                p.write(
+                    "content/Outer.excalidraw.md",
+                    &locked("draft: true\n", "OUTER"),
+                );
+            }),
+        ),
+        (
+            "inner unlisted",
+            &[],
+            Box::new(|| {
+                p.write(
+                    "content/Inner.excalidraw.md",
+                    &locked("unlisted: true\n", "INNER_SECRET"),
+                );
+            }),
+        ),
+    ];
+    assert_eq!(changes.len(), 11);
+    for (name, secrets, change) in changes.into_iter().skip(case).take(1) {
+        let images = name.starts_with("outer") || name == "image removed";
+        let cards = if images { "" } else { " --no-og" };
+        public();
+        build(&format!("build --cache-dir cache{cards}"));
+        let before = tree(&p.0.join("public"));
+        for secret in ["OUTER", "INNER_SECRET", "NOTE_SECRET"] {
+            assert!(
+                before
+                    .values()
+                    .any(|b| String::from_utf8_lossy(b).contains(secret)),
+                "{name}: {secret} starts public"
+            );
+        }
+        change();
+        build(&format!("build --cache-dir cache{cards}"));
+        build(&format!("build -o clean{cards}"));
+        let cached = tree(&p.0.join("public"));
+        let clean = tree(&p.0.join("clean"));
+        // Encrypted pages use a new salt in every build.
+        let differ: Vec<_> = cached
+            .keys()
+            .chain(clean.keys())
+            .filter(|file| cached.get(*file) != clean.get(*file))
+            .filter(|file| {
+                !(clean.contains_key(*file)
+                    && cached.contains_key(*file)
+                    && String::from_utf8_lossy(&clean[*file]).contains("encrypted"))
+            })
+            .collect();
+        assert!(differ.is_empty(), "{name}: {differ:?}");
+        for secret in secrets {
+            for (file, bytes) in &cached {
+                assert!(
+                    !String::from_utf8_lossy(bytes).contains(secret),
+                    "{name}: {file} still holds {secret}"
+                );
+            }
+        }
+        if name == "outer password" || name == "image removed" {
+            assert_ne!(
+                before["outer.excalidraw-og-image.webp"], cached["outer.excalidraw-og-image.webp"],
+                "{name}: old social image"
+            );
+        }
+        if name == "outer draft" {
+            assert!(!cached.contains_key("outer.excalidraw-og-image.webp"));
+        }
+        if name == "inner unlisted" {
+            assert!(cached.contains_key("inner.excalidraw.html"));
+            let index = String::from_utf8_lossy(&cached["static/contentIndex.json"]).into_owned();
+            assert!(!index.contains("inner.excalidraw") && !index.contains("INNER_SECRET"));
+            for file in ["sitemap.xml", "index.xml"] {
+                assert!(!String::from_utf8_lossy(&cached[file]).contains("inner.excalidraw"));
+            }
+        }
+    }
+}
+
+#[test]
+fn drawing_alias_listings_and_social_override() {
+    let p = Project::new("drawing-listings");
+    p.write("glint.config.yaml", "configuration:\n  pageTitle: Gallery\n  baseUrl: example.com/garden\nplugins:\n  obsidian-plugin-excalidraw: true\n  og-image: true\n");
+    p.write("content/index.md", "[[Plans/Map.excalidraw]]");
+    p.write("content/Cover.png", "synthetic");
+    p.write(
+        "content/Plans/Map.excalidraw.md",
+        &drawing_note(
+            "aliases: [Atlas]\ntags: [maps]\nsocialImage: Cover.png\n",
+            "",
+            r#"{"id":"word","type":"text","width":180,"height":30,"text":"Cartography"}"#,
+        ),
+    );
+    p.run("build --no-og");
+    for file in [
+        "atlas.html",
+        "tags/maps.html",
+        "plans/index.html",
+        "sitemap.xml",
+    ] {
+        assert!(
+            p.read(&format!("public/{file}"))
+                .contains("plans/map.excalidraw"),
+            "{file}"
+        );
+    }
+    let page = p.read("public/plans/map.excalidraw.html");
+    assert!(
+        page.contains(r#"rel="canonical" href="https://example.com/garden/plans/map.excalidraw""#)
+    );
+    assert!(page.contains(r#"property="og:image" content="https://example.com/garden/cover.png""#));
+    let index = drawing_index(&p, "contentIndex.json");
+    assert!(
+        index["plans/map.excalidraw"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("Cartography")
+    );
+    assert!(index.get("atlas").is_none());
+}

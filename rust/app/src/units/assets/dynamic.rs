@@ -1041,6 +1041,38 @@ fn multilingual_spa(mut js: String) -> io::Result<String> {
     Ok(js)
 }
 
+/// The search preview marks matches with HTML spans, which the parser moves out of an
+/// SVG. Mark drawing text with `tspan` instead.
+pub(super) fn drawing_search(
+    files: &mut HashMap<String, Vec<u8>>,
+    res: &HashedResources,
+) -> io::Result<()> {
+    const SPAN: &str = r#"let p=r.createElement("span");p.className="highlight","#;
+    const MARK: &str = r#"let s2="http://www.w3.org/2000/svg",p=o.parentNode?.namespaceURI===s2?r.createElementNS(s2,"tspan"):r.createElement("span");p.setAttribute("class","highlight"),"#;
+    let Some(path) = files
+        .iter()
+        .find(|(path, bytes)| {
+            path.starts_with("static/scripts/")
+                && std::str::from_utf8(bytes).is_ok_and(|js| js.contains(SPAN))
+        })
+        .map(|(path, _)| path.clone())
+    else {
+        return Ok(());
+    };
+    if let Some((old, new)) =
+        patch_and_rehash_script(files, &path, |js| Ok(js.replace(SPAN, MARK)))?
+    {
+        let post = files
+            .get_mut(&res.postscript_js)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing postscript"))?;
+        *post = std::str::from_utf8(post)
+            .map_err(io::Error::other)?
+            .replace(&old, &new)
+            .into_bytes();
+    }
+    Ok(())
+}
+
 pub(super) fn multilingual_scripts(
     files: &mut HashMap<String, Vec<u8>>,
     res: &HashedResources,
