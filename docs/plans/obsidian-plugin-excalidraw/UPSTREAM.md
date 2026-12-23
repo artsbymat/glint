@@ -72,3 +72,9 @@ The `sketch` module in the Rust port follows `sloppy/src`, `math/src`, `element/
 The Rust tests keep path prefixes from the Visual, marker and Sketch exports as expected values. The full paths are compared by the harness.
 
 Opening the fixture vault in Obsidian can resave drawings in compressed form and drop deliberate test data such as deleted elements. Restore the fixtures with Git before running the tests.
+
+## Embedded content
+
+PDF page, crop and rotation values follow `pdfToDataURL` in `src/shared/EmbeddedFileLoader.ts` of the pinned plugin. Formula entries follow `src/shared/ExcalidrawData.ts`. Provider links follow `getEmbedLink` in `element/src/embeddable.ts` of the pinned renderer, with different player addresses where a provider offers one without cookies. These files served as references and no source was copied.
+
+PDF pages are drawn by [hayro](https://github.com/LaurenzV/hayro) 0.10, used under its MIT license. Its fonts from PDFium and its CC0 color profiles are compiled into the executable. The notices are in `rust/app/baseline/licenses/`.

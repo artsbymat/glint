@@ -1,0 +1,8 @@
+filters:
+  and:
+    - file.hasTag("shelf")
+views:
+  - type: table
+    name: All
+    order:
+      - file.name

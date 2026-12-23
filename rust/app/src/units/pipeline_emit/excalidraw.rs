@@ -2,6 +2,8 @@ use super::super::pipeline_meta::ParsedDocMeta;
 use super::*;
 use obsidian_plugin_excalidraw_rs::port;
 pub(super) const START: &str = "<glint-drawing ";
+// Stands for a note or base until the shared embed pass has every page.
+pub(super) const EMBED: &str = "<glint-embed ";
 #[derive(Clone, Copy)]
 pub(super) struct Options {
     pub limits: port::Limits,
@@ -11,6 +13,7 @@ pub(super) struct Options {
     fullscreen: bool,
     presentation: bool,
     inline: Option<bool>,
+    external: bool,
     depth: usize,
 }
 
@@ -52,7 +55,7 @@ pub(super) fn options(cfg: &PipelineConfig) -> io::Result<Option<Options>> {
     for (key, keys) in [
         ("build", &["strict", "exportFallback"][..]),
         ("fonts", &["directory", "families"][..]),
-        ("embed", &["interaction", "maxDepth"][..]),
+        ("embed", &["interaction", "external", "maxDepth"][..]),
         (
             "limits",
             &["maxSourceBytes", "maxDecodedBytes", "maxElements"][..],
@@ -118,6 +121,7 @@ pub(super) fn options(cfg: &PipelineConfig) -> io::Result<Option<Options>> {
         fullscreen: boolean("/fullscreen")?.unwrap_or(true),
         presentation: boolean("/presentation")?.unwrap_or(true),
         inline: boolean("/embed/interaction")?,
+        external: boolean("/embed/external")?.unwrap_or(true),
         depth: match opts.pointer("/embed/maxDepth") {
             None => 8,
             Some(v) => v.as_u64().filter(|d| (1..=32).contains(d)).ok_or_else(|| {
@@ -307,6 +311,9 @@ pub(super) struct Catalog {
     theme_settings: HashMap<String, (Option<bool>, bool)>,
     notes: HashMap<String, std::sync::Arc<Vec<u8>>>,
     boards: HashMap<String, String>,
+    bases: HashSet<String>,
+    latex: LatexConfig,
+    pages: std::cell::RefCell<HashMap<String, String>>,
     assets: HashSet<String>,
 }
 
@@ -353,8 +360,10 @@ impl Catalog {
         let mut exports = HashSet::new();
         for rel in files {
             if rel.rsplit_once('.').is_some_and(|(_, ext)| {
-                matches!(ext.to_ascii_lowercase().as_str(), "svg" | "gif" | "webp")
-                    || (opts.export_fallback && ext.eq_ignore_ascii_case("png"))
+                matches!(
+                    ext.to_ascii_lowercase().as_str(),
+                    "svg" | "gif" | "webp" | "pdf"
+                ) || (opts.export_fallback && ext.eq_ignore_ascii_case("png"))
             }) && excluded_by(cfg, &Map::new(), rel, &[])?.is_none()
             {
                 exports.insert(rel.clone());
@@ -428,6 +437,9 @@ impl Catalog {
             theme_settings,
             notes: HashMap::new(),
             boards: HashMap::new(),
+            bases: HashSet::new(),
+            latex: LatexConfig::from_config(&cfg.raw_config),
+            pages: Default::default(),
             assets,
         })
     }
@@ -449,10 +461,15 @@ impl Catalog {
         cfg: &PipelineConfig,
         protected: &HashSet<String>,
     ) -> io::Result<()> {
-        if cfg.plugin_options("canvas-page").is_none() {
-            return Ok(());
-        }
-        for rel in files.iter().filter(|f| f.ends_with(".canvas")) {
+        for rel in files {
+            let plugin = match rel.rsplit_once('.') {
+                Some((_, "canvas")) => "canvas-page",
+                Some((_, "base")) => "bases-page",
+                _ => continue,
+            };
+            if cfg.plugin_options(plugin).is_none() {
+                continue;
+            }
             let slug = slugify_file_path(rel.clone(), false).map_err(io::Error::other)?;
             // Canvas inherits password protection from referencing documents.
             if protected.contains(&slug) || excluded_by(cfg, &Map::new(), rel, &[])?.is_some() {
@@ -464,7 +481,11 @@ impl Catalog {
             if raw.len() > self.opts.limits.source {
                 continue;
             }
-            self.boards.insert(rel.clone(), raw);
+            if plugin == "canvas-page" {
+                self.boards.insert(rel.clone(), raw);
+            } else {
+                self.bases.insert(rel.clone());
+            }
             self.routes.insert(&slug, rel);
             self.slugs.insert(rel.clone(), slug);
             self.public.insert(rel.clone());
@@ -473,12 +494,7 @@ impl Catalog {
     }
     // Only exact, discovered attachments are eligible. Never resolve a failed
     // drawing by basename or widen a failed partial selection to an export.
-    fn attachment_preview(
-        &self,
-        rel: &str,
-        walk: &mut port::Traversal,
-    ) -> Option<port::DrawingImage> {
-        use base64::{Engine, engine::general_purpose::STANDARD};
+    fn attachment_bytes(&self, rel: &str) -> Option<Vec<u8>> {
         use std::io::Read;
         if !self.exports.contains(rel) {
             return None;
@@ -493,19 +509,24 @@ impl Catalog {
         if !meta.is_file() || meta.len() > limit as u64 {
             return None;
         }
-        // Vector parsing charges its own input. Raster decoding charges decoded pixels.
-        let vector = rel.to_ascii_lowercase().ends_with(".svg");
-        if !vector {
-            walk.charge(meta.len() as usize).ok()?;
-        }
         let mut bytes = Vec::new();
         file.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
-        if bytes.len() > limit {
-            return None;
+        (bytes.len() <= limit).then_some(bytes)
+    }
+
+    fn attachment_preview(
+        &self,
+        rel: &str,
+        walk: &mut port::Traversal,
+    ) -> Option<port::DrawingImage> {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let bytes = self.attachment_bytes(rel)?;
+        // Vector parsing charges its own input. Raster decoding charges decoded pixels.
+        if rel.to_ascii_lowercase().ends_with(".svg") {
+            return port::vector_preview(&bytes, walk).map(Into::into);
         }
-        if vector {
-            port::vector_preview(&bytes, walk).map(Into::into)
-        } else if !rel.to_ascii_lowercase().ends_with(".png") {
+        walk.charge(bytes.len()).ok()?;
+        if !rel.to_ascii_lowercase().ends_with(".png") {
             port::motion_preview(&bytes, walk)
         } else {
             port::raster_preview(
@@ -513,6 +534,94 @@ impl Catalog {
                 walk,
             )
             .map(Into::into)
+        }
+    }
+
+    fn pdf_page(
+        &self,
+        rel: &str,
+        reference: &str,
+        el: &Value,
+        walk: &mut port::Traversal,
+    ) -> Option<port::DrawingImage> {
+        let fragment = reference.split('|').next()?.split_once('#');
+        let fragment = fragment.map_or("", |(_, fragment)| fragment);
+        // Twice the displayed size stays sharp on dense screens and when zoomed.
+        let shown = el["width"].as_f64()?.abs();
+        let part = el["crop"]["width"].as_f64().filter(|w| *w > 0.);
+        let whole = el["crop"]["naturalWidth"].as_f64();
+        let ratio = part.zip(whole).map_or(1., |(part, whole)| whole / part);
+        let width = (shown * ratio * 2.).clamp(1., 8192.).round();
+        let key = format!("{width}:{rel}#{fragment}");
+        if let Some(page) = self.pages.borrow().get(&key) {
+            return Some(page.clone().into());
+        }
+        let page = self
+            .attachment_bytes(rel)
+            .and_then(|bytes| port::pdf_preview(bytes, fragment, width, walk))?;
+        self.pages.borrow_mut().insert(key, page.clone());
+        Some(page.into())
+    }
+
+    /// Canvas shows notes before their embeds resolve. Queue the drawings in them.
+    pub(super) fn queue(&self, html: &str) -> String {
+        const OPEN: &str = r#"<div class="transclude "#;
+        const CLOSE: &str = "</a></div>";
+        let mut parts = html.split(OPEN);
+        let mut out = parts.next().unwrap_or_default().to_owned();
+        for part in parts {
+            let url = extract_attr(part, "data-url").unwrap_or_default();
+            let drawing = self
+                .routes
+                .resolve("", &format!("/{url}"))
+                .is_ok_and(|rel| self.drawings.contains_key(rel));
+            if drawing && let Some((_, rest)) = part.split_once(CLOSE) {
+                let attribute = |name| html_escape(&extract_attr(part, name).unwrap_or_default());
+                out.push_str(&format!(
+                    r#"{EMBED}data-url="{}" data-block="{}" data-embed-alias="{}"></glint-embed>{rest}"#,
+                    attribute("data-url"),
+                    attribute("data-block"),
+                    attribute("data-embed-alias")
+                ));
+            } else {
+                out.push_str(OPEN);
+                out.push_str(part);
+            }
+        }
+        out
+    }
+
+    /// Notes and bases keep their published markup, filled in by the embed pass.
+    fn embed_html(&self, rel: &str, reference: &str, el: &Value) -> port::Html {
+        let (target, alias) = reference.split_once('|').unwrap_or((reference, ""));
+        let block = match target.split_once('#') {
+            Some((_, fragment)) if fragment.starts_with('^') || self.bases.contains(rel) => {
+                format!("#{fragment}")
+            }
+            Some((_, fragment)) => format!("#{}", paths_rs::port::heading(fragment)),
+            None => String::new(),
+        };
+        let still = el["type"] == "image";
+        let scale = if still {
+            // Images of notes are laid out at the plugin's default page width.
+            let page = alias
+                .split(['|', 'x'])
+                .next()
+                .and_then(|width| width.trim().parse::<f64>().ok())
+                .filter(|width| (20. ..=10_000.).contains(width))
+                .unwrap_or(500.);
+            el["width"].as_f64().unwrap_or(page).abs() / page
+        } else {
+            el["scale"][0].as_f64().unwrap_or(1.)
+        };
+        port::Html {
+            body: format!(
+                r#"<div class="drawing-html drawing-note"{}>{EMBED}data-url="{}" data-block="{}"></glint-embed></div>"#,
+                if still { " inert" } else { "" },
+                html_escape(&self.slugs[rel]),
+                html_escape(&block)
+            ),
+            scale: scale.clamp(0.05, 20.),
         }
     }
 
@@ -615,6 +724,13 @@ impl Catalog {
             if !links.contains(slug) {
                 links.push(slug.clone());
             }
+            if self.bases.contains(rel) {
+                return Ok(port::Preview {
+                    svg: String::new(),
+                    text: String::new(),
+                    html: None,
+                });
+            }
             if let Some(bytes) = self.notes.get(rel) {
                 walk.charge(bytes.len())?;
                 let tree: Value = serde_json::from_slice(bytes).map_err(|_| "invalid note tree")?;
@@ -636,6 +752,7 @@ impl Catalog {
                 Ok(port::Preview {
                     svg: String::new(),
                     text,
+                    html: None,
                 })
             } else {
                 self.scene(rel, fragment, walk, links)
@@ -716,6 +833,7 @@ impl Catalog {
         }
         port::subset(&mut scene, fragment)?;
         let refs = embedded_files(body);
+        let equations = port::equations(body);
         let stored = scene["files"].take();
         let mut images = HashMap::new();
         let mut nested = HashMap::new();
@@ -745,7 +863,8 @@ impl Catalog {
                     | "image"
                     | "iframe"
                     | "embeddable"
-            ) {
+            ) && !(kind == "note" && self.boards.contains_key(owner))
+            {
                 self.warn(
                     owner,
                     &format!("element {label}: unsupported visual, showing placeholder"),
@@ -774,8 +893,20 @@ impl Catalog {
                             break;
                         };
                         rest = tail;
+                        // `![[note]]{40}` wraps the inserted text at 40 characters.
+                        let wrap = rest.strip_prefix('{').and_then(|tail| {
+                            let (count, tail) = tail.split_once('}')?;
+                            let count = count.parse::<u16>().ok().filter(|n| *n > 0)?;
+                            rest = tail;
+                            Some(count as usize)
+                        });
                         match self.expand(owner, reference, walk, links) {
-                            Ok(child) => text.push_str(child.text.trim()),
+                            Ok(child) => match wrap {
+                                Some(limit) => {
+                                    text.push_str(&port::wrap_text(child.text.trim(), limit));
+                                }
+                                None => text.push_str(child.text.trim()),
+                            },
                             Err(e) => {
                                 self.warn(owner, &format!("element {label}: {e}"))?;
                                 text.push_str("Unavailable");
@@ -791,9 +922,48 @@ impl Catalog {
                 }
                 continue;
             }
-            let id = el["fileId"].as_str().unwrap_or("");
+            let id = &el["fileId"].as_str().unwrap_or("").to_owned();
+            let saved = || stored[id]["dataURL"].as_str().is_some();
+            if kind == "image" && !saved() {
+                let mermaid = el["customData"]["mermaidText"].as_str();
+                let html = if let Some(latex) = equations.get(id) {
+                    let LatexConfig { macros, mathml, .. } = &self.latex;
+                    let markup =
+                        super::super::latex_render::render_katex_html(latex, true, macros, *mathml);
+                    let height = el["height"].as_f64().unwrap_or(0.).abs();
+                    port::math_html(&markup, height).map(|html| (html, latex.clone()))
+                } else {
+                    // The site script that draws diagrams in notes finds this one too.
+                    mermaid.map(|source| {
+                        let html = port::Html {
+                            body: format!(
+                                r#"<div class="drawing-html drawing-mermaid"><div class="mermaid" data-clipboard="{}">{}</div></div>"#,
+                                html_escape(&json!(source).to_string()),
+                                html_escape(source)
+                            ),
+                            scale: 1.,
+                        };
+                        (html, String::new())
+                    })
+                };
+                if let Some((html, text)) = html {
+                    total += html.body.len();
+                    if total > port::LIMIT {
+                        return Err("transclusion size limit".into());
+                    }
+                    nested.insert(
+                        index,
+                        port::Preview {
+                            svg: String::new(),
+                            text,
+                            html: Some(html),
+                        },
+                    );
+                    continue;
+                }
+            }
             let reference = match kind.as_str() {
-                "image" => refs.get(id).copied(),
+                "image" => refs.get(id.as_str()).copied(),
                 "embeddable" | "iframe" => el["link"].as_str().and_then(wiki),
                 _ => None,
             };
@@ -847,15 +1017,37 @@ impl Catalog {
                 && self.assets.contains(rel)
             {
                 let href = format!("{}/{}", self.base, self.slugs[rel]);
-                if kind == "image" && port::raster(rel) {
+                let ext = rel
+                    .rsplit_once('.')
+                    .map(|(_, ext)| ext.to_ascii_lowercase());
+                let pdf = ext.as_deref() == Some("pdf");
+                if pdf {
+                    let key = if kind == "image" {
+                        id.to_owned()
+                    } else {
+                        el["type"] = json!("pdf");
+                        el["link"] = json!(format!("[[{reference}]]"));
+                        el["fileId"] = json!(format!("pdf:{index}"));
+                        format!("pdf:{index}")
+                    };
+                    if !images.contains_key(&key) {
+                        let page = self.pdf_page(rel, reference, el, walk);
+                        total += page.as_ref().map_or(0, |page| page.encoded_len());
+                        if total > port::LIMIT {
+                            return Err("image preview size limit".into());
+                        }
+                        if page.is_none() {
+                            self.warn(owner, &format!("element {label}: unavailable PDF page"))?;
+                        }
+                        images.insert(key, page);
+                    }
+                } else if kind == "image" && port::raster(rel) {
                     images.insert(id.to_owned(), Some(href.into()));
                 } else {
-                    el["type"] = if rel.rsplit_once('.').is_some_and(|(_, ext)| {
-                        matches!(ext.to_ascii_lowercase().as_str(), "webm" | "mp4")
-                    }) {
-                        json!("video")
-                    } else {
-                        json!("embeddable")
+                    el["type"] = match ext.as_deref() {
+                        Some("webm" | "mp4") => json!("video"),
+                        Some("mp3" | "ogg" | "wav") => json!("audio"),
+                        _ => json!("embeddable"),
                     };
                     el["link"] = json!(format!("[[{reference}]]"));
                 }
@@ -864,18 +1056,17 @@ impl Catalog {
                 self.expand(owner, reference, walk, links)
             };
             match result {
-                Ok(child) => {
+                Ok(mut child) => {
                     total += child.svg.len() + child.text.len();
                     if total > port::LIMIT {
                         return Err("transclusion size limit".into());
                     }
                     el["link"] = Value::Null;
                     if child.svg.is_empty() {
-                        el["type"] = json!("note");
-                        el["text"] = Value::String(child.text);
-                    } else {
-                        nested.insert(index, child);
+                        let rel = self.target(owner, reference)?;
+                        child.html = Some(self.embed_html(rel, reference, el));
                     }
+                    nested.insert(index, child);
                 }
                 Err(e) => {
                     self.warn(owner, &format!("element {label}: {e}"))?;
@@ -933,8 +1124,10 @@ impl Catalog {
             None => "inherit",
         };
         let prefer_static = preferred == Some(&Value::Bool(false));
+        doc.has_math = svg.contains(r#"class="katex"#);
+        let external = opts.external;
         doc.body_html = format!(
-            r#"{START}data-mode="{mode}" data-full="{full}" data-present="{present}" data-inline="{inline}" data-prefer-static="{prefer_static}" style="display:block;position:relative;overflow:hidden">{svg}</glint-drawing>"#
+            r#"{START}data-mode="{mode}" data-full="{full}" data-present="{present}" data-inline="{inline}" data-prefer-static="{prefer_static}" data-external="{external}" style="display:block;position:relative;overflow:hidden">{svg}</glint-drawing>"#
         );
         // Publication and encryption have already evaluated the original properties.
         // Do not expose editor or device fields to Bases and page templates.

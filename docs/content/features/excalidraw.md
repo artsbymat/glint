@@ -23,6 +23,7 @@ plugins:
     fullscreen: true
     presentation: true
     embed:
+      external: true
       maxDepth: 8
     build:
       strict: false
@@ -98,7 +99,29 @@ Use the arrow keys, Space, Page Up and Page Down to move between slides, End for
 
 Glint looks for a local reference beside its source first. Use `../images/Badge.png` for a relative path or `/images/Badge.png` to start at the vault root. A short name must be unique when there is no local match. Paths that escape the vault and ambiguous matches are rejected. An invalid Embedded Files reference suppresses the cached image for that ID.
 
-A drawing can include a note heading or block with `![[Note#Visible]]` or `![[Note#^focus]]`. The preview uses plain text. Nested drawings and Canvas file and text nodes use static previews. Repeating the same reference in separate elements is supported. Glint stops a branch when it revisits an ancestor or exceeds `embed.maxDepth` (default 8, range 1–32). Failed references normally produce a warning and a placeholder. Use `build.strict` to fail the build.
+## Content inside drawings
+
+| Content | What readers see |
+| --- | --- |
+| Note, heading or block as an embed | The published note with callouts, tables, tasks, code, math, Mermaid and its own embeds |
+| Note as an image | The same note, still and without links |
+| `.base` file | The published table or cards |
+| Drawing | A still image, or an embed with its own camera |
+| Canvas | Cards, groups, straight edges and embedded files. Text cards show plain text |
+| PDF page or `rect` crop | The page drawn at build time, with your marks on top. An embed also opens the PDF on click |
+| Local video or audio | A card that loads the player on click |
+| `https` website | A card that loads the page or player on click |
+| LaTeX formula, Mermaid image | The saved picture, or a new one made from the source |
+
+Click a note or nested drawing to scroll or move it, or focus it with Tab and press Enter. Escape returns to the drawing around it. Text elements can include note text with `![[Note#Visible]]` or `![[Note#^focus]]`. Add `{40}` to wrap that text at 40 characters.
+
+Drawings also work inside Canvas, both as cards and inside notes on cards. Canvas pages load website cards immediately, as they do without this plugin.
+
+YouTube uses its cookie-free address and Vimeo its do-not-track setting. Google Drive, Figma, X, Reddit, Instagram, GIPHY, Val Town and Microsoft Forms use their embed pages. Glint shows a plain card instead of a provider thumbnail, because a thumbnail would contact the provider before the click. Some websites refuse to load in a frame. Use **Open in new tab** below the frame. Plain `http` pages and GitHub gists stay links. Set `embed.external: false` to keep every external card a link.
+
+Formulas need the KaTeX stylesheet that Glint loads from its CDN for math in notes. PDF pages have at most 4 million pixels and follow the attachment exclusion rules.
+
+References inside embedded content follow the same rules. Repeating the same reference in separate elements is supported. Glint stops a branch when it revisits an ancestor or exceeds `embed.maxDepth` (default 8, range 1–32). Failed references normally produce a warning and a placeholder. Use `build.strict` to fail the build.
 
 To select part of a published drawing, append a selector inside the embed.
 
@@ -115,11 +138,11 @@ Glint selects elements before expanding their dependencies. A missing or ambiguo
 
 The executable includes the SVG generator and controls. A local drawing needs no external renderer, browser process or package manager during build. Without JavaScript the SVG remains visible. External links still require a network connection.
 
-The SVG keeps shapes and labels sharp as you zoom. It uses saved arrow waypoints, pressure samples, image crop and flip settings, and frame membership. For unrotated arrows with modern fixed-point bindings, Glint projects endpoints onto visible targets. It places arrow labels at the middle waypoint or segment unless the drawing specifies a position along the path. Legacy bindings and missing targets retain their saved endpoints. A small arrow marks a resolved link. Website cards load the destination only when you follow the link. Embedded notes show a plain text preview.
+The SVG keeps shapes and labels sharp as you zoom. It uses saved arrow waypoints, pressure samples, image crop and flip settings, and frame membership. For unrotated arrows with modern fixed-point bindings, Glint projects endpoints onto visible targets. It places arrow labels at the middle waypoint or segment unless the drawing specifies a position along the path. Legacy bindings and missing targets retain their saved endpoints. A small arrow marks a resolved link. Website cards contact the destination only after a click.
 
 On interactive pages and in fullscreen, choose **Auto**, **Light**, **Dark** or **Original**. Auto uses the Boolean `excalidraw-export-dark` setting, then the saved drawing theme, then the site theme. Original uses the drawing’s explicit choice and otherwise displays the saved colors. Set `excalidraw-export-transparent: true` for a transparent background. Dark mode adjusts vector colors and paper. It respects the drawing’s SVG and bitmap inversion flags. Ordinary photos keep their colors by default.
 
-Glint bundles Excalifont, Virgil, Nunito, Lilita One, Comic Shanns and Assistant. Unmapped families use browser fallbacks. Glint warns when a requested family is unavailable in the bundle. A supplied font name cannot initiate a remote download. The viewer preserves saved line breaks and fits overflowing text to the saved width after fonts load. Rough strokes, fills, ink and arrowheads follow the paths of Obsidian Excalidraw 2.30.1. Very dense fills use a repeating pattern, and sticky note dates use UTC. Text can differ slightly where a fallback font is used. Live notes and third-party players remain unfinished. Unsupported elements show a dashed placeholder.
+Glint bundles Excalifont, Virgil, Nunito, Lilita One, Comic Shanns and Assistant. Unmapped families use browser fallbacks. Glint warns when a requested family is unavailable in the bundle. A supplied font name cannot initiate a remote download. The viewer preserves saved line breaks and fits overflowing text to the saved width after fonts load. Rough strokes, fills, ink and arrowheads follow the paths of Obsidian Excalidraw 2.30.1. Very dense fills use a repeating pattern, and sticky note dates use UTC. Text can differ slightly where a fallback font is used. Unsupported elements show a dashed placeholder.
 
 The source size includes frontmatter. The decoded size applies to UTF-8 JSON. Compressed input also has a fixed dictionary ceiling of one million entries. The element count includes deleted elements. These limits apply to drawing inputs. When a Markdown file exceeds the source limit, Glint checks a bounded prefix for drawing frontmatter before allowing a larger ordinary note.
 
@@ -135,13 +158,13 @@ Inline PNG, JPEG, GIF and WebP data must decode as the declared format. Glint bu
 
 For GIF and WebP images, Glint also rebuilds supported animations as lossless animated PNGs. The same process applies to local GIF and WebP attachments. Glint falls back to the still frame if the animation exceeds 128 frames, the 32 MiB frame budget or the available traversal budget. Static embeds and pages without JavaScript use the still image. Interactive viewers show the still image while reduced motion is enabled or the drawing is offscreen. Playback restarts when the animation becomes visible again.
 
-For local MP4 and WebM attachments, select **Play video** to load the player. Video playback requires a supported browser codec. Static previews link to the local file. Remote video links open as ordinary destinations.
+For local MP4 and WebM attachments, select **Play video** to load the player. Video playback requires a supported browser codec. Static previews link to the local file. Local MP3, Ogg and WAV files work the same way with **Play audio**.
 
 Glint accepts a static subset of local SVG attachments and base64 SVG data. The preview rebuilds groups, paths, basic shapes and plain text. It drops metadata and rejects scripts, event handlers, stylesheets, external references, animation, embedded images and unsupported attributes. Complex SVG exports can therefore fall back to a PNG or a placeholder.
 
 Ordinary published attachment files still use Glint’s separate asset pipeline. Review those files and their metadata before publishing.
 
-External HTTP(S) links without embedded credentials are ordinary navigation links. The viewer does not fetch remote images, run vault scripts or create third-party frames. A website card requires following its link. The site’s own analytics and other plugins have separate network policies.
+External HTTP(S) links without embedded credentials are ordinary navigation links. The viewer does not fetch remote images or run vault scripts. After a click, a website card creates a sandboxed frame without permission to submit forms, open windows, download files or move the page. The frame receives no referrer, except that YouTube receives the site address because it requires one. The site’s own analytics and other plugins have separate network policies.
 
 ## Publication
 

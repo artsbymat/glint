@@ -2167,6 +2167,66 @@ fn drawing_publication_scans_every_artifact() {
 }
 
 #[test]
+fn drawing_embeds_resolve_published_notes_bases_and_pdf_pages() {
+    let p = drawing_resolution_project("drawing-embeds", "    embed:\n      external: false");
+    let pdf = include_bytes!("../../../fixtures/excalidraw/content/Paper.pdf");
+    for path in ["content/Paper.pdf", "content/private/Hidden.pdf"] {
+        fs::create_dir_all(p.0.join(path).parent().unwrap()).unwrap();
+        fs::write(p.0.join(path), pdf).unwrap();
+    }
+    p.write("content/private/Secret.md", "PRIVATE_SENTINEL");
+    p.write("content/Draft.md", "---\ndraft: true\n---\nDRAFT_SENTINEL");
+    p.write(
+        "content/Note.md",
+        "## Part\n\n**Kept** [link](Deep/Other.md)\n\n![[Deep/Loop.excalidraw]]\n\n![[Draft]]\n\n## Rest\n\nOMITTED",
+    );
+    p.write("content/Deep/Other.md", "Other");
+    p.write(
+        "content/All.base",
+        "views:\n  - type: table\n    name: All\n",
+    );
+    p.write(
+        "content/Deep/Loop.excalidraw",
+        r#"{"elements":[
+        {"type":"embeddable","link":"[[Note#Part]]","width":300,"height":200},
+        {"type":"embeddable","link":"[[All.base]]","width":300,"height":200},
+        {"type":"embeddable","link":"[[Paper.pdf#page=2]]","width":200,"height":100},
+        {"type":"embeddable","link":"[[private/Hidden.pdf]]"},
+        {"type":"embeddable","link":"[[private/Secret]]"},
+        {"type":"embeddable","link":"[[Draft]]"},
+        {"type":"pdf","link":"[[private/Hidden.pdf]]"},
+        {"type":"note","text":"FORGED_SENTINEL","html":"<b>FORGED_SENTINEL</b>"},
+        {"type":"embeddable","link":"https://example.com/\"><script>"}
+    ]}"#,
+    );
+    let result = p.output("build", "");
+    let log = String::from_utf8_lossy(&result.stderr);
+    assert!(result.status.success(), "{log}");
+    let page = p.read("public/deep/loop.excalidraw.html");
+    let view = page.split_once("<glint-drawing ").unwrap().1;
+    let view = view.rsplit_once("</glint-drawing>").unwrap().0;
+    assert!(view.contains("data-external=\"false\""));
+    assert!(view.contains("<strong>Kept</strong>") && !view.contains("OMITTED"));
+    // Links in the note are relative to the page that shows the drawing.
+    assert!(
+        view.contains("href=\"../deep/other\"") || view.contains("href=\"./other\""),
+        "{view}"
+    );
+    assert!(view.contains("bases-page"));
+    assert_eq!(view.matches("data-local-pdf").count(), 1);
+    assert_eq!(view.matches("data:image/png;base64,").count(), 1);
+    assert!(!view.contains("glint-embed") && !view.contains("<script"));
+    assert!(log.contains("circular transclusion"), "{log}");
+    for file in ["deep/loop.excalidraw.html", "note.html"] {
+        assert!(
+            !p.read(&format!("public/{file}")).contains("SENTINEL"),
+            "{file}"
+        );
+    }
+    assert!(!log.contains("SENTINEL"));
+}
+
+#[test]
 fn drawing_export_fallback_requires_opt_in_and_never_expands_a_selection() {
     let p = drawing_resolution_project("drawing-export", "");
     p.write("content/Broken.excalidraw", "{");

@@ -1,27 +1,12 @@
 // Build fixtures/excalidraw/content, then pass the output directory.
 // Serves the site with its real scripts, including client-side navigation.
 import assert from "node:assert/strict"
-import {readFile} from "node:fs/promises"
-import {createServer} from "node:http"
-import {extname, join, normalize} from "node:path"
 import {chromium} from "playwright"
+import {serve} from "./excalidraw-serve.mjs"
 
 const site = process.argv[2]
 assert.ok(site, "Usage: node rust/excalidraw-viewer-test.mjs SITE")
-const types = {".html":"text/html", ".js":"text/javascript", ".css":"text/css", ".json":"application/json", ".woff2":"font/woff2", ".png":"image/png"}
-const server = createServer(async (request, response) => {
-  const path = normalize(decodeURIComponent(new URL(request.url,"http://localhost").pathname))
-  for (const file of path.endsWith("/") ? [path+"index.html"] : [path, path+".html"]) {
-    try {
-      const body = await readFile(join(site,file))
-      response.writeHead(200,{"content-type":types[extname(file)] ?? "application/octet-stream"})
-      return response.end(body)
-    } catch {}
-  }
-  response.writeHead(404).end()
-})
-await new Promise(resolve => server.listen(0,"127.0.0.1",resolve))
-const origin = `http://127.0.0.1:${server.address().port}`
+const {origin, close} = await serve(site)
 const browser = await chromium.launch()
 try {
   const context = await browser.newContext({viewport:{width:1280,height:800},reducedMotion:"reduce",
@@ -283,5 +268,5 @@ try {
   console.log("Viewer modes passed")
 } finally {
   await browser.close()
-  server.close()
+  close()
 }
