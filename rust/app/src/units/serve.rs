@@ -5,7 +5,7 @@ use clap::ArgMatches;
 use std::{
     collections::HashSet,
     fs,
-    io::{self, BufRead, BufReader, Read, Write},
+    io::{self, BufRead, BufReader, Read, Seek, Write},
     net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, RwLock},
@@ -41,10 +41,18 @@ fn mime(p: &Path) -> &'static str {
         "pdf" => "application/pdf",
         "webmanifest" => "application/manifest+json",
         "wasm" => "application/wasm",
+        "bmp" => "image/bmp",
         "mp4" => "video/mp4",
         "webm" => "video/webm",
+        "ogv" => "video/ogg",
+        "mov" => "video/quicktime",
+        "mkv" => "video/x-matroska",
+        "3gp" => "audio/3gpp",
+        "aac" => "audio/aac",
+        "flac" => "audio/flac",
+        "m4a" => "audio/mp4",
         "mp3" => "audio/mpeg",
-        "ogg" => "audio/ogg",
+        "ogg" | "oga" => "audio/ogg",
         "wav" => "audio/wav",
         "zip" => "application/zip",
         _ => "application/octet-stream",
@@ -149,6 +157,25 @@ fn headers(socket: &TcpStream) -> io::Result<String> {
     }
     Err(io::ErrorKind::InvalidData.into())
 }
+/// First and last byte of a single range. `None` ignores the header, as HTTP permits
+/// for several ranges or an unknown form. `Some(None)` starts after the end of the file.
+fn byte_range(value: &str, size: u64) -> Option<Option<(u64, u64)>> {
+    let (from, to) = value.trim().strip_prefix("bytes=")?.split_once('-')?;
+    if from.is_empty() {
+        let last: u64 = to.parse().ok()?;
+        return Some((last > 0 && size > 0).then(|| (size.saturating_sub(last), size - 1)));
+    }
+    let start: u64 = from.parse().ok()?;
+    let end: u64 = if to.is_empty() {
+        u64::MAX
+    } else {
+        to.parse().ok()?
+    };
+    if end < start {
+        return None;
+    }
+    Some((start < size).then(|| (start, end.min(size - 1))))
+}
 fn http(mut socket: TcpStream, site: &RwLock<Site>) -> io::Result<()> {
     let request = headers(&socket)?;
     let mut parts = request
@@ -180,15 +207,40 @@ fn http(mut socket: TcpStream, site: &RwLock<Site>) -> io::Result<()> {
         Some(f) => f.metadata()?.len(),
         None => 0,
     };
+    // Media players seek with byte ranges, and Safari does not play without them.
+    let asked = request
+        .lines()
+        .find_map(|line| {
+            line.split_once(':')
+                .filter(|(k, _)| k.eq_ignore_ascii_case("range"))
+        })
+        .filter(|_| status.starts_with("200"))
+        .and_then(|(_, value)| byte_range(value, size));
+    let (status, range, start, length) = match asked {
+        Some(Some((start, end))) => (
+            "206 Partial Content",
+            format!("Content-Range: bytes {start}-{end}/{size}\r\n"),
+            start,
+            end - start + 1,
+        ),
+        Some(None) => (
+            "416 Range Not Satisfiable",
+            format!("Content-Range: bytes */{size}\r\n"),
+            0,
+            0,
+        ),
+        None => (status, "Accept-Ranges: bytes\r\n".into(), 0, size),
+    };
     let ty = path.as_deref().map(mime).unwrap_or("text/plain");
     write!(
         socket,
-        "HTTP/1.1 {status}\r\nContent-Type: {ty}\r\nContent-Disposition: inline\r\nCache-Control: no-store\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n"
+        "HTTP/1.1 {status}\r\nContent-Type: {ty}\r\nContent-Disposition: inline\r\nCache-Control: no-store\r\n{range}Content-Length: {length}\r\nConnection: close\r\n\r\n"
     )?;
     if method == "GET"
         && let Some(f) = &mut file
     {
-        io::copy(f, &mut socket)?;
+        f.seek(io::SeekFrom::Start(start))?;
+        io::copy(&mut f.take(length), &mut socket)?;
     }
     Ok(())
 }
@@ -647,6 +699,24 @@ mod tests {
         }
     }
 
+    #[test]
+    fn byte_ranges() {
+        for (value, size, expected) in [
+            ("bytes=0-", 10, Some(Some((0, 9)))),
+            ("bytes=2-3", 10, Some(Some((2, 3)))),
+            ("bytes=8-99", 10, Some(Some((8, 9)))),
+            ("bytes=-4", 10, Some(Some((6, 9)))),
+            ("bytes=-40", 10, Some(Some((0, 9)))),
+            ("bytes=10-", 10, Some(None)),
+            ("bytes=0-", 0, Some(None)),
+            ("bytes=-0", 10, Some(None)),
+            ("bytes=5-2", 10, None),
+            ("bytes=0-1,4-5", 10, None),
+            ("items=0-1", 10, None),
+        ] {
+            assert_eq!(byte_range(value, size), expected, "{value}");
+        }
+    }
     #[test]
     fn rfc6455() {
         assert_eq!(

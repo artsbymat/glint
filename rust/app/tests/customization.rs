@@ -1260,6 +1260,84 @@ fn resolves_slug_links_under_a_subpath() {
 }
 
 #[test]
+fn media_embeds_use_players_and_reach_bases() {
+    let p = Project::new("media-embeds");
+    p.write(
+        "glint.config.yaml",
+        "configuration:\n  pageTitle: Media\nplugins:\n  canvas-page: true\n  bases-page: true\n  encrypted-pages: true\n",
+    );
+    for file in [
+        "Tone.mp3",
+        "Clip.webm",
+        "Paper.pdf",
+        "Old.3gp",
+        "Pic.png",
+        "Hidden.png",
+    ] {
+        p.write(&format!("content/files/{file}"), "x");
+    }
+    p.write(
+        "content/sub/index.md",
+        "![[Tone.mp3#t=5]]\n\n![[Clip.webm|300x200]]\n\n![[Paper.pdf#page=2&height=400]]\n\n![[Old.3gp]]\n\n\
+         ![Talk](../files/Tone.mp3)\n\n![](https://example.com/a.pdf)\n\n![[Gone.mp4]]\n\n![[Pic.png]]\n\n[[Tone.mp3]]\n",
+    );
+    p.write("content/Copy.md", "![[sub/index]]");
+    p.write(
+        "content/Vault.md",
+        "---\npassword: example\n---\n![[Hidden.png]]",
+    );
+    p.write(
+        "content/Board.canvas",
+        r##"{"nodes":[{"id":"a","type":"file","file":"files/Paper.pdf","subpath":"#page=2","x":0,"y":0,"width":300,"height":200},
+        {"id":"b","type":"file","file":"files/Clip.webm","x":400,"y":0,"width":300,"height":200}],"edges":[]}"##,
+    );
+    p.write(
+        "content/All.base",
+        "formulas:\n  first: image(file.embeds[6])\n  self: image(file)\nviews:\n  - {type: table, name: Plain, order: [file.name]}\n  \
+         - {type: table, name: First, filters: 'file.folder == \"sub\"', order: [formula.first]}\n  \
+         - {type: cards, name: Files, filters: 'file.ext != \"md\"', image: file.file, order: [file.name]}\n",
+    );
+    p.run("build --no-og");
+
+    let html = p.read("public/sub/index.html");
+    for expected in [
+        r#"<audio aria-label="Tone.mp3" controls preload="metadata" src="../files/tone.mp3#t=5">"#,
+        r#"src="../files/clip.webm" style="width:300px;height:200px;"></video>"#,
+        r#"<iframe class="pdf" title="Paper.pdf" loading="lazy" src="../files/paper.pdf#page=2" style="height:400px;">"#,
+        r#"<audio aria-label="Old.3gp""#,
+        r#"<audio aria-label="Talk""#,
+        "“Gone.mp4” could not be found.",
+        r#"href="../files/tone.mp3""#,
+    ] {
+        assert!(html.contains(expected), "{expected}");
+    }
+    assert!(!html.contains(r#"<iframe src="https://example.com"#));
+    assert!(
+        p.read("public/copy.html")
+            .contains(r#"src="./files/paper.pdf#page=2""#)
+    );
+    let board = p.read("public/board.canvas.html");
+    assert!(board.contains(r#"src="./files/paper.pdf#page=2"></iframe>"#));
+    assert!(board.contains(r#"src="./files/clip.webm"></video>"#));
+
+    let base = p.read("public/all.base.html");
+    let views: Vec<_> = base.split(r#"tabindex="0" data-view-index=""#).collect();
+    let view = |name: &str| *views.iter().find(|part| part.starts_with(name)).unwrap();
+    assert!(
+        !view("0").contains("Tone.mp3"),
+        "Rows need a file.ext filter"
+    );
+    assert!(view("1").contains(r#"<img class="bases-image" src="./files/pic.png""#));
+    let files = view("2");
+    assert!(files.contains("url(&quot;./files/pic.png&quot;)"));
+    assert!(files.contains("Tone.mp3") && !files.contains("url(&quot;./files/tone.mp3"));
+    assert!(
+        !base.contains("Hidden.png"),
+        "Protected notes keep their file names"
+    );
+}
+
+#[test]
 fn renders_lazy_tweet_embeds() {
     let p = Project::new("tweet-html");
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");

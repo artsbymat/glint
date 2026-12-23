@@ -101,6 +101,93 @@ fn set_heading_toc_attr(node: &mut Value, path: &[usize], entry_idx: usize) {
     cur["data"]["hProperties"]["dataTocEntry"] = json!(entry_idx.to_string());
 }
 
+/// The element that displays a file, following Obsidian's accepted formats.
+pub(super) fn media_tag(path: &str) -> Option<&'static str> {
+    let (_, ext) = path.rsplit('/').next()?.rsplit_once('.')?;
+    Some(match ext.to_ascii_lowercase().as_str() {
+        "avif" | "bmp" | "gif" | "jpeg" | "jpg" | "png" | "svg" | "webp" => "img",
+        "3gp" | "aac" | "flac" | "m4a" | "mp3" | "oga" | "ogg" | "wav" => "audio",
+        "mkv" | "mov" | "mp4" | "ogv" | "webm" => "video",
+        "pdf" => "iframe",
+        _ => return None,
+    })
+}
+
+/// Player or viewer for a media file. `None` for images and other files.
+/// `size` holds the CSS declarations that the author asked for.
+pub(super) fn media_element(src: &str, label: &str, size: &str) -> Option<Value> {
+    let (path, fragment) = src.split_once('#').unwrap_or((src, ""));
+    let tag = media_tag(path.split('?').next()?).filter(|tag| *tag != "img")?;
+    let mut src = src.to_string();
+    let mut size = size.to_string();
+    let mut props = Map::new();
+    if tag == "iframe" {
+        // Obsidian sets the height of the viewer in the link. Browsers do not know this key.
+        let (height, rest): (Vec<_>, Vec<_>) = fragment
+            .split('&')
+            .filter(|part| !part.is_empty())
+            .partition(|part| part.starts_with("height="));
+        if let Some(px) = height
+            .first()
+            .map(|part| &part[7..])
+            .filter(|px| !px.is_empty() && px.bytes().all(|b| b.is_ascii_digit()))
+        {
+            size = format!("{size}height:{px}px;");
+        }
+        src = path.to_string();
+        if !rest.is_empty() {
+            src = format!("{path}#{}", rest.join("&"));
+        }
+        props.insert("className".into(), json!(["pdf"]));
+        props.insert("title".into(), json!(label));
+        props.insert("loading".into(), json!("lazy"));
+    } else {
+        props.insert("aria-label".into(), json!(label));
+        props.insert("controls".into(), json!(true));
+        props.insert("preload".into(), json!("metadata"));
+    }
+    props.insert("src".into(), json!(src));
+    if !size.is_empty() && tag != "audio" {
+        props.insert("style".into(), json!(size));
+    }
+    Some(json!({"type": "element", "tagName": tag, "properties": props, "children": []}))
+}
+
+fn apply_media_embeds(node: &mut Value) {
+    let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for ch in children {
+        if ch["tagName"] != "img" {
+            apply_media_embeds(ch);
+            continue;
+        }
+        let props = &ch["properties"];
+        let Some(src) = props["src"].as_str() else {
+            continue;
+        };
+        let path = src.split(['#', '?']).next().unwrap_or(src);
+        // Another site decides whether its documents may load in a frame.
+        if media_tag(path) == Some("iframe") && external_value(src) {
+            continue;
+        }
+        let label = props["alt"]
+            .as_str()
+            .filter(|alt| !alt.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| percent_decode_str(path.rsplit('/').next().unwrap_or(path)));
+        let mut size = String::new();
+        for key in ["width", "height"] {
+            if let Some(px) = props[key].as_str() {
+                let _ = write!(size, "{key}:{px}px;");
+            }
+        }
+        if let Some(element) = media_element(src, &label, &size) {
+            *ch = element;
+        }
+    }
+}
+
 fn has_attachment(url: &str, all_slugs: &SlugIndex) -> bool {
     if all_slugs.is_empty() {
         return true;
@@ -285,29 +372,9 @@ fn transform_mdast(
             let fp = target.first().cloned().unwrap_or_default();
             let anchor = target.get(1).cloned().unwrap_or_default();
             let alias_val = target.get(2).cloned().unwrap_or_default();
-            let ext = fp.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-            let is_img = matches!(
-                ext.as_str(),
-                "png" | "jpg" | "jpeg" | "gif" | "bmp" | "svg" | "webp" | "avif"
-            );
-            let is_attach = matches!(
-                ext.as_str(),
-                "mp4"
-                    | "webm"
-                    | "ogv"
-                    | "mov"
-                    | "mkv"
-                    | "mp3"
-                    | "wav"
-                    | "ogg"
-                    | "oga"
-                    | "aac"
-                    | "flac"
-                    | "m4a"
-                    | "pdf"
-            );
-            let is_media = is_img || is_attach;
-            if embedded && (is_img || is_attach) && !has_attachment(&fp, all_slugs) {
+            let media = media_tag(&fp);
+            let is_media = media.is_some();
+            if embedded && is_media && !has_attachment(&fp, all_slugs) {
                 let alt = if alias_val.is_empty() {
                     fp.as_str()
                 } else {
@@ -320,7 +387,7 @@ fn transform_mdast(
                     html_escape_text(&fp),
                 );
                 Some(json!({"type": "html", "value": html}))
-            } else if embedded && is_img {
+            } else if embedded && let Some(tag) = media {
                 let (alt, size) = alias_val.rsplit_once('|').unwrap_or(("", &alias_val));
                 let (width, height) = size.trim().split_once('x').unwrap_or((size.trim(), ""));
                 let sized = !width.is_empty()
@@ -335,11 +402,21 @@ fn transform_mdast(
                         props["height"] = json!(height);
                     }
                 }
-                let mut wrapper = json!({"className":["internal-embed","media-embed","image-embed","is-loaded"],"src":fp});
+                let mut wrapper = json!({"className":match tag {
+                    "img" => ["internal-embed","media-embed","image-embed","is-loaded"],
+                    "audio" => ["internal-embed","media-embed","audio-embed","is-loaded"],
+                    "video" => ["internal-embed","media-embed","video-embed","is-loaded"],
+                    _ => ["internal-embed","media-embed","pdf-embed","is-loaded"],
+                },"src":fp});
+                let url = if tag == "img" || anchor.is_empty() {
+                    fp.clone()
+                } else {
+                    format!("{fp}#{anchor}")
+                };
                 wrapper.as_object_mut()?.extend(props.as_object()?.clone());
                 Some(
                     json!({"type":"emphasis","data":{"hName":"span","hProperties":wrapper},
-                "children":[{"type":"image","url":fp,"alt":alt,"data":{"hProperties":props}}]}),
+                "children":[{"type":"image","url":url,"alt":alt,"data":{"hProperties":props}}]}),
                 )
             } else if embedded && !is_media {
                 let label = if !alias_val.is_empty() {
@@ -591,7 +668,7 @@ fn push_unique_link(outgoing: &mut Vec<String>, link: String) {
     }
 }
 
-fn percent_decode_str(input: &str) -> String {
+pub(super) fn percent_decode_str(input: &str) -> String {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -711,7 +788,16 @@ fn resolve_links_in_hast(
                     && (!is_resource || !raw_val.is_empty())
                     && (!(is_resource || tag == "a") || !raw_val.starts_with('#'));
 
-                let resolved = should_resolve
+                // Players and PDF viewers read `#t=10` and `#page=2` as written.
+                let (raw_val, media_fragment) = match raw_val.split_once('#') {
+                    Some((path, fragment))
+                        if tag != "a" && media_tag(path).is_some_and(|kind| kind != "img") =>
+                    {
+                        (path.to_string(), format!("#{fragment}"))
+                    }
+                    _ => (raw_val, String::new()),
+                };
+                let mut resolved = should_resolve
                     .then(|| {
                         if tag == "a" && wiki_label(node) {
                             resolve_wikilink(ctx, graph, &raw_val)
@@ -721,6 +807,12 @@ fn resolve_links_in_hast(
                     })
                     .flatten()
                     .unwrap_or_else(|| (raw_val.clone(), String::new(), String::new()));
+                if !external && matches!(tag.as_str(), "audio" | "video" | "iframe") {
+                    if media_tag(&resolved.1).is_some() {
+                        push_unique_link(outgoing, resolved.2.clone());
+                    }
+                    resolved.0.push_str(&media_fragment);
+                }
                 let decoded_val = percent_decode_str(&raw_val);
                 let options = json!({
                     "disableBrokenWikilinks": true,
@@ -2388,6 +2480,7 @@ fn apply_obsidian_and_gfm_hast(
 ) {
     if ofm {
         apply_block_references(hast);
+        apply_media_embeds(hast);
         apply_youtube_embeds(hast);
         apply_tweet_embeds(hast);
         apply_checkbox(hast);
