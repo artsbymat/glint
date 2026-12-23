@@ -788,6 +788,7 @@ pub fn emit_component_resources_portable(
             .extend_from_slice(include_bytes!("assets/mobile-toc.js"));
     }
     if dynamic::plugin_enabled(&config, "obsidian-plugin-excalidraw") {
+        dynamic::drawing_search(&mut files, &res)?;
         for (name, bytes) in super::embedded::DRAWING_FONTS {
             files.insert(format!("static/excalidraw/{name}"), bytes.to_vec());
         }
@@ -800,7 +801,16 @@ pub fn emit_component_resources_portable(
         files
             .get_mut(&res.postscript_js)
             .ok_or(io::ErrorKind::InvalidData)?
-            .splice(0..0, *include_bytes!("assets/excalidraw.js"));
+            .splice(
+                0..0,
+                concat!(
+                    "const DRAWING_LABELS=",
+                    include_str!("assets/excalidraw-labels.json"),
+                    ";\n",
+                    include_str!("assets/excalidraw.js")
+                )
+                .bytes(),
+            );
     }
     if dynamic::plugin_enabled(&config, "obsidian-flavored-markdown") {
         files

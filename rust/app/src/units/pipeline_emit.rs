@@ -274,6 +274,7 @@ struct EmbedEnv<'a> {
     files: &'a [BasesFileRecord],
     content_slugs: &'a [String],
     locale: &'a str,
+    cfg: &'a PipelineConfig,
     link_resolution: &'a str,
     open_links_in_new_tab: bool,
     external_link_icon: bool,
@@ -751,8 +752,12 @@ fn replace_bases_in_hast(
                 visited.remove(target_slug);
                 let viewer = excalidraw::inline_viewer(&selected, &alias);
                 node["value"] = json!(format!(
-                    r#"{viewer}<a class="internal" href="{}">Open drawing</a>"#,
-                    html_escape(&href)
+                    r#"{viewer}<a class="internal" href="{}">{}</a>"#,
+                    html_escape(&href),
+                    excalidraw::label(
+                        ListingScope::new(Some(env.cfg), page_slug, env.locale).locale,
+                        "Open drawing"
+                    )
                 ));
                 return Ok(true);
             }
@@ -1086,6 +1091,7 @@ fn resolve_bases_blocks_in_docs(
         files: &files,
         content_slugs: &content_slugs,
         locale: &cfg.locale,
+        cfg,
         link_resolution,
         open_links_in_new_tab,
         external_link_icon,
@@ -2943,6 +2949,43 @@ pub(crate) fn build_with_phases(
     let raw_drawing = |rel: &str| {
         drawing_opts.is_some() && !rel.ends_with(".md") && excalidraw::drawing_file(rel)
     };
+    let all_files = if let Some(opts) = drawing_opts {
+        // Obsidian can export `A.excalidraw` beside `A.excalidraw.md`. The Markdown
+        // file keeps the route. Anything else on the same route is a mistake.
+        let mut routes: HashMap<String, &String> = HashMap::new();
+        let mut exports = HashSet::new();
+        let sources = |raw: bool| {
+            all_files
+                .iter()
+                .filter(move |rel| raw_drawing(rel) == raw && (raw || rel.ends_with(".md")))
+        };
+        for rel in sources(false).chain(sources(true)) {
+            let slug = slugify_file_path(rel.clone(), false).map_err(io::Error::other)?;
+            if let Some(first) = routes.get(&slug) {
+                if !raw_drawing(rel) {
+                    // Ordinary notes keep the behavior they have without this plugin.
+                    continue;
+                }
+                if !first.ends_with(".md")
+                    || !excalidraw::equivalent(content_dir, first, rel, opts.limits)
+                {
+                    return Err(io::Error::other(format!(
+                        "{rel}: conflicting drawing paths, {first} has the same route and different content"
+                    )));
+                }
+                exports.insert(rel.clone());
+            } else {
+                routes.insert(slug, rel);
+            }
+        }
+        drop(routes);
+        all_files
+            .into_iter()
+            .filter(|rel| !exports.contains(rel))
+            .collect()
+    } else {
+        all_files
+    };
     let mut copy = Vec::new();
     for rel in &all_files {
         if raw_drawing(rel)
@@ -2996,11 +3039,6 @@ pub(crate) fn build_with_phases(
         .filter_map(|doc| Some((doc.relative_path.clone()?, doc.slug.clone())))
         .collect();
     for rel in &md_files {
-        if raw_drawing(rel) && all_files.contains(&format!("{rel}.md")) {
-            return Err(io::Error::other(format!(
-                "{rel}: conflicting drawing paths"
-            )));
-        }
         if let Some(state) = session.as_deref()
             && !state.changes.content.contains(rel)
             && let Some(meta) = state.metadata.get(rel)
@@ -3043,7 +3081,7 @@ pub(crate) fn build_with_phases(
                     continue;
                 }
             };
-            super::pipeline_meta::metadata_from_source(
+            let mut meta = super::pipeline_meta::metadata_from_source(
                 &content_dir.join(rel),
                 rel,
                 &priority,
@@ -3051,7 +3089,19 @@ pub(crate) fn build_with_phases(
                 now_ms,
                 &mut git_cache,
                 &source,
-            )?
+            )?;
+            // `A.excalidraw.md` and `A.excalidraw` are both called A.
+            if meta.frontmatter["title"].as_str()
+                == Path::new(rel).file_stem().and_then(|stem| stem.to_str())
+                && let Some(title) = meta.frontmatter["title"]
+                    .as_str()
+                    .and_then(|title| title.strip_suffix(".excalidraw"))
+                    .filter(|title| !title.is_empty())
+                    .map(str::to_owned)
+            {
+                meta.frontmatter["title"] = json!(title);
+            }
+            meta
         } else {
             parse_doc_metadata(
                 content_dir,
@@ -3171,6 +3221,7 @@ pub(crate) fn build_with_phases(
                 &all_files,
                 &mut kept_metas,
                 encryption.as_ref(),
+                graph.language_links.as_ref().map(|links| &links.prefixes),
             )
         })
         .transpose()?;
@@ -3615,6 +3666,48 @@ pub(crate) fn build_with_phases(
                 .count()
         };
     drop(index);
+    // Published raster files by address, for drawings that show them.
+    let mut pictures = HashMap::new();
+    if drawing_opts.is_some() && og_assets.is_some() {
+        for rel in all_files
+            .iter()
+            .filter(|rel| matches!(super::pipeline_md::media_tag(rel), Some("img")))
+        {
+            pictures.insert(
+                format!(
+                    "{}/{}",
+                    cfg.site_base_path.trim_end_matches('/'),
+                    slugify_file_path(rel.clone(), false).map_err(io::Error::other)?
+                ),
+                content_dir.join(rel),
+            );
+        }
+    }
+    let picture = |href: &str| {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let path = pictures.get(href)?;
+        let kind = match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+            "jpg" => "jpeg".to_owned(),
+            other => other.to_owned(),
+        };
+        if fs::metadata(path).ok()?.len() > 4 * 1024 * 1024 {
+            return None;
+        }
+        Some(format!(
+            "data:image/{kind};base64,{}",
+            STANDARD.encode(fs::read(path).ok()?)
+        ))
+    };
+    // An encrypted page no longer holds a drawing here.
+    let thumbnails: Vec<_> = docs
+        .iter()
+        .map(|doc| {
+            (og_assets.is_some() && !doc.encrypted && doc.body_html.starts_with(excalidraw::START))
+                .then(|| super::og_render::thumbnail(&doc.body_html, picture))
+                .flatten()
+        })
+        .collect();
+    drop(pictures);
     drop(all_files);
     for doc in &mut docs {
         doc.body_html = String::new();
@@ -3801,7 +3894,7 @@ pub(crate) fn build_with_phases(
             docs,
             writers,
             || (None, icon_png.clone()),
-            |(worker, icon), _, doc| {
+            |(worker, icon), idx, doc| {
                 let has_user_img = doc
                     .frontmatter
                     .get("socialImage")
@@ -3811,7 +3904,10 @@ pub(crate) fn build_with_phases(
                     return Ok(None);
                 }
                 let rel = format!("{}-og-image.webp", doc.slug);
-                if cache.is_some()
+                let drawing = thumbnails[idx].clone();
+                // Its pictures can change while the page stays the same.
+                if drawing.is_none()
+                    && cache.is_some()
                     && session.as_deref().is_some_and(|state| {
                         state.resources.is_some()
                             && !state.changes.config
@@ -3854,6 +3950,7 @@ pub(crate) fn build_with_phases(
                     format: OgImageFormat::Webp,
                     webp_preset: cfg.og_webp_preset,
                     template: template.clone(),
+                    drawing,
                 };
                 let (webp, entry) = match cache.as_deref() {
                     Some(cache) => cache.render(&rel, &card, &font_bank, worker)?,

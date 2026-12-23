@@ -173,3 +173,13 @@ Review generated output before deployment. Treat every visible part of a publish
 Notes inside drawings follow the same rules. Glint removes addresses other than `http`, `https`, `mailto` and `tel`, along with scripts, event handlers and forms, and replaces frames with a link. The note's own page keeps your site's normal rules.
 
 Disabling the plugin restores Glint's existing behavior, which can copy raw drawing assets and process drawing Markdown as ordinary notes. Remove such sources from published content before disabling the plugin.
+
+## Site navigation and previews
+
+Link to a drawing with `[[Plans/Map.excalidraw]]`. The default title is **Map**. Set `title`, `aliases` and `tags` in the Markdown frontmatter to control how readers find it. When a raw export and its Markdown drawing share a route, Glint compares their non-deleted elements. Matching elements keep the Markdown page. A conflict stops the build and names both files.
+
+On multilingual sites, an ambiguous short link prefers a file in the drawing's language. Use a full vault path to choose a specific target. Drawing links contribute to the graph and to backlinks on linked notes. Standalone drawings leave the graph and backlinks panels out of the viewer.
+
+Search can highlight text inside the drawing. The initial SVG remains visible without JavaScript. Interactive controls require JavaScript.
+
+Set `socialImage` to choose a sharing image. With Open Graph generation enabled, Glint otherwise renders the drawing from its published SVG. Embedded HTML notes and formulas are omitted. Encrypted pages and drawings with an SVG larger than 2 MiB use the standard card. After changing visibility, deploy the rebuilt site with deleted files removed from the destination. An unlisted page remains accessible by direct URL.

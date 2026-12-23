@@ -304,6 +304,7 @@ pub(super) struct Catalog {
     opts: Options,
     base: String,
     paths: port::PathIndex,
+    languages: HashMap<String, port::PathIndex>,
     slugs: HashMap<String, String>,
     routes: port::PathIndex,
     public: HashSet<String>,
@@ -342,7 +343,126 @@ fn embedded_files(body: &str) -> HashMap<&str, &str> {
     files
 }
 
+/// Viewer text in the language of the page. The same file serves the controls.
+pub(super) fn label<'a>(locale: &str, text: &'a str) -> std::borrow::Cow<'a, str> {
+    static LABELS: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!("../assets/excalidraw-labels.json")).unwrap()
+    });
+    [locale, locale.split('-').next().unwrap_or(locale)]
+        .iter()
+        .find_map(|key| LABELS[*key][text].as_str())
+        .map_or(text.into(), |label| label.to_owned().into())
+}
+
+/// `## Element Links` lines. Obsidian updates them when a note is renamed,
+/// but not the scene, which can be compressed.
+fn element_links(body: &str) -> HashMap<&str, &str> {
+    let mut section = false;
+    let mut links = HashMap::new();
+    for line in body.lines().map(str::trim) {
+        if line.starts_with('#') || line == "%%" {
+            section = matches!(line, "# Element Links" | "## Element Links");
+        } else if section && let Some((id, target)) = line.split_once(':') {
+            links.insert(id.trim(), target.trim());
+        }
+    }
+    links
+}
+
+/// `## Text Elements` entries, `text ^elementid`, for the same reason.
+fn text_sources(body: &str) -> HashMap<&str, &str> {
+    let mut found = HashMap::new();
+    let Some((_, mut rest)) = body
+        .split_once("## Text Elements\n")
+        .or_else(|| body.split_once("# Text Elements\n"))
+    else {
+        return found;
+    };
+    rest = rest.split("\n%%").next().unwrap_or(rest);
+    rest = rest.split("\n## ").next().unwrap_or(rest);
+    let mut start = 0;
+    for (at, _) in rest.match_indices(" ^") {
+        let Some(id) = rest.get(at + 2..at + 10) else {
+            break;
+        };
+        let after = &rest[at + 10..];
+        if at >= start
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+            && (after.is_empty() || after.starts_with(['\n', '\r']))
+        {
+            found.insert(id, rest[start..at].trim());
+            start = at + 10;
+        }
+    }
+    found
+}
+
+/// Link targets in the source of a text element, without `![[transclusions]]`.
+fn text_links(raw: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut rest = raw;
+    while let Some(at) = rest.find('[') {
+        let embed = rest[..at].ends_with('!');
+        let tail = &rest[at..];
+        let (link, end) = if let Some(end) = tail.find("]]").filter(|_| tail.starts_with("[[")) {
+            (Some(tail[..end + 2].to_string()), end + 2)
+        } else if let Some((label, url)) = tail.split_once("](")
+            && !label[1..].contains(['[', ']', '\n'])
+            && let Some(end) = url.find(')')
+        {
+            (Some(url[..end].to_string()), label.len() + end + 3)
+        } else {
+            (None, 1)
+        };
+        found.extend(link.filter(|_| !embed));
+        rest = &tail[end..];
+    }
+    found
+}
+
+/// Two files can share a route when one is an automatic export of the other.
+pub(super) fn equivalent(root: &Path, a: &str, b: &str, limits: port::Limits) -> bool {
+    let elements = |rel: &str| {
+        let source = read_source(root, rel, limits.source).ok()?;
+        let (_, body) = super::super::pipeline_meta::split_frontmatter(&source);
+        let mut scene = port::parse(body, limits).ok()?;
+        let elements = scene["elements"].as_array_mut()?;
+        elements.retain(|el| el["isDeleted"] != true);
+        Some(scene["elements"].take())
+    };
+    elements(a).is_some_and(|scene| Some(scene) == elements(b))
+}
+
 impl Catalog {
+    pub(super) fn is_drawing(&self, slug: &str) -> bool {
+        self.routes
+            .resolve("", &format!("/{slug}"))
+            .is_ok_and(|rel| self.drawings.contains_key(rel) && self.public.contains(rel))
+    }
+
+    /// Files of the same language win when a short name matches several files.
+    fn find(&self, owner: &str, path: &str) -> Result<&str, &'static str> {
+        self.paths.resolve(owner, path).or_else(|error| {
+            if error != "ambiguous reference" {
+                return Err(error);
+            }
+            self.languages
+                .get(self.language(owner))
+                .ok_or(error)?
+                .resolve(owner, path)
+                .map_err(|_| error)
+        })
+    }
+
+    fn language<'a>(&self, rel: &'a str) -> &'a str {
+        rel.split_once('/')
+            .map(|(first, _)| first)
+            .filter(|first| self.languages.contains_key(*first))
+            .unwrap_or("")
+    }
+
     pub(super) fn new(
         opts: Options,
         root: &Path,
@@ -350,8 +470,26 @@ impl Catalog {
         files: &[String],
         metas: &mut [ParsedDocMeta],
         enc: Option<&encrypted::Encryption>,
+        codes: Option<&HashSet<String>>,
     ) -> io::Result<Self> {
         let mut paths = port::PathIndex::default();
+        // One index per language folder. The empty key holds the default language.
+        let mut languages: HashMap<String, port::PathIndex> = codes
+            .into_iter()
+            .flat_map(|codes| codes.iter().map(String::as_str).chain([""]))
+            .map(|code| (code.to_string(), port::PathIndex::default()))
+            .collect();
+        let mut localized = |path: &str, rel: &str| {
+            let code = rel.split_once('/').map_or("", |(first, _)| first);
+            let code = if languages.contains_key(code) {
+                code
+            } else {
+                ""
+            };
+            if let Some(index) = languages.get_mut(code) {
+                index.insert(path, rel);
+            }
+        };
         let mut slugs = HashMap::new();
         let mut public = HashSet::new();
         let mut theme_settings = HashMap::new();
@@ -369,6 +507,7 @@ impl Catalog {
                 exports.insert(rel.clone());
             }
             paths.insert(rel, rel);
+            localized(rel, rel);
             if rel.rsplit_once('.').is_some_and(|(_, ext)| {
                 matches!(
                     ext.to_ascii_lowercase().as_str(),
@@ -405,6 +544,7 @@ impl Catalog {
             }
             for alias in &m.alias_slugs {
                 paths.insert(alias, rel);
+                localized(alias, rel);
             }
             if drawing(m) {
                 let setting = |key: &str| m.raw_frontmatter.get(key).and_then(|v| v.as_bool());
@@ -431,6 +571,7 @@ impl Catalog {
             routes,
             base: cfg.site_base_path.trim_end_matches('/').to_string(),
             paths,
+            languages,
             slugs,
             public,
             drawings,
@@ -658,7 +799,7 @@ impl Catalog {
         let rel = if path.is_empty() {
             owner
         } else {
-            self.paths.resolve(owner, path)?
+            self.find(owner, path)?
         };
         if self.public.contains(rel) || self.assets.contains(rel) {
             let route = &self.slugs[rel];
@@ -857,6 +998,8 @@ impl Catalog {
         port::subset(&mut scene, fragment)?;
         let refs = embedded_files(body);
         let equations = port::equations(body);
+        let element_links = element_links(body);
+        let text_sources = text_sources(body);
         let stored = scene["files"].take();
         let mut images = HashMap::new();
         let mut nested = HashMap::new();
@@ -896,7 +1039,31 @@ impl Catalog {
                 el["link"] = Value::Null;
                 continue;
             }
+            let saved_link = element_links.get(label.as_str());
+            if let Some(link) = saved_link
+                && el["link"].as_str().is_some_and(|old| !old.is_empty())
+            {
+                el["link"] = json!(link);
+            }
             if kind == "text" {
+                let source = text_sources.get(label.as_str()).copied();
+                let found = source
+                    .into_iter()
+                    .chain(
+                        ["rawText", "originalText", "text"].map(|f| el[f].as_str().unwrap_or("")),
+                    )
+                    .find(|s| s.contains('['))
+                    .map(text_links)
+                    .unwrap_or_default();
+                // Obsidian opens the first link of a text element and indexes all of them.
+                for link in &found {
+                    self.href(owner, link, links);
+                }
+                if let Some(first) = found.into_iter().next()
+                    && (source.is_some() || el["link"].as_str().is_none_or(str::is_empty))
+                {
+                    el["link"] = json!(first);
+                }
                 if !self.fonts.available(&el["fontFamily"]) {
                     eprintln!(
                         "Warning: {owner}: element {label}: font unavailable, using fallback"
@@ -1013,9 +1180,7 @@ impl Catalog {
             };
             let reference = reference.as_str();
             if kind == "image"
-                && let Ok(rel) = self
-                    .paths
-                    .resolve(owner, reference.split('|').next().unwrap_or(""))
+                && let Ok(rel) = self.find(owner, reference.split('|').next().unwrap_or(""))
                 && rel.rsplit_once('.').is_some_and(|(_, ext)| {
                     matches!(ext.to_ascii_lowercase().as_str(), "svg" | "gif" | "webp")
                 })
@@ -1178,6 +1343,7 @@ impl Catalog {
                         | "permalink"
                         | "noindex"
                         | "robots"
+                        | "socialImage"
                 )
             });
         }

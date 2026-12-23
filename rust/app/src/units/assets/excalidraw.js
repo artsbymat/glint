@@ -3,6 +3,11 @@ if (!customElements.get("glint-drawing")) {
   // may reuse an element for another drawing. Leave plain markup behind first.
   let moving = false
   const viewers = () => document.querySelectorAll("glint-drawing")
+  // The build puts the translations before this script. Other languages use English.
+  const t = text => {
+    const lang = document.documentElement.lang
+    return (DRAWING_LABELS[lang] ?? DRAWING_LABELS[lang.split("-")[0]])?.[text] ?? text
+  }
   document.addEventListener("prenav", () => {
     moving = true
     for (const viewer of viewers()) viewer.stop?.()
@@ -112,10 +117,10 @@ if (!customElements.get("glint-drawing")) {
           out.href = source.href
           out.target = "_blank"
           out.rel = "noopener noreferrer"
-          out.textContent = "Open in new tab"
+          out.textContent = t("Open in new tab")
           const end = document.createElement("button")
           end.type = "button"
-          end.textContent = "Close"
+          end.textContent = t("Close")
           end.addEventListener("click", close)
           bar.append(out, end)
           const panel = document.createElement("div")
@@ -180,9 +185,9 @@ if (!customElements.get("glint-drawing")) {
         this.toggleAttribute("data-live", active)
       }
       const theme = document.createElement("select")
-      theme.setAttribute("aria-label", "Drawing theme")
+      theme.setAttribute("aria-label", t("Drawing theme"))
       for (const label of ["Auto", "Light", "Dark", "Original"])
-        theme.add(new Option(label, label.toLowerCase()))
+        theme.add(new Option(t(label), label.toLowerCase()))
       theme.value = this.dataset.theme || "auto"
       on(theme, "change", () => {
         if (theme.value === "auto") delete this.dataset.theme
@@ -220,7 +225,7 @@ if (!customElements.get("glint-drawing")) {
         const b = document.createElement("button")
         b.type = "button"
         b.title = title
-        b.setAttribute("aria-label", title)
+        b.setAttribute("aria-label", t(title))
         b.textContent = text
         b.style.cssText = "cursor:pointer;color:inherit;padding:4px"
         on(b, "click", fn)
@@ -280,7 +285,7 @@ if (!customElements.get("glint-drawing")) {
       for (const part of parts.keys()) {
         part.setAttribute("tabindex", "0")
         part.setAttribute("role", "group")
-        part.setAttribute("aria-label", part.matches("svg") ? "Embedded drawing" : "Embedded note")
+        part.setAttribute("aria-label", t(part.matches("svg") ? "Embedded drawing" : "Embedded note"))
       }
       let inner = null
       const enter = part => {
@@ -398,7 +403,7 @@ if (!customElements.get("glint-drawing")) {
           slide = Math.min(slides.length-1,Math.max(0,next))
           this.dataset.slide = slide+1
           counter.textContent = `${slide+1} / ${slides.length}`
-          status.textContent = `Slide ${slide+1} of ${slides.length}: ${slides[slide].title}`
+          status.textContent = [slide+1,slides.length,slides[slide].title].reduce((text,part) => text.replace("{}",() => part),t("Slide {} of {}: {}"))
           previous.setAttribute("aria-disabled",slide===0)
           following.setAttribute("aria-disabled",slide===slides.length-1)
           glide(slides[slide].box)
@@ -446,7 +451,7 @@ if (!customElements.get("glint-drawing")) {
         const label = item && Array.from(item.querySelectorAll("text"),t=>t.textContent).join("\n").trim()
         const home = page ? location.href : this.nextElementSibling?.matches("a.internal") && this.nextElementSibling.href
         const copy = text => navigator.clipboard.writeText(text).then(
-          () => { status.textContent = "Copied" }, () => { status.textContent = "Copy failed" })
+          () => { status.textContent = t("Copied") }, () => { status.textContent = t("Copy failed") })
         menu = document.createElement("div")
         menu.className = "drawing-menu"
         menu.setAttribute("role","menu")
@@ -455,7 +460,7 @@ if (!customElements.get("glint-drawing")) {
           const entry = document.createElement("button")
           entry.type = "button"
           entry.setAttribute("role","menuitem")
-          entry.textContent = name
+          entry.textContent = t(name)
           on(entry,"click",() => { menu.hidePopover(); fn() })
           menu.append(entry)
         }

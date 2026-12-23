@@ -1,3 +1,5 @@
+#[path = "og/drawing.rs"]
+mod drawing;
 #[path = "og/html.rs"]
 mod html;
 #[path = "og_template.rs"]
@@ -6,6 +8,7 @@ use base64::Engine;
 use cosmic_text::{
     Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight, Wrap, fontdb,
 };
+pub(crate) use drawing::thumbnail;
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::webp::WebPEncoder;
 use image::{ColorType, ImageEncoder};
@@ -77,6 +80,9 @@ pub struct OgCardInput {
     pub format: OgImageFormat,
     pub webp_preset: OgWebpPreset,
     pub template: Template,
+    /// Static SVG of a drawing. It takes the place of the text card.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drawing: Option<String>,
 }
 
 #[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -505,6 +511,13 @@ impl OgFontBank {
 
 impl OgWorker {
     pub(crate) fn render_card(&mut self, card: &OgCardInput) -> io::Result<Vec<u8>> {
+        if let Some(pixmap) = card
+            .drawing
+            .as_deref()
+            .and_then(|svg| drawing::render(svg, card.width, card.height))
+        {
+            return encode_image(pixmap.data(), card);
+        }
         let date_width = card
             .date_text
             .as_deref()
@@ -793,6 +806,7 @@ mod tests {
             format: OgImageFormat::Webp,
             webp_preset: OgWebpPreset::Compact,
             template: Template::load(&repo.join("og.yaml"),&serde_json::Value::Null).unwrap(),
+            drawing: None,
         };
 
         let mut worker = bank.worker();
