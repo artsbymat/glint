@@ -1,4 +1,5 @@
 use super::dates::{DateSource, FileDates, GitRepoCache, resolve_file_dates};
+use super::pipeline_md::percent_decode_str;
 use hast_rs::port::SlugIndex;
 use markdown_rs::port::{front_links, normalize_lists};
 use metadata_rs::port::{metadata_fields, read_properties};
@@ -18,6 +19,7 @@ pub struct ParsedDocMeta {
     pub frontmatter: Map<String, Value>,
     pub raw_frontmatter: Map<String, Value>,
     pub bases_file_tags: Vec<String>,
+    pub bases_embeds: Vec<String>,
     pub bases_note_tags: Option<Vec<String>>,
     pub path_slug: String,
     pub slug: String,
@@ -113,6 +115,37 @@ fn strip_non_prose_for_tags(body: &str) -> String {
         i += ch.len_utf8();
     }
     cleaned
+}
+
+/// Targets of `![[file]]` and local `![](file)`, as wikilinks for `file.embeds`.
+fn extract_embeds(body: &str) -> Vec<String> {
+    if !body.contains("![") {
+        return Vec::new();
+    }
+    let prose = strip_non_prose_for_tags(body);
+    let mut found = Vec::new();
+    for part in prose.split("![").skip(1) {
+        let line = part.lines().next().unwrap_or_default();
+        let target = if let Some(rest) = line.strip_prefix('[') {
+            rest.split_once("]]")
+                .map(|(inner, _)| inner.split('|').next().unwrap_or(inner).to_string())
+        } else {
+            line.split_once("](").and_then(|(_, rest)| {
+                let url = match rest.strip_prefix('<') {
+                    Some(rest) => rest.split_once('>')?.0,
+                    None => rest.split([')', ' ']).next()?,
+                };
+                (!url.contains(':') && !url.starts_with("//")).then(|| percent_decode_str(url))
+            })
+        };
+        if let Some(target) = target.filter(|t| !t.trim().is_empty()) {
+            let link = format!("[[{}]]", target.trim());
+            if !found.contains(&link) {
+                found.push(link);
+            }
+        }
+    }
+    found
 }
 
 fn extract_bases_tags(
@@ -352,6 +385,7 @@ pub(super) fn metadata_from_source(
         frontmatter: data,
         raw_frontmatter,
         bases_file_tags,
+        bases_embeds: extract_embeds(body),
         bases_note_tags,
         path_slug: path_slug.clone(),
         slug: path_slug,

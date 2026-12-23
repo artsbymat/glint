@@ -51,14 +51,17 @@ Prefix any wikilink with `!` to embed its content right inside the current note:
 ![[diagram.png|500x300]]
 ![[recording.mp3]]
 ![[demo.mp4]]
+![[demo.mp4|500]]
 ![[handout.pdf]]
+![[handout.pdf#page=3&height=400]]
 ```
 
 Glint supports embedding:
 
 - **Other Markdown notes** (full note, specific `#Heading`, or specific `#^block-id`), with loop protection so recursive embeds don't hang builds.
-- **Images** with optional width (`|500`) or dimensions (`|500x300`).
-- **Audio, video, and PDFs** rendered with native browser players/viewers.
+- **Images** (`.avif`, `.bmp`, `.gif`, `.jpeg`, `.jpg`, `.png`, `.svg`, `.webp`) with optional width (`|500`) or dimensions (`|500x300`).
+- **Audio** (`.3gp`, `.aac`, `.flac`, `.m4a`, `.mp3`, `.oga`, `.ogg`, `.wav`) and **video** (`.mkv`, `.mov`, `.mp4`, `.ogv`, `.webm`) in the browser's player. Playback depends on the codecs that the browser supports. `#t=30` starts at 30 seconds, and a size such as `|500` applies to video.
+- **PDFs** in the browser's viewer. Use `#page=3` to open a page and `#height=400` to set the height in pixels. Some mobile browsers show an open button or only the first page.
 - **`.canvas` boards and `.base` views** (see [[canvas-and-bases|Canvas & Bases]]).
 
 ## Posts from X and Twitter

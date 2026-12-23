@@ -12,3 +12,27 @@ article
   aspect-ratio: 16 / 9;
   height: auto;
 }
+
+article iframe.pdf {
+  width: 100%;
+  height: 600px;
+  border: 1px solid var(--lightgray);
+  border-radius: 5px;
+}
+
+article video {
+  max-width: 100%;
+}
+
+.canvas-node-content:has(> :is(audio, video, iframe.pdf)) {
+  display: flex;
+  align-items: center;
+  padding: 0;
+  overflow: hidden;
+}
+
+.canvas-node-content > :is(video, iframe.pdf) {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}

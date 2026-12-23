@@ -1,3 +1,4 @@
+use super::pipeline_md::media_tag;
 use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveDateTime, TimeZone, Timelike, Utc};
 use paths_rs::port::{simplify_slug, slugify_file_path, slugify_path, transform_link};
 use serde_json::{Map, Value};
@@ -10,6 +11,17 @@ pub enum FilterNode {
     And(Vec<FilterNode>),
     Or(Vec<FilterNode>),
     Not(Vec<FilterNode>),
+}
+
+impl FilterNode {
+    fn reads(&self, property: &str) -> bool {
+        match self {
+            Self::Expr(expr) => expr.contains(property),
+            Self::And(nodes) | Self::Or(nodes) | Self::Not(nodes) => {
+                nodes.iter().any(|node| node.reads(property))
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -95,6 +107,8 @@ pub struct BasesFileRecord {
     pub raw_properties: Map<String, Value>,
     pub unlisted: bool,
     pub is_base_file: bool,
+    /// Media file. A row only when a filter reads `file.ext`.
+    pub is_attachment: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -1526,7 +1540,7 @@ fn eval_global(name: &str, args: Vec<BaseVal>, env: &mut EvalEnv<'_>) -> BaseVal
                 BaseVal::Str(format!("[[{target}]]"))
             }
         }
-        "image" => BaseVal::Image(args.first().map(to_string_val).unwrap_or_default()),
+        "image" => BaseVal::Image(args.first().map(image_source).unwrap_or_default()),
         "icon" => BaseVal::Icon(args.first().map(to_string_val).unwrap_or_default()),
         "html" => BaseVal::Html(args.first().map(to_string_val).unwrap_or_default()),
         "escapeHTML" => BaseVal::Str(html_escape(
@@ -2349,9 +2363,15 @@ fn resolve_bases_entries(
         .find(|(r, _)| r.slug == ctx.owner_slug)
         .map(|(_, (_, fv))| (fv, &fv.properties));
 
+    // Obsidian lists attachments in every base. Published bases would then gain rows
+    // that their authors never saw here, so the base has to select by file type.
+    let attachments = [data.filters.as_ref(), view.and_then(|v| v.filters.as_ref())]
+        .into_iter()
+        .flatten()
+        .any(|filter| filter.reads("file.ext"));
     let mut entries = Vec::new();
     for (rec, fv) in &file_vals {
-        if rec.unlisted {
+        if rec.unlisted || (rec.is_attachment && !attachments) {
             continue;
         }
         let mut env = EvalEnv {
@@ -2733,6 +2753,9 @@ fn render_cell_value(raw: BaseVal, ctx: &BasesRenderContext<'_>, col: Option<&st
         BaseVal::Html(h) => format!(r#"<span class="bases-html">{h}</span>"#),
         BaseVal::Image(raw_src) => {
             let src = resolve_image_src(&raw_src, ctx).0;
+            if src.is_empty() {
+                return r#"<span class="bases-empty-value"></span>"#.into();
+            }
             let lazy = if ctx.lazy_load {
                 r#" loading="lazy""#
             } else {
@@ -2825,6 +2848,13 @@ fn render_cell_value(raw: BaseVal, ctx: &BasesRenderContext<'_>, col: Option<&st
     }
 }
 
+fn image_source(value: &BaseVal) -> String {
+    match value {
+        BaseVal::File(f) => f.path.clone(),
+        other => to_string_val(other),
+    }
+}
+
 fn resolve_image_src(raw: &str, ctx: &BasesRenderContext<'_>) -> (String, bool) {
     let t = raw.trim();
     if t.is_empty() {
@@ -2837,6 +2867,10 @@ fn resolve_image_src(raw: &str, ctx: &BasesRenderContext<'_>) -> (String, bool) 
         return (t.to_string(), true);
     }
     let target = parse_wikilink_simple(t).unwrap_or(t);
+    let external = target.starts_with("//") || target.contains(':');
+    if !external && media_tag(target) != Some("img") && !target.ends_with(".ico") {
+        return (String::new(), false);
+    }
     if parse_wikilink_simple(t).is_none()
         && (t.starts_with("http://")
             || t.starts_with("https://")
@@ -3409,7 +3443,7 @@ fn render_cards_view(
             );
             if gallery || img_prop.is_some() {
                 let raw_img = img_prop
-                    .map(|ip| to_string_val(&resolve_entry_col(ip, e)))
+                    .map(|ip| image_source(&resolve_entry_col(ip, e)))
                     .unwrap_or_default();
                 let (src, is_color) = resolve_image_src(&raw_img, ctx);
                 let mut cover_style = format!("aspect-ratio:1 / {ratio};");
@@ -3521,7 +3555,7 @@ fn render_gallery_view(
     );
     for e in entries {
         let raw_img = img_prop
-            .map(|p| to_string_val(&resolve_entry_col(p, e)))
+            .map(|p| image_source(&resolve_entry_col(p, e)))
             .unwrap_or_default();
         let (src, is_color) = resolve_image_src(&raw_img, ctx);
         out.push_str(r#"<div class="bases-gallery-item"><div class="bases-gallery-image">"#);
@@ -4088,6 +4122,7 @@ views: []
                         .clone(),
                 unlisted: false,
                 is_base_file: false,
+                is_attachment: false,
             },
             BasesFileRecord {
                 slug: "features/bases".into(),
@@ -4112,6 +4147,7 @@ views: []
                         .clone(),
                 unlisted: false,
                 is_base_file: false,
+                is_attachment: false,
             },
         ];
         let slugs = vec!["plugins/basespage".into(), "features/bases".into()];
@@ -4209,6 +4245,7 @@ views:
                 raw_properties: Map::new(),
                 unlisted: false,
                 is_base_file: false,
+                is_attachment: false,
             },
             BasesFileRecord {
                 slug: "blog/post-1".into(),
@@ -4235,6 +4272,7 @@ views:
                 .clone(),
                 unlisted: false,
                 is_base_file: false,
+                is_attachment: false,
             },
         ];
         let slugs = vec!["index".into(), "blog/post-1".into()];
@@ -4304,6 +4342,7 @@ views:
             raw_properties: props.as_object().unwrap().clone(),
             unlisted: false,
             is_base_file: false,
+            is_attachment: false,
         };
         let files = vec![
             make_rec(

@@ -93,6 +93,7 @@ pub struct SiteDoc {
     pub bases_blocks: Vec<String>,
     pub bases_raw_props: Map<String, Value>,
     pub bases_file_tags: Vec<String>,
+    pub bases_embeds: Vec<String>,
     pub size_bytes: Option<u64>,
 }
 
@@ -197,32 +198,7 @@ fn mark_links_recursive(
     if node["type"] == "element" && node["tagName"] == "a" && node["properties"].is_object() {
         let slug = node["properties"]["data-slug"].as_str().map(str::to_string);
         if let Some(target) = slug {
-            let extension = target.rsplit('/').next().unwrap_or(&target);
-            let extension = extension.rsplit_once('.').map(|(_, ext)| ext).unwrap_or("");
-            let attachment = matches!(
-                extension.to_ascii_lowercase().as_str(),
-                "png"
-                    | "jpg"
-                    | "jpeg"
-                    | "gif"
-                    | "bmp"
-                    | "svg"
-                    | "webp"
-                    | "avif"
-                    | "mp4"
-                    | "webm"
-                    | "ogv"
-                    | "mov"
-                    | "mkv"
-                    | "mp3"
-                    | "wav"
-                    | "ogg"
-                    | "oga"
-                    | "aac"
-                    | "flac"
-                    | "m4a"
-                    | "pdf"
-            );
+            let attachment = super::pipeline_md::media_tag(&target).is_some();
             let is_live = live.contains(&target) || live.contains(&format!("{target}/index"));
             let reason = removed.get(&target).cloned();
             let generated =
@@ -888,7 +864,76 @@ fn replace_bases_in_hast(
     Ok(dirty)
 }
 
+/// Published media files as Bases records.
+fn bases_attachments(
+    cfg: &PipelineConfig,
+    content_dir: &Path,
+    all_files: &[String],
+    docs: &[SiteDoc],
+    files: &mut Vec<BasesFileRecord>,
+) -> io::Result<()> {
+    // Do not reveal the names of files that only a protected or unlisted note shows.
+    let mut hidden = HashSet::new();
+    for doc in docs.iter().filter(|doc| doc.encrypted || doc.unlisted) {
+        hidden.extend(doc.outgoing_links.iter().cloned());
+        for embed in &doc.bases_embeds {
+            let target = embed.trim_matches(['[', ']']);
+            let target = target.split('#').next().unwrap_or(target);
+            hidden.insert(
+                slugify_file_path(target.trim_start_matches(['.', '/']).into(), false)
+                    .map_err(io::Error::other)?,
+            );
+        }
+    }
+    for rel in all_files {
+        if super::pipeline_md::media_tag(rel).is_none()
+            || excluded_by(cfg, &Map::new(), rel, &[])?.is_some()
+        {
+            continue;
+        }
+        let slug = slugify_file_path(rel.clone(), false).map_err(io::Error::other)?;
+        if hidden
+            .iter()
+            .any(|h| slug == *h || slug.ends_with(&format!("/{h}")))
+        {
+            continue;
+        }
+        let name = rel.rsplit('/').next().unwrap_or(rel).to_string();
+        let (basename, ext) = name.rsplit_once('.').unwrap_or((&name, ""));
+        let data = fs::metadata(content_dir.join(rel))?;
+        let ms = |time: io::Result<std::time::SystemTime>| {
+            let age = time.ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+            i64::try_from(age.as_millis()).ok()
+        };
+        files.push(BasesFileRecord {
+            slug,
+            title: name.clone(),
+            basename: basename.into(),
+            ext: ext.into(),
+            fullname: name.clone(),
+            path: rel.clone(),
+            folder: rel.rsplit_once('/').map_or("/", |(dir, _)| dir).into(),
+            tags: Vec::new(),
+            links: Vec::new(),
+            embeds: Vec::new(),
+            backlinks: Vec::new(),
+            created_ms: ms(data.created()).or_else(|| ms(data.modified())),
+            modified_ms: ms(data.modified()),
+            size: Some(data.len()),
+            raw_properties: Map::new(),
+            unlisted: false,
+            is_base_file: false,
+            is_attachment: true,
+            name,
+        });
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
 fn resolve_bases_blocks_in_docs(
+    content_dir: &Path,
+    all_files: &[String],
     drawings: Option<&excalidraw::Catalog>,
     cfg: &PipelineConfig,
     docs: &mut [SiteDoc],
@@ -978,7 +1023,11 @@ fn resolve_bases_blocks_in_docs(
             ext: field("ext", ext),
             tags: std::mem::take(&mut doc.bases_file_tags),
             links,
-            embeds: Vec::new(),
+            embeds: if doc.encrypted {
+                Vec::new()
+            } else {
+                doc.bases_embeds.clone()
+            },
             backlinks: backlinks.get(&doc.slug).cloned().unwrap_or_default(),
             created_ms: Some(doc.created_ms),
             modified_ms: Some(doc.modified_ms),
@@ -986,7 +1035,11 @@ fn resolve_bases_blocks_in_docs(
             raw_properties: std::mem::take(&mut doc.bases_raw_props),
             unlisted: doc.unlisted,
             is_base_file: base.is_some(),
+            is_attachment: false,
         });
+    }
+    if !base_pages.is_empty() || !blocks_by_slug.is_empty() {
+        bases_attachments(cfg, content_dir, all_files, docs, &mut files)?;
     }
 
     let mut content_slugs: Vec<String> = docs.iter().map(|d| d.slug.clone()).collect();
@@ -1809,6 +1862,7 @@ fn generate_lists(
                 bases_blocks: Vec::new(),
                 bases_raw_props: Map::new(),
                 bases_file_tags: Vec::new(),
+                bases_embeds: Vec::new(),
                 size_bytes: None,
             });
         }
@@ -1923,6 +1977,7 @@ fn generate_tag_lists(
                 bases_blocks: Vec::new(),
                 bases_raw_props: Map::new(),
                 bases_file_tags: Vec::new(),
+                bases_embeds: Vec::new(),
                 size_bytes: None,
             });
         }
@@ -3217,6 +3272,7 @@ pub(crate) fn build_with_phases(
                 bases_blocks: tr.bases_blocks,
                 bases_raw_props: raw_props,
                 bases_file_tags: meta.bases_file_tags,
+                bases_embeds: meta.bases_embeds,
                 size_bytes,
             };
             Ok((doc, redirect, tree, urls, names))
@@ -3408,6 +3464,8 @@ pub(crate) fn build_with_phases(
     }
     drop((live, removed, targets, known_tags));
     resolve_bases_blocks_in_docs(
+        content_dir,
+        &all_files,
         drawings.as_ref(),
         &cfg,
         &mut docs,

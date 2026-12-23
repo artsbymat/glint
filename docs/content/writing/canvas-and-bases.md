@@ -16,7 +16,7 @@ With `canvas-page` enabled (default), any [JSON Canvas](https://jsoncanvas.org) 
 Supported canvas elements:
 
 - **Text cards** rendered with Markdown.
-- **File nodes** linking to notes, images, and attachments in your site.
+- **File nodes** showing notes, images, audio, video, and PDFs from your site.
 - **Link nodes** pointing to external web pages.
 - **Group nodes** with labels and colors.
 - **Edges** with arrows, labels, and connection styles.
@@ -227,6 +227,24 @@ views:
     mapTiles: https://tiles.openfreemap.org/styles/liberty
     mapTilesDark: https://tiles.openfreemap.org/styles/dark
 ```
+
+### Images and attachments
+
+Bases show images as in Obsidian. Set the `image` of a cards view to a property that holds an attachment link, a URL, or a hex color, or use `image()` in a formula:
+
+```yaml
+formulas:
+  cover: image(file.embeds[0])
+views:
+  - type: cards
+    name: Photos
+    filters: 'file.ext == "jpg"'
+    image: file.file
+```
+
+`file.embeds` lists the files that a note embeds. Audio, video, and PDF files appear as links, because Obsidian does not play them in Bases either.
+
+Obsidian lists every attachment in a base. Glint adds attachments as rows only when a filter uses `file.ext`, so other bases keep listing pages. It leaves out files that a protected or unlisted note embeds.
 
 > [!info] Privacy and filtering rules
 > Bases automatically respect `draft`, `explicit-publish`, and `unlisted` rules. Encrypted notes never expose their content or secrets in Bases views, and `.canvas` or `.base` files linked only from an encrypted note inherit its password protection.

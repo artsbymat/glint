@@ -1,3 +1,4 @@
+use super::super::pipeline_md::media_element;
 use super::*;
 use encrypted::Encryption;
 
@@ -93,6 +94,7 @@ pub(super) fn append(
                 frontmatter: doc.frontmatter.clone(),
                 raw_frontmatter: Map::new(),
                 bases_file_tags: vec![],
+                bases_embeds: vec![],
                 bases_note_tags: None,
                 path_slug: doc.slug.clone(),
                 slug: doc.slug.clone(),
@@ -293,16 +295,11 @@ fn canvas(
             "file" => {
                 if let Some(file) = n["file"].as_str() {
                     let slug = slugify_file_path(file.into(), false).map_err(io::Error::other)?;
-                    let href = html_escape(
-                        &resolve_relative(meta.slug.clone(), slug.clone())
-                            .map_err(io::Error::other)?,
-                    );
-                    let label = html_escape(
-                        file.rsplit('/')
-                            .next()
-                            .unwrap_or(file)
-                            .trim_end_matches(".md"),
-                    );
+                    let url = resolve_relative(meta.slug.clone(), slug.clone())
+                        .map_err(io::Error::other)?;
+                    let href = html_escape(&url);
+                    let name = file.rsplit('/').next().unwrap_or(file);
+                    let label = html_escape(name.trim_end_matches(".md"));
                     if file.rsplit_once('.').is_some_and(|(_, ext)| {
                         matches!(
                             ext.to_ascii_lowercase().as_str(),
@@ -322,7 +319,14 @@ fn canvas(
                         let link = format!(
                             r#"<a href="{href}" class="canvas-file-link internal internal-link">{label}</a>"#
                         );
-                        let body = if let Some(d) = docs
+                        let media = media_element(
+                            &format!("{url}{}", n["subpath"].as_str().unwrap_or("")),
+                            name,
+                            "",
+                        );
+                        let body = if let Some(media) = &media {
+                            hast_to_html(media)
+                        } else if let Some(d) = docs
                             .iter()
                             .find(|d| d.slug == slug && !d.encrypted && !d.unlisted)
                         {
