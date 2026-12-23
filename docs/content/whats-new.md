@@ -4,6 +4,10 @@ description: Recent Glint changes and live examples from the documentation.
 publish: true
 ---
 
+## v0.1.11 · Publish Excalidraw drawings
+
+Enable `obsidian-plugin-excalidraw` to publish local drawings as interactive SVG views. Readers can pan, zoom, follow links to individual elements, and present frames. Glint builds the drawing offline. The browser loads eligible YouTube and website embeds when readers open the drawing. See [[excalidraw|Excalidraw viewer preview]].
+
 ## v0.1.10 · Incremental builds with protected notes
 
 With `--cache-dir`, Glint now reuses unchanged public pages even when your site includes password-protected notes. It reparses and re-encrypts protected notes on every build and omits their source metadata and page summaries from the snapshot. See [[incremental-builds|Incremental builds]].
