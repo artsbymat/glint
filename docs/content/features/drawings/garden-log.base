@@ -1,0 +1,8 @@
+filters:
+  and:
+    - file.hasTag("garden-log")
+views:
+  - type: table
+    name: Garden log
+    order:
+      - file.name

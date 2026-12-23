@@ -8,7 +8,7 @@ tags:
 
 ## Finding and reading notes
 
-- **[[excalidraw|Excalidraw viewer preview]]**. Publish read-only SVG drawings and embed them in notes.
+- **[[excalidraw|Excalidraw viewer preview]]**. Publish read-only SVG drawings and embed them in notes. Try the [[features/drawings/index|interactive gallery]].
 - **[[search-explorer-graph|Search, Explorer & Graph]]**. Full-text search, sidebar folder tree, local & global connection graph, backlinks, and automatic folder/tag pages.
 - **[[navigation-and-reading|Navigation & Reading]]**. Table of contents, breadcrumbs, note properties, recent notes, dark mode, reader mode, hover popovers, SPA navigation, and link prefetching.
 

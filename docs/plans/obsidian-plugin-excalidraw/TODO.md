@@ -32,9 +32,9 @@ Implementation is in progress. Use [SPEC.md](SPEC.md) as the acceptance contract
 
 ## M5 · Runtime and distribution (after M4, Q97–Q117)
 
-- [ ] Bundle reproducibly with notices. Verify lazy loading, deduplication, deterministic builds, dependency invalidation and live reload.
-- [ ] Disable networking and build from cold caches using the distributed executable and local fixtures only. Check DNS and HTTP attempts, external references, thumbnails and local viewing. Record commands and results.
-- [ ] Benchmark 100, 1,000, 5,000, 10,000 and 50,000+ elements plus 50 inline drawings. Record hardware, build time, peak memory, bundle size, initial render, input latency and retained memory after navigation. Tune limits and verify final fidelity.
+- [x] Bundle reproducibly with notices. Verify lazy loading, deduplication, deterministic builds, dependency invalidation and live reload.
+- [x] Disable networking and build from cold caches using the distributed executable and local fixtures only. Check DNS and HTTP attempts, external references, thumbnails and local viewing. Record commands and results.
+- [x] Benchmark 100, 1,000, 5,000, 10,000 and 50,000+ elements plus 50 inline drawings. Record hardware, build time, peak memory, bundle size, initial render, input latency and retained memory after navigation. Tune limits and verify final fidelity.
 
 ## M6 · Release gate (after M5, Q122–Q131)
 
@@ -204,3 +204,39 @@ Moving the comparison into the real page exposed two defects that the earlier is
 - The customization suite checks alias redirects, canonical URLs, tags, folder listings, explicit social images, search content, sitemap, normalized collisions, matching and conflicting exports, Indonesian and English targets, Canvas edges and backlinks on linked notes. Pair equality compares live elements only.
 - Eleven isolated cache scenarios compare the rebuilt output with a clean build at fixed time. They cover nested drawing withdrawal by draft, password, deletion, exclusion or unlisting, draft and password changes to notes, deleted PNG and PDF sources, and draft and password changes to the outer drawing. Encrypted HTML varies by salt. Tests scan for withdrawn text, check unlisted index and feed omissions, and check social card replacement or deletion for PNG and outer drawing changes. The cached SVG input includes resolved images. HTML notes and formulas are omitted from social cards.
 - Both Rust crates passed formatting and tests (146 app tests and 31 plugin tests, one external Shiki corpus test ignored). The interaction, embed, viewer, render, font, offline and incremental cache suites passed. The comparison script passed all six existing reference scenes in both themes using saved upstream exports.
+
+### M5 runtime and distribution checks
+
+Linux x86-64, Ryzen 7 4700U, 8 logical CPUs, 7.1 GiB RAM, Chromium 160.0.8195.19, 1280 × 800. Run from the repository root. SITE is temporary and REF is a working copy of the paired M2 reference directory.
+
+```sh
+cargo build --manifest-path rust/app/Cargo.toml --release --locked
+BIN=rust/app/target/release/glint
+SITE=$(mktemp -d)
+sh rust/excalidraw-offline-test.sh "$BIN"
+node rust/excalidraw-live-test.mjs "$BIN"
+node rust/excalidraw-bench.mjs "$BIN"
+"$BIN" build --no-og -d fixtures/excalidraw/content -c fixtures/excalidraw/glint.config.yaml -o "$SITE"
+for suite in viewer-test interaction-test embed-test test; do
+  node "rust/excalidraw-$suite.mjs" "$SITE"
+done
+node rust/excalidraw-font-test.mjs "$BIN"
+node rust/excalidraw-compare.mjs "$SITE" "$REF"
+```
+
+Two isolated builds with a copied release executable, empty PATH, separate fresh homes, fixed time and local fixtures produced byte-identical sites including WebP cards. Linux seccomp blocked socket creation and libc guards detected no DNS or Internet socket attempts. YouTube and Gist links survived. Browser tests with external requests blocked passed for local drawings, fonts and media. The site shell still references CDN KaTeX and graph libraries. Remote players and websites require connectivity after activation.
+
+The release executable was 42,306,400 bytes. The shared postscript and CSS were 48,726 and 26,632 bytes. The 20 unique font files and four MIT/OFL notices totaled 254,040 bytes and matched the shipped sources. One viewer definition serves every embed. SVG markup still repeats per instance for independent cameras and no-script viewing. The reproducibility check covers site output from one binary.
+
+Live reload propagated a note edit through a drawing to its embedding page and removed draft text. See M4 for clean versus incremental dependency checks. Viewer, touch, SPA, embed and font checks passed. All 12 paired light/dark comparisons passed the existing geometry and pixel tolerances.
+
+| Rectangles | Build ms | Peak RSS KiB | HTML bytes | Load ms | Zoom ms | JS heap delta bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 34 | 22120 | 57621 | 103 | 27 | 1490136 |
+| 1000 | 65 | 25896 | 443457 | 107 | 33 | 1234280 |
+| 5000 | 127 | 45160 | 2167039 | 351 | 33 | 1856240 |
+| 10000 | 252 | 69860 | 4324243 | 572 | 50 | 1838728 |
+| 50100 | 971 | 237404 | 21675639 | 3222 | 218 | 1018564 |
+| 50 × 100 inline | 161 | 42560 | 2178390 | 224 | 34 | 1170588 |
+
+Single release runs without OG. Load and zoom use two animation frames after page load and a scripted zoom click. Heap delta compares a fresh home page with the home page 500 ms after SPA return, after forced GC. It excludes native memory and includes runtime warmup. Every rectangle was present. A 1200 px preload margin activated 3 of 50 viewers initially and the last on scroll. Keep the 100000 parser ceiling for compatibility. Prefer a 10000-element budget for latency-sensitive publishing on comparable hardware. The largest scene still incurred 218 ms zoom latency.

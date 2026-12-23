@@ -6,6 +6,10 @@ tags:
   - features
 ---
 
+Try the [[features/drawings/index|interactive gallery]] or open [[garden.excalidraw|From seed to bloom]] and choose **Present**.
+
+![[garden.excalidraw|interactive|720x320|center]]
+
 The experimental viewer builds local SVG previews directly in Glint. Enable it explicitly in `glint.config.yaml`.
 
 ```yaml
@@ -183,3 +187,11 @@ On multilingual sites, an ambiguous short link prefers a file in the drawing's l
 Search can highlight text inside the drawing. The initial SVG remains visible without JavaScript. Interactive controls require JavaScript.
 
 Set `socialImage` to choose a sharing image. With Open Graph generation enabled, Glint otherwise renders the drawing from its published SVG. Embedded HTML notes and formulas are omitted. Encrypted pages and drawings with an SVG larger than 2 MiB use the standard card. After changing visibility, deploy the rebuilt site with deleted files removed from the destination. An unlisted page remains accessible by direct URL.
+
+## Large pages and offline viewing
+
+Standalone controls start immediately. Inline controls start within 1,200 pixels of the viewport or on focus or pointer input. The SVG is already in the page, so repeated embeds still increase HTML size. For large galleries, link to the full drawing or embed a selection.
+
+For latency-sensitive sites, try `limits.maxElements: 10000` under the plugin settings shown above. This caps accepted input. Split larger drawings before enabling it. The default remains 100,000.
+
+Serve the generated directory locally to view published drawings and bundled fonts without internet access. Remote players, external sites and CDN-backed features such as the site graph may be unavailable offline.
