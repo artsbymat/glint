@@ -4,13 +4,13 @@
 import assert from "node:assert/strict"
 import {readdir, readFile} from "node:fs/promises"
 import {join} from "node:path"
-import {chromium} from "playwright"
+import {launch} from "./excalidraw-browser.mjs"
 import {serve} from "./excalidraw-serve.mjs"
 
 const site = process.argv[2]
 assert.ok(site, "Usage: node rust/excalidraw-interaction-test.mjs SITE")
 const {origin, close} = await serve(site)
-const browser = await chromium.launch()
+const browser = await launch()
 const errors = []
 // Every page gets its own context. Records what it asks the browser to open.
 const open = async (path, options = {}) => {

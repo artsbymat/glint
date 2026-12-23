@@ -1,13 +1,13 @@
 // Build fixtures/excalidraw/content, then pass the output directory.
 // Checks embedded content, fallbacks and what may load before a click.
 import assert from "node:assert/strict"
-import {chromium} from "playwright"
+import {launch} from "./excalidraw-browser.mjs"
 import {serve} from "./excalidraw-serve.mjs"
 
 const site = process.argv[2]
 assert.ok(site, "Usage: node rust/excalidraw-embed-test.mjs SITE")
 const {origin, close} = await serve(site)
-const browser = await chromium.launch()
+const browser = await launch()
 try {
   const errors = []
   // Every page gets its own context, so requests can be told apart.
@@ -73,8 +73,10 @@ try {
       assert.deepEqual(await corners("pdfTurn1"),[.5,blue,red,yellow,green])
       // The ring drawn over the crop stays above it.
       assert.equal(await item(page,"pdfMark1").evaluate(mark => {
-        const {left,top,height} = mark.getBoundingClientRect()
-        return document.elementFromPoint(left+.5,top+height/2)?.closest("[data-element]")?.dataset.element
+        // Sample the stroke itself. Bounding boxes may include the stroke width.
+        const path = mark.querySelector("path")
+        const point = path.getPointAtLength(path.getTotalLength()/2).matrixTransform(path.getScreenCTM())
+        return document.elementFromPoint(point.x,point.y)?.closest("[data-element]")?.dataset.element
       }),"pdfMark1")
       assert.equal(await page.locator("iframe,video,audio").count(),0)
       assert.deepEqual(requests,[],"Nothing external loads before a click")

@@ -4,7 +4,7 @@ import {execFileSync} from "node:child_process"
 import {createHash} from "node:crypto"
 import {mkdir, readFile, writeFile} from "node:fs/promises"
 import {join, resolve} from "node:path"
-import {chromium} from "playwright"
+import {engine, launch} from "./excalidraw-browser.mjs"
 
 const [site, output, flag] = process.argv.slice(2)
 assert.ok(site && output && (!flag || flag === "--export"),
@@ -55,7 +55,7 @@ assert.deepEqual(ref.renderer,pin.renderer)
 // the export. Both drawings sit at the origin at their natural size.
 const viewport = {width:1600,height:1100}
 const origin = "https://fixture.invalid/"
-const browser = await chromium.launch()
+const browser = await launch()
 try {
   const context = await browser.newContext({viewport,deviceScaleFactor:2,reducedMotion:"reduce"})
   await context.route("**/*",async route => {
@@ -180,7 +180,7 @@ try {
       console.log(key,JSON.stringify(metrics))
     }
   }
-  await writeFile(join(output,"results.json"),JSON.stringify({chromium:browser.version(),viewport,results},null,2))
+  await writeFile(join(output,"results.json"),JSON.stringify({[engine]:browser.version(),viewport,results},null,2))
   for (const {key,size,target,geometry,matchedFontChanged,matchedFontAbove2,matchedFontMax} of results) {
     assert.ok(near(size,target,1e-9),key+" viewport")
     assert.ok(geometry,key+" geometry")

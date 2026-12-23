@@ -1,13 +1,13 @@
 // Build fixtures/excalidraw/content, then pass the output directory.
 // Serves the site with its real scripts, including client-side navigation.
 import assert from "node:assert/strict"
-import {chromium} from "playwright"
+import {launch} from "./excalidraw-browser.mjs"
 import {serve} from "./excalidraw-serve.mjs"
 
 const site = process.argv[2]
 assert.ok(site, "Usage: node rust/excalidraw-viewer-test.mjs SITE")
 const {origin, close} = await serve(site)
-const browser = await chromium.launch()
+const browser = await launch()
 try {
   const context = await browser.newContext({viewport:{width:1280,height:800},reducedMotion:"reduce",
     permissions:["clipboard-read","clipboard-write"]})

@@ -1,0 +1,4 @@
+{"type":"excalidraw","elements":[
+  {"type":"text","id":"caption","width":210,"height":30,"text":"Public drawing"},
+  {"type":"embeddable","id":"restricted","y":48,"width":240,"height":100,"link":"[[Private]]"}
+]}

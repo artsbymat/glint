@@ -3,9 +3,9 @@
 import assert from "node:assert/strict"
 import {readFile} from "node:fs/promises"
 import {join} from "node:path"
-import {chromium} from "playwright"
+import {launch} from "./excalidraw-browser.mjs"
 
-const browser = await chromium.launch()
+const browser = await launch()
 try {
   const page = await browser.newPage({deviceScaleFactor: 2})
   const errors = []
@@ -228,8 +228,8 @@ try {
   assert.equal(await root.getAttribute("viewBox"), "-16 -16 412 192")
   const routePath = root.locator('[data-element="route"] path').first()
   const endpoints = await routePath.evaluate(path => {
-    const local = path.getCTM()
-    const inverse = path.ownerSVGElement.getCTM().inverse()
+    const local = path.getScreenCTM()
+    const inverse = path.ownerSVGElement.getScreenCTM().inverse()
     return [0, path.getTotalLength()].map(distance => {
       const p = path.getPointAtLength(distance).matrixTransform(local).matrixTransform(inverse)
       return [Math.round(p.x), Math.round(p.y)]
@@ -267,7 +267,7 @@ try {
   assert.equal(await player.evaluate(v => v.currentTime), position)
   assert.ok(!external.includes("https://example.org/movie.webm"))
   // Other site scripts are blocked above. The viewer must work without them.
-  assert.deepEqual(errors.filter(error => !error.startsWith("Failed to fetch dynamically imported module")),[])
+  assert.deepEqual(errors.filter(error => !/^(Failed to fetch dynamically imported module|error loading dynamically imported module): https:\/\/fixture\.invalid\/static\/scripts\//.test(error)),[])
 } finally {
   await browser.close()
 }
