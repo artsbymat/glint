@@ -123,6 +123,8 @@ Drawings also work inside Canvas, both as cards and inside notes on cards. Canva
 
 YouTube uses its cookie-free address and displays the video thumbnail in its player before playback. Vimeo uses its do-not-track setting. Google Drive, Figma, X, Reddit, Instagram, GIPHY, Val Town and Microsoft Forms use their embed pages. Some websites refuse to load in a frame. Use **Open in new tab** below the frame. Plain `http` pages and GitHub gists stay links. Set `embed.external: false` to keep every external card a link.
 
+For local preview, open the `localhost` URL printed by Glint. YouTube may reject playback for some videos when the preview is opened through `127.0.0.1`.
+
 Formulas need the KaTeX stylesheet that Glint loads from its CDN for math in notes. PDF pages have at most 4 million pixels and follow the attachment exclusion rules.
 
 References inside embedded content follow the same rules. Repeating the same reference in separate elements is supported. Glint stops a branch when it revisits an ancestor or exceeds `embed.maxDepth` (default 8, range 1–32). Failed references normally produce a warning and a placeholder. Use `build.strict` to fail the build.
