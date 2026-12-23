@@ -3,6 +3,15 @@ if (!customElements.get("glint-drawing")) {
   // may reuse an element for another drawing. Leave plain markup behind first.
   let moving = false
   const viewers = () => document.querySelectorAll("glint-drawing")
+  // Standalone drawings use the Canvas frame without a Canvas viewport.
+  document.addEventListener("click", event => {
+    const toggle = event.target.closest?.(".canvas-sidebar-toggle")
+    const frame = toggle?.closest('.page[data-frame="canvas"]')
+    if (!frame?.querySelector(".canvas-stage > .canvas-page > glint-drawing")) return
+    const expanded = frame.classList.toggle("canvas-sidebar-open")
+    toggle.setAttribute("aria-expanded", String(expanded))
+  })
+
   // The build puts the translations before this script. Other languages use English.
   const t = text => {
     const lang = document.documentElement.lang

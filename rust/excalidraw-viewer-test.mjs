@@ -28,6 +28,16 @@ try {
   // Rough strokes extend a little past the saved boxes, hence the tolerance.
   const pair = [404,34,304,112]
 
+  const checkSidebar = async page => {
+    const toggle = page.getByRole("button",{name:"Toggle sidebar"})
+    const frame = page.locator('.page[data-frame="canvas"]')
+    for (const expanded of [true,false]) {
+      await toggle.click()
+      assert.equal(await toggle.getAttribute("aria-expanded"),String(expanded))
+      assert.equal(await frame.evaluate(el => el.classList.contains("canvas-sidebar-open")),expanded)
+    }
+  }
+
   // Standalone: deep links, history and session restoration.
   {
     const page = await open("/slides.excalidraw")
@@ -35,6 +45,7 @@ try {
     const svg = await host.locator(":scope > svg").elementHandle()
     assert.equal(await svg.getAttribute("viewBox"),full)
     assert.ok((await svg.boundingBox()).height > 600,"Standalone drawings fill the page")
+    await checkSidebar(page)
     await page.getByRole("button",{name:"Zoom in"}).click()
     const zoomed = await box(svg)
     await page.locator('a[href$="#^PairOne"]').click()
@@ -228,6 +239,7 @@ try {
     const svg = () => page.$("glint-drawing > svg")
     await reaches(page,await svg(),[406,36,108,108])
     assert.equal(await page.locator(".drawing-controls").count(),1)
+    await checkSidebar(page)
     await page.goBack()
     await page.waitForFunction(() => document.querySelectorAll("glint-drawing").length === 5)
     await page.waitForFunction(() => Math.abs(scrollY-400) < 3)
