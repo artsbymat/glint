@@ -23,7 +23,7 @@ Implementation is in progress. Use [SPEC.md](SPEC.md) as the acceptance contract
 
 - [x] Deliver standalone, inline, partial, static, popover, fullscreen and presentation modes. Verify independent cameras, history, focus, deep links, text copy and scroll restoration. See [viewer progress](#m3-viewer-progress).
 - [x] Cover Markdown, Canvas in both directions, nested drawings, PDF crops and overlays, local media, providers, websites, math, Mermaid and enabled Glint outputs. Verify fallback and activation boundaries. See [embedded content](#m3-embedded-content).
-- [ ] Automate pointer, keyboard, touch, theme, SPA lifecycle and nested interactions with Playwright. Assert no mutations, editing tools or Obsidian app launches including encoded links and new tabs.
+- [x] Automate pointer, keyboard, touch, theme, SPA lifecycle and nested interactions with Playwright. Assert no mutations, editing tools or Obsidian app launches including encoded links and new tabs. See [interaction checks](#m3-interaction-checks).
 
 ## M4 · Site integration (after M3, Q77–Q96)
 
@@ -187,3 +187,13 @@ Moving the comparison into the real page exposed two defects that the earlier is
 - Provider addresses have unit tests. Live providers were not contacted, so playback and their frame policies are unverified.
 - Formulas and Mermaid diagrams are regenerated only when the drawing has no saved picture. Their fonts differ from Obsidian's MathJax and Mermaid output.
 - Not implemented: per-element note styling (`mdProps`), Markdown in Canvas text cards, Canvas edge labels and curves, provider thumbnails and gist frames.
+
+### M3 interaction checks
+
+`node rust/excalidraw-interaction-test.mjs SITE` drives the [launch fixture](../../../fixtures/excalidraw/content/Launch.excalidraw.md) and the other built drawings in Playwright Chromium on Linux.
+
+- Dragging, typing, editing shortcuts, paste and drop leave the SVG unchanged. The viewer stores only the camera and sends no data. The comparison ignores camera, focus and accessibility attributes, and notes that site scripts decorate.
+- Touch input uses synthetic touch points in an emulated phone. A swipe scrolls the page until a tap activates the drawing. Real devices remain untested.
+- Repeated client-side visits keep the number of outside listeners, controls and players constant.
+- Every address in every built drawing is decoded repeatedly and limited to web, mail and telephone schemes. Click, double click, middle click, Control click and the menu open no other application, and new tabs have no opener. Chromium reports attempted navigations through its debugging protocol, so the test does not need an installed handler.
+- The suite detected an altered link, a missing touch activation rule and missing listener cleanup when each was introduced on purpose.

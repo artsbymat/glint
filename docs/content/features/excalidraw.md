@@ -72,7 +72,7 @@ Use a raw `.excalidraw` scene or a Markdown drawing with a JSON or compressed-js
 
 Both `# Drawing` and `## Drawing` headings are recognized. Older files can contain unfenced JSON, an unnamed code fence, or LZ-String base64 after a Drawing heading. A scene must have an elements array. Legacy scenes can omit the top-level type. Each element must have a string type. Glint does not run scripts from drawing files.
 
-Embed the drawing in a note with `![[Flow.excalidraw]]`. Use `![[Flow.excalidraw|static]]` for a preview without controls. Open the dedicated page through the link below the embed. Click an inline drawing before using the wheel, and press Escape to give the wheel back to the page. Drag the background to pan. Use the zoom buttons or the + and - keys. Press 0 to fit the drawing. Each embed has its own camera, which resets on reload. Standalone camera state lasts for the browser session. Hovering a link to a drawing shows a small preview without controls.
+Embed the drawing in a note with `![[Flow.excalidraw]]`. Use `![[Flow.excalidraw|static]]` for a preview without controls. Open the dedicated page through the link below the embed. Click or tap an inline drawing before using the wheel or touch gestures, and press Escape to give the wheel back to the page. Drag the background to pan. Use the zoom buttons or the + and - keys. Press 0 to fit the drawing. Each embed has its own camera, which resets on reload. Standalone camera state lasts for the browser session. Hovering a link to a drawing shows a small preview without controls.
 
 Separate embed modifiers with `|`, in any order.
 
@@ -168,6 +168,8 @@ External HTTP(S) links without embedded credentials are ordinary navigation link
 
 ## Publication
 
-Review generated output before deployment. Treat every visible part of a published drawing as public, including inline images. A selection leaves the full published page accessible. It cannot grant access to an unpublished source. The resolver excludes unlisted and password-protected notes. Inline images without a traceable source inherit the drawing’s visibility. Keep private drawings and attachments outside the published source tree until publication checks for all dependency types are complete. The viewer resolves supported Obsidian open links internally and does not invoke the app.
+Review generated output before deployment. Treat every visible part of a published drawing as public, including inline images. A selection leaves the full published page accessible. It cannot grant access to an unpublished source. The resolver excludes unlisted and password-protected notes. Inline images without a traceable source inherit the drawing’s visibility. Keep private drawings and attachments outside the published source tree until publication checks for all dependency types are complete. Links such as `obsidian://open?file=Note` and `obsidian://advanced-uri?filepath=Note.md` go to the published page. An address that carries a command or other action, or that has no published page, loses its link. The viewer never starts Obsidian.
+
+Notes inside drawings follow the same rules. Glint removes addresses other than `http`, `https`, `mailto` and `tel`, along with scripts, event handlers and forms, and replaces frames with a link. The note's own page keeps your site's normal rules.
 
 Disabling the plugin restores Glint's existing behavior, which can copy raw drawing assets and process drawing Markdown as ordinary notes. Remove such sources from published content before disabling the plugin.

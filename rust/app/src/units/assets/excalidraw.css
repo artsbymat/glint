@@ -223,6 +223,7 @@ glint-drawing[data-slide] > svg :is([data-frame], [data-deck]) { visibility: hid
 .drawing-note > .transclude { margin: 0; padding: 0; border: 0; }
 /* The viewer moves the page or camera until a note or nested drawing is active. */
 glint-drawing[tabindex] .drawing-note:not([data-active]) { overflow: hidden; }
+glint-drawing[data-live] .drawing-note:not([data-active]) { touch-action: none; }
 glint-drawing :is([data-nested], .drawing-note) { outline: none; }
 glint-drawing :is([data-nested], .drawing-note):is([data-active], :focus-visible) { outline: 2px solid #38a; }
 .drawing-math { display: grid; place-content: center; }

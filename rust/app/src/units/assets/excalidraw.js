@@ -177,6 +177,7 @@ if (!customElements.get("glint-drawing")) {
       const activate = active => {
         svg.style.touchAction = active ? "none" : "pan-y"
         svg.style.cursor = active ? "grab" : "zoom-in"
+        this.toggleAttribute("data-live", active)
       }
       const theme = document.createElement("select")
       theme.setAttribute("aria-label", "Drawing theme")
@@ -259,6 +260,7 @@ if (!customElements.get("glint-drawing")) {
         cancelAnimationFrame(frame)
         delete this.dataset.slide
         this.removeAttribute("tabindex")
+        this.removeAttribute("data-live")
         svg.setAttribute("viewBox", initial.join(" "))
         svg.style.cssText = styles
         for (const close of [...opened]) close()
@@ -463,7 +465,8 @@ if (!customElements.get("glint-drawing")) {
           url.hash = "^" + item.dataset.element
           copy(url.href)
         })
-        if (link) add("Open link in new tab",() => window.open(new URL(link.getAttribute("href"),location.href),"_blank","noopener"))
+        const address = link?.hasAttribute("href") && new URL(link.getAttribute("href"),location.href)
+        if (address && /^https?:$/.test(address.protocol)) add("Open link in new tab",() => window.open(address,"_blank","noopener"))
         if (item) add("Zoom to element",() => show([item]))
         add("Fit drawing",() => move(initial))
         if (canEnlarge) add("Fullscreen",toggle)
@@ -506,6 +509,8 @@ if (!customElements.get("glint-drawing")) {
         if (e.button || e.target.closest("video,audio,.drawing-frame")) return
         // The captured pointer sends its click to the drawing, so remember the part.
         press = {part: within(e.target), x: e.clientX, y: e.clientY}
+        // A swipe scrolls the page until a tap activates the viewer.
+        if (e.pointerType === "touch" && !this.hasAttribute("data-live")) return
         if (inner && press.part !== inner) enter(null)
         if (e.target.closest("a,text") || (inner && !parts.get(inner))) return
         if (!inner) this.focus({preventScroll:true})
@@ -516,6 +521,7 @@ if (!customElements.get("glint-drawing")) {
         const part = press?.part
         if (part && part !== inner && !e.defaultPrevented && !e.target.closest("a")
           && Math.hypot(e.clientX-press.x,e.clientY-press.y) < 5) enter(part)
+        else if (!e.target.closest("a") && !this.hasAttribute("data-live")) this.focus({preventScroll:true})
         press = null
       })
       on(svg,"pointermove",e=>{

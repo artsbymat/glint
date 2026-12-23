@@ -4173,6 +4173,201 @@ pub fn canvas_scene(board: &Value, limit: usize) -> Result<Value> {
     Ok(json!({"elements":elements}))
 }
 
+/// Applies the link rules of drawings to the published HTML of a note inside one.
+/// Drops handlers, frames, scripts and unsafe addresses and keeps everything else
+/// byte for byte. `link` maps an app address to a page of the site.
+pub fn safe_html(html: &str, mut link: impl FnMut(&str) -> Option<String>) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(at) = rest.find('<') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        if rest.starts_with("<!--") {
+            // An unclosed comment hides the remainder in browsers too.
+            rest = rest.find("-->").map_or("", |end| &rest[end + 3..]);
+            continue;
+        }
+        let closing = rest.starts_with("</");
+        let start = if closing { 2 } else { 1 };
+        if !rest[start..].starts_with(|c: char| c.is_ascii_alphabetic()) {
+            out.push('<');
+            rest = &rest[1..];
+            continue;
+        }
+        let space = |c: char| c.is_ascii_whitespace() || c == '/';
+        let end = rest[start..]
+            .find(|c: char| space(c) || c == '>')
+            .map_or(rest.len(), |i| start + i);
+        let name = rest[start..end].to_ascii_lowercase();
+        let mut tag = rest[..end].to_owned();
+        let mut source = None;
+        let mut at = end;
+        loop {
+            let gap = at;
+            at += rest[at..].len() - rest[at..].trim_start_matches(space).len();
+            if at >= rest.len() || rest[at..].starts_with('>') {
+                tag.push_str(&rest[gap..at]);
+                break;
+            }
+            // A leading equals sign belongs to the attribute name.
+            let first = rest[at..].chars().next().map_or(0, char::len_utf8);
+            let key_end = rest[at + first..]
+                .find(|c: char| space(c) || matches!(c, '>' | '='))
+                .map_or(rest.len(), |i| at + first + i);
+            let key = rest[at..key_end].to_ascii_lowercase();
+            let after = rest[key_end..].trim_start();
+            let mut value = None;
+            at = key_end;
+            if let Some(after) = after.strip_prefix('=') {
+                let after = after.trim_start();
+                let begin = rest.len() - after.len();
+                let quote = after.chars().next().filter(|c| matches!(c, '"' | '\''));
+                let (from, to, next) = if let Some(quote) = quote {
+                    let to = rest[begin + 1..]
+                        .find(quote)
+                        .map_or(rest.len(), |i| begin + 1 + i);
+                    (begin + 1, to, (to + 1).min(rest.len()))
+                } else {
+                    let to = after
+                        .find(|c: char| c.is_ascii_whitespace() || c == '>')
+                        .map_or(rest.len(), |i| begin + i);
+                    (begin, to, to)
+                };
+                value = Some(&rest[from..to]);
+                at = next;
+            }
+            if key.starts_with("on") || matches!(key.as_str(), "srcdoc" | "action" | "formaction") {
+                continue;
+            }
+            if matches!(
+                key.as_str(),
+                "href" | "xlink:href" | "src" | "poster" | "data" | "to"
+            ) {
+                let raw = value.unwrap_or("");
+                match address(raw) {
+                    Address::Safe => {}
+                    Address::Image if key == "src" || name == "image" => {}
+                    Address::App(url) if key == "href" => {
+                        if let Some(route) = link(&url) {
+                            write!(tag, r#" href="{}""#, esc(&route)).unwrap();
+                        }
+                        continue;
+                    }
+                    _ => continue,
+                }
+                source = Some(raw);
+            }
+            tag.push_str(&rest[gap..at]);
+        }
+        rest = &rest[at..];
+        if let Some(after) = rest.strip_prefix('>') {
+            tag.push('>');
+            rest = after;
+        }
+        match name.as_str() {
+            "script" => {
+                if !closing {
+                    let end = rest.to_ascii_lowercase().find("</script");
+                    rest = end.map_or("", |end| &rest[end..]);
+                }
+            }
+            "iframe" => {
+                // Frames load at once, so offer their address instead.
+                if let Some(source) = source.filter(|_| !closing) {
+                    write!(
+                        out,
+                        r#"<a href="{}" target="_blank" rel="noopener noreferrer">Open embedded page</a>"#,
+                        source.replace('"', "&quot;")
+                    )
+                    .unwrap();
+                }
+            }
+            "object" | "embed" | "meta" | "base" | "link" | "form" => {}
+            "style" if !closing => {
+                let end = rest
+                    .to_ascii_lowercase()
+                    .find("</style")
+                    .unwrap_or(rest.len());
+                out.push_str(&tag);
+                out.push_str(&rest[..end]);
+                rest = &rest[end..];
+            }
+            _ => out.push_str(&tag),
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+enum Address {
+    Safe,
+    Image,
+    App(String),
+    Blocked,
+}
+
+/// Reads an attribute the way browsers do before they look for a scheme.
+fn address(raw: &str) -> Address {
+    let mut url = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(at) = rest.find('&') {
+        url.push_str(&rest[..at]);
+        rest = &rest[at + 1..];
+        let numeric = rest.strip_prefix('#').and_then(|tail| {
+            let (radix, digits) = match tail.strip_prefix(['x', 'X']) {
+                Some(digits) => (16, digits),
+                None => (10, tail),
+            };
+            let end = digits
+                .find(|c: char| !c.is_digit(radix))
+                .unwrap_or(digits.len());
+            let code = u32::from_str_radix(&digits[..end], radix).ok()?;
+            let tail = &digits[end..];
+            Some((
+                char::from_u32(code)?,
+                tail.strip_prefix(';').unwrap_or(tail),
+            ))
+        });
+        let named = [
+            ("amp;", '&'),
+            ("colon;", ':'),
+            ("Tab;", '\t'),
+            ("NewLine;", '\n'),
+            ("sol;", '/'),
+            ("quot;", '"'),
+            ("lt;", '<'),
+            ("gt;", '>'),
+        ];
+        let known = named
+            .iter()
+            .find_map(|(name, c)| Some((*c, rest.strip_prefix(name)?)));
+        if let Some((c, tail)) = numeric.or(known) {
+            url.push(c);
+            rest = tail;
+        } else {
+            url.push('&');
+        }
+    }
+    url.push_str(rest);
+    url.retain(|c| !matches!(c, '\t' | '\n' | '\r'));
+    let url = url.trim_matches(|c: char| c <= ' ');
+    let head = url.split(['/', '?', '#']).next().unwrap_or("");
+    let Some((scheme, _)) = head.split_once(':') else {
+        // An unread entity before the path could still hide a scheme.
+        return if head.contains('&') {
+            Address::Blocked
+        } else {
+            Address::Safe
+        };
+    };
+    match scheme.to_ascii_lowercase().as_str() {
+        "http" | "https" | "mailto" | "tel" => Address::Safe,
+        "data" if url[5..].to_ascii_lowercase().starts_with("image/") => Address::Image,
+        "obsidian" => Address::App(url.to_owned()),
+        _ => Address::Blocked,
+    }
+}
+
 /// Breaks lines at spaces to at most `limit` characters, for `![[note]]{40}`.
 pub fn wrap_text(text: &str, limit: usize) -> String {
     let mut out = String::with_capacity(text.len());
@@ -4960,6 +5155,70 @@ mod tests {
         // The label follows its container and the frame fades its own child.
         assert!(svg.find("\"caption\"") > svg.find("\"triangle\""));
         assert!(svg.contains(r#"stroke-opacity="0.3" fill-opacity="0.3""#));
+    }
+
+    #[test]
+    fn embedded_notes_lose_app_links_handlers_and_frames() {
+        let clean =
+            |html: &str| safe_html(html, |url| url.ends_with("Known").then(|| "/known".into()));
+        for kept in [
+            "<p class='x'>a &lt; b < c <!doctype html></p>",
+            "<a href=\"./n#^a\" data-x=1>n</a><a href=mailto:a@example.com>m</a><br/>",
+            "<img src=\"data:image/png;base64,AA==\" alt=\"a > b\">",
+            "<style>a > b { color: red }</style><input type=\"checkbox\" checked disabled>",
+            "<a href=\"https://example.com/?a=1&amp;next=obsidian%3A%2F%2Fopen\">x</a>",
+        ] {
+            assert_eq!(clean(kept), kept);
+        }
+        assert_eq!(
+            clean("<a class=\"b\" href=\"obsidian://open?file=Known\">k</a>"),
+            "<a class=\"b\" href=\"/known\">k</a>"
+        );
+        for href in [
+            "\"obsidian://open?file=Other\"",
+            "'OBSIDIAN://command'",
+            "obsidian&colon;//open",
+            "\"&#111;bsidian&#x3a;//open\"",
+            "\" java&Tab;script:alert(1)\"",
+            "\"java\nscript:alert(1)\"",
+            "\"file:///etc/hosts\"",
+            "\"data:text/html,x\"",
+            "\"vscode://file\"",
+            "\"&bogus;x\"",
+        ] {
+            assert_eq!(
+                clean(&format!("<a href={href}>x</a>")),
+                "<a>x</a>",
+                "{href}"
+            );
+            assert_eq!(
+                clean(&format!("<a/HREF = {href}>x</a>")),
+                "<a>x</a>",
+                "{href}"
+            );
+        }
+        assert_eq!(
+            clean("<b onclick=\"x('>')\" ONLOAD=y>t</b><script>if (a<b) {}</script>z"),
+            "<b>t</b>z"
+        );
+        assert_eq!(
+            clean("<iframe src=\"https://example.com/a\" srcdoc=\"x\"></iframe>"),
+            r#"<a href="https://example.com/a" target="_blank" rel="noopener noreferrer">Open embedded page</a>"#
+        );
+        assert_eq!(
+            clean("<iframe src=\"javascript:x\"></iframe><!-- <a \" -->"),
+            ""
+        );
+        // Truncated tags end safely.
+        for cut in [
+            "<a href=\"javascript:x",
+            "<a href=",
+            "<a onclick",
+            "<script>x",
+            "<",
+        ] {
+            assert!(!clean(cut).contains("script"), "{cut}");
+        }
     }
 
     #[test]

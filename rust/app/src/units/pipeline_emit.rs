@@ -329,7 +329,11 @@ fn fill_drawing(
         if *used <= 4096
             && replace_bases_in_hast(&mut node, page_slug, env, counter, visited, id_counts)?
         {
-            out.push_str(node["value"].as_str().unwrap_or_default());
+            let filled = node["value"].as_str().unwrap_or_default();
+            match env.drawings {
+                Some(catalog) => out.push_str(&catalog.safe_html(filled)),
+                None => out.push_str(filled),
+            }
         } else {
             out.push_str("Unavailable");
         }
