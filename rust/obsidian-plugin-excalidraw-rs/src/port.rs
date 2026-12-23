@@ -3804,11 +3804,11 @@ pub fn render_with_fonts(
                 }
             }
             "embeddable" | "iframe" if href.is_some() => {
-                // A native SVG link shares the scene transform. Never interpret
-                // vault HTML or contact the destination until explicit activation.
+                // A native SVG link shares the scene transform and provides a static fallback.
                 let url = href.as_deref().unwrap_or_default();
                 let (label, player) = player(url);
                 let scale = num(&el["scale"][0], 1.).clamp(0.1, 10.);
+                let radius = sketch::corner(w.min(h), el);
                 let player = player.map_or_else(String::new, |src| {
                     format!(r#" data-embed="{}" data-scale="{scale}""#, esc(&src))
                 });
@@ -3816,7 +3816,7 @@ pub fn render_with_fonts(
                     .split_once("://")
                     .map_or("", |(_, rest)| rest.split(['/', '?', '#']).next().unwrap());
                 let host: String = host.chars().take((w / 6.) as usize).collect();
-                write!(svg,r##"<rect{player} width="{w}" height="{h}" rx="4" fill="#eef6ff"/><g stroke="none" text-anchor="middle"><text x="{a}" y="{b}" style="fill:#16385c" font-size="14">{label}</text><text x="{a}" y="{}" style="fill:#16385c" font-size="11">{}</text></g>"##,b+18.,esc(&host)).unwrap();
+                write!(svg,r##"<rect{player} width="{w}" height="{h}" rx="{radius}" fill="#eef6ff"/><g stroke="none" text-anchor="middle"><text x="{a}" y="{b}" style="fill:#16385c" font-size="14">{label}</text><text x="{a}" y="{}" style="fill:#16385c" font-size="11">{}</text></g>"##,b+18.,esc(&host)).unwrap();
             }
             "image" => {
                 // Never read URLs or cached containers from the source scene here.

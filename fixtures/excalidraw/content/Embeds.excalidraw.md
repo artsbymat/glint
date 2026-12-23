@@ -551,7 +551,7 @@ m1: $$\frac{a}{b} = \sqrt{x^2 + 1}$$
    "opacity": 100,
    "groupIds": [],
    "frameId": null,
-   "roundness": null,
+   "roundness": {"type": 3},
    "seed": 1,
    "version": 1,
    "versionNonce": 1,
