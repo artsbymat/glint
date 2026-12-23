@@ -19,7 +19,7 @@ try {
       external.push(route.request().url())
       return route.abort()
     }
-    if (/^component-[a-f0-9]+\.css$/.test(file)) {
+    if (/^(?:static\/)?[\w-]+\.css$/.test(file)) {
       return route.fulfill({path:join(process.argv[2],file),contentType:"text/css"})
     }
     if (/^static\/excalidraw\/[A-Za-z]+-Regular(?:-[A-Za-z0-9_-]+)?\.woff2$/.test(file)) {
@@ -31,7 +31,7 @@ try {
       return route.fulfill({path:join(process.argv[2],file),contentType:"video/webm"})
     }
     if (file === "map.excalidraw") return route.fulfill({body:"Destination",contentType:"text/html"})
-    if (!["index.html", "flow.excalidraw.html", "geometry.excalidraw.html", "boundary.excalidraw.html", "visual.excalidraw.html", "fonts.excalidraw.html", "motion.excalidraw.html", "bindings.excalidraw.html"].includes(file)) return route.abort()
+    if (!["index.html", "flow.excalidraw.html", "geometry.excalidraw.html", "boundary.excalidraw.html", "visual.excalidraw.html", "fonts.excalidraw.html", "text.excalidraw.html", "motion.excalidraw.html", "bindings.excalidraw.html"].includes(file)) return route.abort()
     const body = await readFile(join(process.argv[2], file),"utf8")
     assert.doesNotMatch(body,/SENTINEL|obsidian:\/\//)
     await route.fulfill({body,contentType:"text/html"})
@@ -119,6 +119,13 @@ try {
       return document.elementFromPoint(center.x,center.y)?.closest("a") === anchor
     }))
   }
+  // Site rules color and embolden links and text. Drawings keep their own values.
+  assert.deepEqual(await svg.locator("text").evaluateAll(nodes => nodes.map(el => {
+    const {fill,fontWeight} = getComputedStyle(el)
+    const own = el.style.fill || getComputedStyle(el.parentElement).fill
+    return fill===own && fontWeight==="400"
+  }).filter(ok => !ok)),[])
+  assert.equal(await remote.locator("text").evaluate(el => getComputedStyle(el).fill),"rgb(22, 56, 92)")
   await local.focus()
   await page.keyboard.press("Enter")
   await page.waitForURL("https://fixture.invalid/map.excalidraw",{timeout:3000})
@@ -187,6 +194,26 @@ try {
   for (const family of ["Virgil", "Nunito", "Lilita", "ComicShanns", "Assistant"]) {
     assert.ok(loadedFonts.includes("Glint" + family), family)
   }
+  // Only a wider substitute is squeezed into its saved width, at any scale.
+  await page.goto("https://fixture.invalid/text.excalidraw.html")
+  for (const width of [390,800,1600]) {
+    await page.setViewportSize({width,height:900})
+    await page.reload()
+    assert.deepEqual(await root.evaluate(async svg => {
+      await document.fonts.ready
+      await new Promise(resolve => setTimeout(resolve,300))
+      return [...svg.querySelectorAll("text[textLength]")].map(line => line.textContent)
+    }),[])
+  }
+  await root.evaluate(async svg => {
+    const host = svg.parentElement
+    svg.querySelector("text").dataset.lineWidth = "40"
+    host.remove()
+    document.body.append(host)
+  })
+  await page.waitForFunction(() => document.querySelector("glint-drawing text").getAttribute("textLength")==="40")
+  await page.setViewportSize({width:1280,height:720})
+  await page.goto("https://fixture.invalid/fonts.excalidraw.html")
   const adaptive = root.locator('[data-element="adaptive"]')
   const original = root.locator('[data-element="original"]')
   assert.match(await adaptive.locator("image").getAttribute("href"), /^data:image\/svg\+xml;base64,/)

@@ -604,7 +604,7 @@ fn visible(el: &Value) -> bool {
 }
 
 fn placeholder(svg: &mut String, w: f64, h: f64) {
-    write!(svg,r##"<rect width="{w}" height="{h}" stroke-dasharray="4 4"/><text y="16" fill="#555" stroke="none">Unavailable</text>"##).unwrap();
+    write!(svg,r##"<rect width="{w}" height="{h}" stroke-dasharray="4 4"/><text y="16" style="fill:#555" stroke="none">Unavailable</text>"##).unwrap();
 }
 
 // Resolve only catalogued vault paths. Denied entries stay in the index so a
@@ -3610,12 +3610,12 @@ pub fn render_with_fonts(
             {
                 // The SVG anchor also works without JavaScript. Only local video
                 // attachments resolved by the catalog can reach this branch.
-                write!(svg,r##"<rect data-local-video="" width="{w}" height="{h}" rx="6" fill="#18212a" stroke="none"/><text x="{a}" y="{b}" text-anchor="middle" dominant-baseline="middle" fill="#ffffff" stroke="none" font-size="16">▶ Play video</text>"##).unwrap();
+                write!(svg,r##"<rect data-local-video="" width="{w}" height="{h}" rx="6" fill="#18212a" stroke="none"/><text x="{a}" y="{b}" text-anchor="middle" dominant-baseline="middle" style="fill:#ffffff" stroke="none" font-size="16">▶ Play video</text>"##).unwrap();
             }
             "embeddable" | "iframe" if href.is_some() => {
                 // A native SVG link shares the scene transform. Never interpret
                 // vault HTML or contact the destination until explicit navigation.
-                write!(svg,r##"<rect width="{w}" height="{h}" rx="4" fill="#eef6ff"/><text x="{a}" y="{b}" text-anchor="middle" dominant-baseline="middle" fill="#16385c" stroke="none" font-size="14">Open link</text>"##).unwrap();
+                write!(svg,r##"<rect width="{w}" height="{h}" rx="4" fill="#eef6ff"/><text x="{a}" y="{b}" text-anchor="middle" dominant-baseline="middle" style="fill:#16385c" stroke="none" font-size="14">Open link</text>"##).unwrap();
             }
             "image" => {
                 // Never read URLs or cached containers from the source scene here.
