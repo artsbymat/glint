@@ -223,6 +223,7 @@ fn clean_build(
 }
 
 pub(crate) fn run(
+    verbose: bool,
     spec: &ProjectSpec,
     output: &Path,
     root: &Path,
@@ -284,10 +285,12 @@ pub(crate) fn run(
                     None
                 }
             });
-    println!(
-        "Build cache {}",
-        if previous.is_some() { "hit" } else { "miss" }
-    );
+    if verbose || !crate::terminal::out() {
+        println!(
+            "Build cache {}",
+            if previous.is_some() { "hit" } else { "miss" }
+        );
+    }
 
     let next_slot = current.as_ref().is_none_or(|current| !current.slot);
     let next = slot(&root, next_slot);
@@ -354,10 +357,12 @@ pub(crate) fn run(
         return clean_build(spec, output, report, err);
     }
     let stats = result?;
-    println!(
-        "Build cache work: parsed {}, transformed {}, rendered {}",
-        state.parsed, state.transformed, state.rendered
-    );
+    if verbose || !crate::terminal::out() {
+        println!(
+            "Build cache work: parsed {}, transformed {}, rendered {}",
+            state.parsed, state.transformed, state.rendered
+        );
+    }
     let mut outputs = Inventory::new();
     inventory(&stage, Path::new(""), &mut outputs)?;
     prepare_clean_output_dir(spec, output)?;

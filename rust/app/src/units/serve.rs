@@ -497,9 +497,19 @@ pub(crate) fn run_incremental(
                 listen(ws_listener, move |s| upgrade(s, &shared));
                 let shared = site.clone();
                 listen(http_listener, move |s| http(s, &shared));
-                println!(
-                    "Started a Glint server listening at http://{addr}{prefix} (WebSocket port {ws_port})"
-                );
+                if crate::terminal::out() {
+                    crate::terminal::row(
+                        "Local",
+                        crate::terminal::paint("36", format_args!("http://{addr}{prefix}")),
+                    );
+                    if m.get_flag("verbose") {
+                        crate::terminal::row("WebSocket port", ws_port);
+                    }
+                } else {
+                    println!(
+                        "Started a Glint server listening at http://{addr}{prefix} (WebSocket port {ws_port})"
+                    );
+                }
             } else {
                 publish(&site, &stage, None, retained)?;
                 notify(&clients);
@@ -510,7 +520,14 @@ pub(crate) fn run_incremental(
         fs::remove_dir_all(&stage)?;
         if initial {
             result?;
+            if crate::terminal::out() {
+                println!("  Watching for changes. Press Ctrl+C to stop.");
+            }
             initial = false;
+        } else if let Err(error) = result
+            && crate::terminal::err()
+        {
+            eprintln!("    {error}");
         }
     }
 }

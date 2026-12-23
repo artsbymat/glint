@@ -1,6 +1,7 @@
 //! Build status goes to stderr. The spinner owns its line only during the pipeline.
+use crate::terminal as ui;
 use std::{
-    io::{self, IsTerminal, Write},
+    io::{self, Write},
     sync::Mutex,
     sync::mpsc::{self, RecvTimeoutError},
     thread,
@@ -8,7 +9,28 @@ use std::{
 };
 
 pub(crate) fn timed(rebuild: bool, work: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
-    timed_to(io::stderr(), rebuild, work)
+    if !ui::err() {
+        return timed_to(io::stderr(), rebuild, work);
+    }
+    if !rebuild {
+        eprintln!("{}\n", ui::heading());
+    }
+    let start = Instant::now();
+    let result = work();
+    let elapsed = start.elapsed();
+    let action = if rebuild { "Rebuild" } else { "Build" };
+    if result.is_ok() {
+        eprintln!(
+            "  {} {action} complete in {elapsed:.2?}\n",
+            ui::paint("32", "✓")
+        );
+    } else {
+        eprintln!(
+            "  {} {action} failed after {elapsed:.2?}",
+            ui::paint("31", "✗")
+        );
+    }
+    result
 }
 
 fn timed_to(
@@ -44,10 +66,11 @@ fn phase_timing_enabled() -> bool {
 
 pub(crate) fn phases<T>(work: impl FnOnce(&dyn Fn(&'static str)) -> T) -> T {
     let timing = phase_timing_enabled();
-    if !io::stderr().is_terminal() && !timing {
+    let interactive = ui::err();
+    if !interactive && !timing {
         return work(&|_| {});
     }
-    let interactive = io::stderr().is_terminal();
+
     let started = Instant::now();
     let marks = Mutex::new(Vec::<(&'static str, Instant)>::new());
     let record = |phase: &'static str| {
@@ -65,7 +88,7 @@ pub(crate) fn phases<T>(work: impl FnOnce(&dyn Fn(&'static str)) -> T) -> T {
                 let mut phase = "Loading configuration";
                 let mut stderr = io::stderr();
                 for frame in ['|', '/', '-', '\\'].into_iter().cycle() {
-                    let _ = write!(stderr, "\r\x1b[2K{frame} {phase}");
+                    let _ = write!(stderr, "\r\x1b[2K  {frame} {phase}");
                     match rx.recv_timeout(Duration::from_millis(100)) {
                         Ok(next) => phase = next,
                         Err(RecvTimeoutError::Timeout) => (),

@@ -1,3 +1,4 @@
+use crate::terminal as ui;
 use crate::units::{
     embedded,
     pipeline::PipelineConfig,
@@ -13,9 +14,22 @@ use std::process::ExitCode;
 
 mod custom;
 pub fn command() -> Command {
+    use clap::builder::styling::{AnsiColor, Styles};
+    let accent = AnsiColor::Cyan.on_default().bold();
     let cli = Command::new("glint")
+        .styles(
+            Styles::styled()
+                .header(accent)
+                .usage(accent)
+                .literal(AnsiColor::Cyan.on_default()),
+        )
+        .color(if ui::plain() || std::env::var_os("NO_COLOR").is_some() {
+            clap::ColorChoice::Never
+        } else {
+            clap::ColorChoice::Auto
+        })
         .version(env!("CARGO_PKG_VERSION"))
-        .about("Glint static site generator in Rust")
+        .about("Build a website from your Markdown notes")
         .subcommand_required(true)
         .arg_required_else_help(true)
         .subcommand(
@@ -359,18 +373,38 @@ pub fn run_build(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
             &cfg.raw_config,
             spec.config_path.parent(),
         ) {
-            eprintln!("Warning: {warning}");
+            ui::warning(warning);
         }
     }
+    let human = ui::out();
     let report = |out: &Path, stats: &crate::units::pipeline_emit::BuildStats, count: usize| {
-        println!("Parsed {} Markdown", stats.parsed_markdown);
-        println!("Filtered out {} files", stats.filtered_out);
-        println!("Emitted {count} files");
+        if human {
+            if !watching || verbose {
+                ui::row("Markdown files", stats.parsed_markdown);
+                ui::row("Excluded files", stats.filtered_out);
+                ui::row("Generated files", count);
+                ui::row(
+                    "Output",
+                    output.strip_prefix(cwd).unwrap_or(&output).display(),
+                );
+            }
+        } else {
+            println!("Parsed {} Markdown", stats.parsed_markdown);
+            println!("Filtered out {} files", stats.filtered_out);
+            println!("Emitted {count} files");
+        }
         if spec.check_links {
             if stats.broken_links.is_empty() {
                 eprintln!("Broken links: 0");
             } else {
-                eprintln!("Broken links ({}):", stats.broken_links.len());
+                if ui::err() {
+                    ui::warning(format_args!(
+                        "{} broken links. Check the target paths below.",
+                        stats.broken_links.len()
+                    ));
+                } else {
+                    eprintln!("Broken links ({}):", stats.broken_links.len());
+                }
                 for item in &stats.broken_links {
                     match &item.reason {
                         Some(reason) => {
@@ -387,7 +421,10 @@ pub fn run_build(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
                 }
             }
         }
-        if verbose {
+        if verbose && human {
+            ui::row("Config", spec.config_path.display());
+            ui::row("Input", spec.content_dir.display());
+        } else if verbose {
             println!("Config: {}", spec.config_path.display());
             println!("Input: {}", spec.content_dir.display());
             println!("Output: {}", out.display());
@@ -397,7 +434,7 @@ pub fn run_build(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
     if let Some(path) = m.get_one::<String>("cache-dir") {
         let path = absolutize(cwd, path);
         return crate::progress::timed(false, || {
-            crate::units::pipeline_emit::cache::run(&spec, &output, &path, report)
+            crate::units::pipeline_emit::cache::run(verbose, &spec, &output, &path, report)
         });
     }
     let mut cache = (!spec.no_og).then(|| OgCache::new(&output));
@@ -496,6 +533,13 @@ pub fn run_create(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
         b"public/\n.glint-preview-*/\n.glint/\n",
     )?;
 
+    if ui::out() {
+        ui::success("Glint project created");
+        ui::row("Config", config_path.display());
+        ui::row("Content", content_dir.display());
+        ui::row("Preview", ui::paint("36", "glint build --serve"));
+        return Ok(());
+    }
     println!("Initialized Glint project in {}", project_root.display());
     println!("  Config:    {}", config_path.display());
     println!("  Content:   {}", content_dir.display());
@@ -539,6 +583,25 @@ pub fn run_info(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
             "warnings": warnings,
         });
         println!("{}", serde_json::to_string_pretty(&out)?);
+    } else if ui::out() {
+        println!("{}", ui::heading());
+        ui::row(
+            "Platform",
+            format_args!("{} / {}", std::env::consts::OS, std::env::consts::ARCH),
+        );
+        ui::row("Runtime", "Rust (no Node.js required)");
+        if let Some(p) = &cfg_path {
+            ui::row("Config", p.display());
+            ui::row("Active plugins", active_plugins.len());
+            for name in &active_plugins {
+                println!("      - {name}");
+            }
+            for warning in &warnings {
+                ui::warning(warning);
+            }
+        } else {
+            ui::row("Config", "No project found in this directory");
+        }
     } else {
         println!(
             "glint v{} ({}/{}, pure-rust, zero Node.js)",
@@ -609,7 +672,19 @@ where
     match res {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("glint error: {err}");
+            if ui::err() {
+                eprintln!("  {} {err}", ui::paint("31", "Error:"));
+                let message = err.to_string();
+                if message.starts_with("Config file not found:") {
+                    eprintln!("    Use --config <FILE> or run glint create for a new project.");
+                } else if message.starts_with("Content directory not found:") {
+                    eprintln!("    Use --directory <DIR> to select your Markdown folder.");
+                } else if err.kind() == io::ErrorKind::AddrInUse {
+                    eprintln!("    Choose another port with --port or --wsPort.");
+                }
+            } else {
+                eprintln!("glint error: {err}");
+            }
             ExitCode::FAILURE
         }
     }

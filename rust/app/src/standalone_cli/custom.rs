@@ -1,4 +1,5 @@
 use super::*;
+use crate::terminal as ui;
 use crate::units::assets::local::PALETTES;
 use crate::units::assets::local::{check_name, component_names, og_files, og_path, safe_dir};
 use crate::units::pipeline::{glint_defaults, glint_design};
@@ -357,6 +358,15 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
         } else {
             None
         };
+        if ui::out() {
+            println!(
+                "{}",
+                ui::paint(
+                    "1;36",
+                    format_args!("{:<24} {:<10} Status", "Component", "Source")
+                )
+            );
+        }
         for name in names {
             let local = if name == "og" {
                 if let Some(c) = &cfg {
@@ -414,6 +424,9 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
             dir.join("script.js"),
             "// pluginOptions contains the merged YAML options.\ndocument.addEventListener('nav', () => {\n  // Initialize on each page. Register cleanup via window.addCleanup.\n})\n",
         )?;
+        if ui::out() {
+            ui::success(format_args!("Created plugin {name}"));
+        }
         println!("Add under plugins in glint.config.yaml\n  ./plugins/{name}: true");
         return Ok(());
     }
@@ -458,13 +471,13 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
                     }
                 }
 
-                println!("HTML and CSS in {}", dir.display());
+                ui::success(format_args!("HTML and CSS in {}", dir.display()));
                 return Ok(());
             } else {
                 fs::File::create_new(&path)?
                     .write_all(embedded::og_source(glint, "og.yaml").as_bytes())?;
             }
-            println!("Exported {}", path.display());
+            ui::success(format_args!("Exported {}", path.display()));
             return Ok(());
         }
         if og_files(&path)?.is_empty() {
@@ -508,7 +521,10 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
         } else {
             fs::rename(dir, &dest)?;
         }
-        println!("Restored built-in component. Backup at {}", dest.display());
+        ui::success(format_args!(
+            "Restored built-in component. Backup at {}",
+            dest.display()
+        ));
         return Ok(());
     }
     let html = m.get_flag("html");
@@ -525,7 +541,7 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
         safe_dir(&dir)?;
         let path = dir.join("template.html");
         fs::File::create_new(&path)?.write_all(crate::units::markup::source(name).as_bytes())?;
-        println!("Exported {}", path.display());
+        ui::success(format_args!("Exported {}", path.display()));
         return Ok(());
     }
     let mut exports = vec![];
@@ -558,7 +574,7 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
     safe_dir(&dir)?;
     for (path, data) in exports {
         fs::File::create_new(&path)?.write_all(data)?;
-        println!("Exported {}", path.display());
+        ui::success(format_args!("Exported {}", path.display()));
     }
     Ok(())
 }
