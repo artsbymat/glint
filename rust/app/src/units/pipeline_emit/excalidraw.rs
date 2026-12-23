@@ -701,6 +701,7 @@ impl Catalog {
             if !matches!(
                 kind.as_str(),
                 "rectangle"
+                    | "stickynote"
                     | "diamond"
                     | "ellipse"
                     | "frame"

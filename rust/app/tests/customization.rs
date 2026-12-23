@@ -2174,8 +2174,8 @@ fn drawing_custom_fonts_follow_publication_and_override_order() {
     let config = include_str!("../../../fixtures/excalidraw/custom-fonts/glint.config.yaml");
     p.write("glint.config.yaml", config);
     p.write(
-        "content/Type.excalidraw",
-        include_str!("../../../fixtures/excalidraw/custom-fonts/Type.excalidraw"),
+        "content/Type.excalidraw.md",
+        include_str!("../../../fixtures/excalidraw/custom-fonts/Type.excalidraw.md"),
     );
     let faces = p.0.join("content/faces");
     fs::create_dir_all(&faces).unwrap();

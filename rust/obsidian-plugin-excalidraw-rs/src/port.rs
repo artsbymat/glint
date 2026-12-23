@@ -1019,6 +1019,10 @@ fn element_height(el: &Value) -> f64 {
     }
 }
 
+fn midpoint(a: Point, b: Point) -> Point {
+    ((a.0 + b.0) / 2., (a.1 + b.1) / 2.)
+}
+
 fn point_center(points: &[Point]) -> Point {
     let (mut left, mut top) = points[0];
     let (mut right, mut bottom) = (left, top);
@@ -1028,7 +1032,7 @@ fn point_center(points: &[Point]) -> Point {
         right = right.max(x);
         bottom = bottom.max(y);
     }
-    ((left + right) / 2., (top + bottom) / 2.)
+    midpoint((left, top), (right, bottom))
 }
 
 struct Binding<'a> {
@@ -1118,12 +1122,21 @@ impl<'a> Binding<'a> {
 // Cache distances once so many labels cannot rescan a long arrow per label.
 struct ArrowRoute {
     points: Vec<Point>,
+    // The visible path, sampled `stride` times per segment when curved.
+    trace: Vec<Point>,
+    stride: usize,
     lengths: Vec<f64>,
+    ops: Vec<sketch::Op>,
+    bounds: (Point, Point),
     center: Point,
 }
 
 impl ArrowRoute {
-    fn new(el: &Value, raw: &[Value], objects: &std::collections::HashMap<&str, &Value>) -> Self {
+    fn new(
+        el: &Value,
+        raw: &[Value],
+        objects: &std::collections::HashMap<&str, &Value>,
+    ) -> Result<Self> {
         let mut points: Vec<_> = raw.iter().map(xy).collect();
         let last = points.len() - 1;
         let (x, y) = (num(&el["x"], 0.), num(&el["y"], 0.));
@@ -1154,6 +1167,10 @@ impl ArrowRoute {
             ] {
                 let Some(binding) = binding else { continue };
                 let (u, v) = binding.endpoint(target);
+                // Saved endpoints are rounded. Replace only stale ones.
+                if (u - x - points[index].0).hypot(v - y - points[index].1) < 1. {
+                    continue;
+                }
                 points[index] = (u - x, v - y);
                 if el["elbowed"] == true && last > 1 {
                     if horizontal {
@@ -1176,24 +1193,44 @@ impl ArrowRoute {
                 points.insert(1, corner);
             }
         }
-        let center = point_center(&points);
-        let mut lengths = Vec::with_capacity(points.len());
+        let ops = sketch::linear(el, &points, &sketch::Paint::default())?.ops;
+        let bounds = sketch::bounds(&ops, |p| p).unwrap_or((points[0], points[0]));
+        let center = midpoint(bounds.0, bounds.1);
+        let mut trace = vec![points[0]];
+        let mut stride = 1;
+        if sketch::curved(el) {
+            stride = if points.len() < 1024 { 64 } else { 4 };
+            let mut from = points[0];
+            for (a, b, c) in sketch::smooth(&points) {
+                for i in 1..=stride {
+                    let t = i as f64 / stride as f64;
+                    trace.push(sketch::cubic([from, a, b, c], t));
+                }
+                from = c;
+            }
+        } else {
+            trace.extend(&points[1..]);
+        }
+        let mut lengths = Vec::with_capacity(trace.len());
         lengths.push(0.);
-        for pair in points.windows(2) {
+        for pair in trace.windows(2) {
             let [(x, y), (u, v)] = [pair[0], pair[1]];
             lengths.push(lengths.last().unwrap() + (x - u).hypot(y - v));
         }
-        Self {
+        Ok(Self {
             points,
+            trace,
+            stride,
             lengths,
+            ops,
+            bounds,
             center,
-        }
+        })
     }
 
     // Cut the label out of the arrow only. A paper-colored rectangle would
     // hide objects below the arrow and would be wrong on transparent paper.
     fn label_mask(&self, arrow: &Value, labels: &[&Value]) -> Result<String> {
-        use std::hash::{DefaultHasher, Hash, Hasher};
         let angle = num(&arrow["angle"], 0.);
         let mut holes = String::new();
         for label in labels {
@@ -1213,24 +1250,14 @@ impl ArrowRoute {
         }
         // User-space bounds keep horizontal and vertical arrows visible even
         // when their geometric bounding box has zero height or width.
-        let (mut left, mut top) = self.center;
-        for &(x, y) in &self.points {
-            left = left.min(x);
-            top = top.min(y);
-        }
         let padding = 64. + num(&arrow["strokeWidth"], 2.).clamp(0., 100.) * 2.;
-        left -= padding;
-        top -= padding;
+        let (left, top) = (self.bounds.0.0 - padding, self.bounds.0.1 - padding);
         let region = format!(
             r#"x="{left}" y="{top}" width="{}" height="{}""#,
             2. * (self.center.0 - left),
             2. * (self.center.1 - top)
         );
-        // Identical masks may share a fragment across inline copies. Never use
-        // a source element ID, which can recur with different geometry.
-        let mut hash = DefaultHasher::new();
-        (&region, &holes).hash(&mut hash);
-        let id = format!("glint-arrow-{:016x}", hash.finish());
+        let id = fragment_id("arrow", &(&region, &holes));
         Ok(format!(
             r##"<defs><mask id="{id}" maskUnits="userSpaceOnUse" {region}><rect {region} fill="#fff" stroke="none"/>{holes}</mask></defs><g mask="url(#{id})">"##
         ))
@@ -1238,26 +1265,27 @@ impl ArrowRoute {
 
     fn label_center(&self, parent: &Value, position: Option<f64>) -> Point {
         let n = self.points.len();
-        let (i, t) = if let Some(position) = position {
-            let distance = self.lengths[n - 1] * position.clamp(0., 1.);
-            let i = self
-                .lengths
-                .partition_point(|&s| s < distance)
-                .saturating_sub(1);
-            let span = self.lengths[i + 1] - self.lengths[i];
-            (
-                i,
-                if span > 0. {
-                    (distance - self.lengths[i]) / span
-                } else {
-                    0.
-                },
-            )
+        let total = self.lengths[self.lengths.len() - 1];
+        let distance = if let Some(position) = position {
+            total * position.clamp(0., 1.)
+        } else if n % 2 == 0 {
+            let i = (n / 2 - 1) * self.stride;
+            (self.lengths[i] + self.lengths[i + self.stride]) / 2.
         } else {
-            ((n - 1) / 2, if n % 2 == 0 { 0.5 } else { 0. })
+            self.lengths[(n / 2) * self.stride]
         };
-        let (x, y) = self.points[i];
-        let (u, v) = self.points[i + 1];
+        let i = self
+            .lengths
+            .partition_point(|&s| s < distance)
+            .saturating_sub(1);
+        let span = self.lengths[i + 1] - self.lengths[i];
+        let t = if span > 0. {
+            (distance - self.lengths[i]) / span
+        } else {
+            0.
+        };
+        let (x, y) = self.trace[i];
+        let (u, v) = self.trace[i + 1];
         let (px, py) = rotate(
             (x + (u - x) * t, y + (v - y) * t),
             self.center,
@@ -1267,596 +1295,1926 @@ impl ArrowRoute {
     }
 }
 
-fn arrowhead(
-    svg: &mut String,
-    head: &Value,
-    (x, y): Point,
-    ((u, v), length): (Point, f64),
-    stroke: &str,
-    sw: f64,
-    (seed, rough): (u32, f64),
-) {
-    let Some(name) = head.as_str() else { return };
-    if length == 0. {
-        return;
+// Seeded geometry ported from the pinned MIT renderer: sloppy/src, element/src/shape.ts
+// and element/src/bounds.ts. Random draws happen in the same order as upstream,
+// because every later coordinate depends on the number of earlier draws.
+mod sketch {
+    use super::{LIMIT, Point, Result, num, rotate};
+    use serde_json::Value;
+    use std::f64::consts::{FRAC_PI_2, PI, TAU};
+    use std::fmt::Write;
+
+    #[derive(Clone, Copy)]
+    pub enum Op {
+        Move(Point),
+        Line(Point),
+        Curve(Point, Point, Point),
     }
-    let direction = (y - v).atan2(x - u).to_degrees();
-    let paint = if name.ends_with("_outline") {
-        "var(--drawing-paper,white)"
-    } else {
-        stroke
-    };
-    let size = (length / 2.).min(15.);
-    if rough > 0.
-        && matches!(
-            name,
-            "circle" | "circle_outline" | "dot" | "triangle" | "triangle_outline"
-        )
-    {
-        let path = if name.starts_with("triangle") {
-            let point = |angle: f64| {
-                let (sin, cos) = (direction + angle).to_radians().sin_cos();
-                (x - size * cos, y - size * sin)
-            };
-            let mut sample = sketch_samples(seed);
-            let mut path = String::new();
-            for pair in [(x, y), point(-25.), point(25.), (x, y)].windows(2) {
-                sketch_edge(
-                    &mut path,
-                    pair[0],
-                    pair[1],
-                    rough.min(1.),
-                    false,
-                    true,
-                    &mut sample,
-                );
-            }
-            path
+
+    #[derive(Clone, Copy)]
+    pub enum Seg {
+        Line(Point),
+        Curve(Point, Point, Point),
+    }
+
+    pub enum Fill {
+        None,
+        Solid { path: String, evenodd: bool },
+        Hatch(String),
+        // Too many strokes to emit. The caller repeats a compact SVG pattern.
+        Dense(Vec<Point>),
+    }
+
+    pub struct Drawing {
+        pub ops: Vec<Op>,
+        pub fill: Fill,
+    }
+
+    fn lerp(a: Point, b: Point, t: f64) -> Point {
+        (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
+    }
+    fn dist(a: Point, b: Point) -> f64 {
+        (a.0 - b.0).hypot(a.1 - b.1)
+    }
+
+    // Number.toFixed(2) rounds exact ties away from zero, unlike Rust.
+    fn fixed(out: &mut String, v: f64) {
+        let eighths = v * 8.;
+        let v = if eighths.fract() == 0. && eighths % 2. != 0. {
+            v + 0.001_f64.copysign(v)
         } else {
-            let r = ((size + sw - 2.) / 2.).max(0.);
-            sketch_ellipse((x, y), (r, r), seed, rough.min(0.5), false)
+            v
         };
-        let joined = path[1..].replace('M', "L");
-        write!(svg,r#"<path d="M{joined}" fill="{paint}" stroke="none"/><path d="{path}" stroke-dasharray="none" fill="none"/>"#).unwrap();
-        return;
+        let start = out.len();
+        write!(out, "{v:.2}").unwrap();
+        let kept = out[start..]
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .len();
+        out.truncate(start + kept);
+        if &out[start..] == "-0" {
+            out.replace_range(start.., "0");
+        }
     }
-    write!(svg,r#"<g transform="translate({x} {y}) rotate({direction})" stroke-dasharray="none" fill="{paint}">"#).unwrap();
-    match name {
-        "dot" | "circle" | "circle_outline" => {
-            write!(svg, r#"<circle r="{}"/>"#, ((size + sw - 2.) / 2.).max(0.)).unwrap()
-        }
-        "bar" => write!(svg, r#"<path d="M0 -{size}V{size}"/>"#).unwrap(),
-        "cardinality_one"
-        | "cardinality_many"
-        | "cardinality_one_or_many"
-        | "cardinality_zero_or_many"
-        | "cardinality_exactly_one"
-        | "cardinality_zero_or_one"
-        | "crowfoot_one"
-        | "crowfoot_many"
-        | "crowfoot_one_or_many" => {
-            let scale = (length / 40.).min(1.);
-            write!(svg, r#"<g transform="scale({scale})" fill="none">"#).unwrap();
-            if name.ends_with("many") {
-                svg.push_str(r#"<path d="M-1.405 -6.339L-15 0L-1.405 6.339"/>"#);
+
+    fn pair(out: &mut String, p: Point) {
+        fixed(out, p.0);
+        out.push(' ');
+        fixed(out, p.1);
+    }
+
+    pub fn data(ops: &[Op]) -> Result<String> {
+        let mut out = String::new();
+        for op in ops {
+            match *op {
+                Op::Move(p) => {
+                    out.push('M');
+                    pair(&mut out, p);
+                }
+                Op::Line(p) => {
+                    out.push('L');
+                    pair(&mut out, p);
+                }
+                Op::Curve(a, b, c) => {
+                    out.push('C');
+                    pair(&mut out, a);
+                    out.push(' ');
+                    pair(&mut out, b);
+                    out.push(' ');
+                    pair(&mut out, c);
+                }
             }
-            if name.contains("zero_or") {
-                write!(
-                    svg,
-                    r#"<circle cx="-22.5" r="{}" fill="var(--drawing-paper,white)"/>"#,
-                    (13. + sw) * 0.4
+            if out.len() > LIMIT * 2 {
+                return Err("preview too large");
+            }
+        }
+        Ok(out)
+    }
+
+    fn merged(ops: &[Op], close: bool) -> Vec<Op> {
+        ops.iter()
+            .enumerate()
+            .filter_map(|(i, op)| match *op {
+                Op::Move(p) if i > 0 => close.then_some(Op::Line(p)),
+                op => Some(op),
+            })
+            .collect()
+    }
+
+    // Exact extents of the emitted cubic curves, optionally rotated.
+    pub fn bounds(ops: &[Op], map: impl Fn(Point) -> Point) -> Option<(Point, Point)> {
+        let mut low = (f64::INFINITY, f64::INFINITY);
+        let mut high = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+        let mut include = |(x, y): Point| {
+            low = (low.0.min(x), low.1.min(y));
+            high = (high.0.max(x), high.1.max(y));
+        };
+        let mut from = (0., 0.);
+        for op in ops {
+            match *op {
+                Op::Move(p) | Op::Line(p) => from = p,
+                Op::Curve(a, b, c) => {
+                    let (p0, p1, p2, p3) = (map(from), map(a), map(b), map(c));
+                    from = c;
+                    include(p0);
+                    include(p3);
+                    let at = |t: f64| cubic([p0, p1, p2, p3], t);
+                    let roots = |a: f64, b: f64, c: f64, d: f64| {
+                        let (i, j, k) = (b - a, c - b, d - c);
+                        let qa = 3. * i - 6. * j + 3. * k;
+                        let qb = 6. * j - 6. * i;
+                        let qc = 3. * i;
+                        let root = (qb * qb - 4. * qa * qc).sqrt();
+                        if qa == 0. {
+                            [-qc / qb, f64::NAN]
+                        } else {
+                            [(-qb + root) / (2. * qa), (-qb - root) / (2. * qa)]
+                        }
+                    };
+                    for t in roots(p0.0, p1.0, p2.0, p3.0) {
+                        if (0. ..=1.).contains(&t) {
+                            include((at(t).0, p0.1));
+                        }
+                    }
+                    for t in roots(p0.1, p1.1, p2.1, p3.1) {
+                        if (0. ..=1.).contains(&t) {
+                            include((p0.0, at(t).1));
+                        }
+                    }
+                }
+            }
+        }
+        low.0.is_finite().then_some((low, high))
+    }
+
+    fn simplify(points: &[Point], tolerance: f64) -> Vec<Point> {
+        // shortcut: quadratic in the worst case, raise the cap with a spatial index
+        if points.len() < 2 || points.len() > 16384 {
+            return points.to_vec();
+        }
+        let mut out = vec![points[0]];
+        let mut stack = vec![(0, points.len() - 1)];
+        while let Some((start, end)) = stack.pop() {
+            let (a, b) = (points[start], points[end]);
+            let length = (b.0 - a.0).powi(2) + (b.1 - a.1).powi(2);
+            let (mut max, mut index) = (0., start);
+            for (i, &p) in points.iter().enumerate().take(end).skip(start + 1) {
+                let t = if length == 0. {
+                    0.
+                } else {
+                    (((p.0 - a.0) * (b.0 - a.0) + (p.1 - a.1) * (b.1 - a.1)) / length).clamp(0., 1.)
+                };
+                let d = dist(p, lerp(a, b, t));
+                if d > max {
+                    (max, index) = (d, i);
+                }
+            }
+            if max > tolerance {
+                stack.push((index, end));
+                stack.push((start, index));
+            } else {
+                out.push(b);
+            }
+        }
+        out
+    }
+
+    fn flatten(p: [Point; 4], tolerance: f64, out: &mut Vec<Point>) {
+        let [a, b, c, d] = p;
+        let far = |a: f64, b: f64, c: f64, d: f64| {
+            (3. * b - 2. * a - d)
+                .powi(2)
+                .max((3. * c - 2. * d - a).powi(2))
+        };
+        if far(a.0, b.0, c.0, d.0) + far(a.1, b.1, c.1, d.1) < tolerance || out.len() > LIMIT / 64 {
+            if out.last().is_none_or(|&last| dist(last, a) > 1.) {
+                out.push(a);
+            }
+            out.push(d);
+            return;
+        }
+        let (q1, q2, q3) = (lerp(a, b, 0.5), lerp(b, c, 0.5), lerp(c, d, 0.5));
+        let (r1, r2) = (lerp(q1, q2, 0.5), lerp(q2, q3, 0.5));
+        let mid = lerp(r1, r2, 0.5);
+        flatten([a, q1, r1, mid], tolerance, out);
+        flatten([mid, r2, q3, d], tolerance, out);
+    }
+
+    fn catmull(points: &[Point], ops: &mut Vec<Op>) {
+        ops.push(Op::Move(points[1]));
+        for p in points.windows(4) {
+            let handle =
+                |a: Point, b: Point, c: Point| (a.0 + (b.0 - c.0) / 6., a.1 + (b.1 - c.1) / 6.);
+            ops.push(Op::Curve(
+                handle(p[1], p[2], p[0]),
+                handle(p[2], p[1], p[3]),
+                p[2],
+            ));
+        }
+    }
+
+    #[derive(Clone)]
+    pub struct Pen {
+        seed: i32,
+        state: i32,
+        rough: f64,
+        double: bool,
+        preserve: bool,
+    }
+
+    impl Pen {
+        fn new(seed: i32, rough: f64, double: bool, preserve: bool) -> Self {
+            // Upstream treats zero as a request for a nondeterministic seed.
+            let seed = if seed == 0 { 1 } else { seed };
+            Self {
+                seed,
+                state: seed,
+                rough,
+                double,
+                preserve,
+            }
+        }
+        fn next(&mut self) -> f64 {
+            self.state = self.state.wrapping_mul(48271);
+            f64::from(self.state & 0x7fff_ffff) / 2147483648.
+        }
+        fn range(&mut self, min: f64, max: f64) -> f64 {
+            self.rough * (self.next() * (max - min) + min)
+        }
+        fn jitter(&mut self, x: f64) -> f64 {
+            self.range(-x, x)
+        }
+        fn near(&mut self, p: Point, x: f64) -> Point {
+            let u = p.0 + self.jitter(x);
+            (u, p.1 + self.jitter(x))
+        }
+
+        fn edge(&mut self, a: Point, b: Point, overlay: bool, ops: &mut Vec<Op>) {
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let length = (dx * dx + dy * dy).sqrt();
+            let gain = if length < 200. {
+                1.
+            } else if length > 500. {
+                0.4
+            } else {
+                -0.0016668 * length + 1.233334
+            };
+            let mut offset = if 400. > length * length {
+                length / 10.
+            } else {
+                2.
+            };
+            if overlay {
+                offset /= 2.;
+            }
+            let rough = self.rough;
+            let diverge = 0.2 + self.next() * 0.2;
+            self.rough *= gain;
+            let bow = (self.jitter(2. * dy / 200.), self.jitter(-2. * dx / 200.));
+            let end = |pen: &mut Self, p| if pen.preserve { p } else { pen.near(p, offset) };
+            ops.push(Op::Move(end(self, a)));
+            let along = |t: f64| (bow.0 + a.0 + dx * t, bow.1 + a.1 + dy * t);
+            let first = self.near(along(diverge), offset);
+            let second = self.near(along(2. * diverge), offset);
+            let last = end(self, b);
+            ops.push(Op::Curve(first, second, last));
+            self.rough = rough;
+        }
+
+        fn line(&mut self, a: Point, b: Point, ops: &mut Vec<Op>) {
+            self.edge(a, b, false, ops);
+            if self.double {
+                self.edge(a, b, true, ops);
+            }
+        }
+
+        fn polyline(&mut self, points: &[Point], close: bool) -> Vec<Op> {
+            let mut ops = Vec::new();
+            for p in points.windows(2) {
+                self.line(p[0], p[1], &mut ops);
+            }
+            if close && points.len() > 2 {
+                self.line(points[points.len() - 1], points[0], &mut ops);
+            }
+            ops
+        }
+
+        fn curve(&mut self, points: &[Point]) -> Vec<Op> {
+            let mut ops = Vec::new();
+            let mut pass = |pen: &mut Self, offset: f64| {
+                let mut near = vec![pen.near(points[0], offset)];
+                near.extend(points.iter().map(|&p| pen.near(p, offset)));
+                near.push(pen.near(points[points.len() - 1], offset));
+                if points.len() == 1 {
+                    pen.line(near[0], near[1], &mut ops);
+                } else {
+                    catmull(&near, &mut ops);
+                }
+            };
+            pass(self, 1. + self.rough * 0.2);
+            if self.double {
+                let seed = self.seed.wrapping_add(1);
+                let mut second = Self::new(seed, self.rough, self.double, self.preserve);
+                pass(&mut second, 1.5 * (1. + self.rough * 0.22));
+            }
+            ops
+        }
+
+        fn path(&mut self, start: Point, segments: &[Seg]) -> Vec<Op> {
+            let mut ops = Vec::new();
+            let mut from = start;
+            for segment in segments {
+                match *segment {
+                    Seg::Line(p) => {
+                        self.line(from, p, &mut ops);
+                        from = p;
+                    }
+                    Seg::Curve(a, b, c) => {
+                        for (i, offset) in [2., 2.3].into_iter().enumerate() {
+                            if i == 1 && !self.double {
+                                break;
+                            }
+                            let begin = if i == 0 || self.preserve {
+                                from
+                            } else {
+                                self.near(from, 2.)
+                            };
+                            ops.push(Op::Move(begin));
+                            let end = if self.preserve {
+                                c
+                            } else {
+                                self.near(c, offset)
+                            };
+                            let first = self.near(a, offset);
+                            ops.push(Op::Curve(first, self.near(b, offset), end));
+                        }
+                        from = c;
+                    }
+                }
+            }
+            ops
+        }
+
+        fn radii(&mut self, w: f64, h: f64, fit: f64) -> (f64, f64, f64) {
+            let (rx, ry) = (w / 2., h / 2.);
+            let root = (TAU * ((rx * rx + ry * ry) / 2.).sqrt()).sqrt();
+            let steps = (9. / 200_f64.sqrt() * root).max(9.).ceil();
+            let rx = rx + self.jitter(rx * fit);
+            let ry = ry + self.jitter(ry * fit);
+            (rx, ry, TAU / steps)
+        }
+
+        fn ring(
+            &mut self,
+            c: Point,
+            (rx, ry, step): (f64, f64, f64),
+            offset: f64,
+            overlap: f64,
+            ops: &mut Vec<Op>,
+        ) -> Vec<Point> {
+            let at = |angle: f64, scale: f64| {
+                (
+                    c.0 + scale * rx * angle.cos(),
+                    c.1 + scale * ry * angle.sin(),
                 )
-                .unwrap();
+            };
+            let mut all = Vec::new();
+            let mut core = Vec::new();
+            if self.rough == 0. {
+                let step = step / 4.;
+                all.push(at(-step, 1.));
+                let mut angle = 0.;
+                while angle <= TAU {
+                    core.push(at(angle, 1.));
+                    angle += step;
+                }
+                all.extend(&core);
+                all.extend([at(0., 1.), at(step, 1.)]);
+            } else {
+                let start = self.jitter(0.5) - FRAC_PI_2;
+                all.push(self.near(at(start - step, 0.9), offset));
+                let mut angle = start;
+                while angle < TAU + start - 0.01 {
+                    core.push(self.near(at(angle, 1.), offset));
+                    angle += step;
+                }
+                all.extend(&core);
+                for (angle, scale) in [
+                    (start + TAU + overlap * 0.5, 1.),
+                    (start + overlap, 0.98),
+                    (start + overlap * 0.5, 0.9),
+                ] {
+                    all.push(self.near(at(angle, scale), offset));
+                }
             }
-            if name.ends_with("one_or_many") {
-                svg.push_str(r#"<path d="M-13.126 -8.452V8.452"/>"#);
-            }
-            if matches!(
-                name,
-                "cardinality_one" | "crowfoot_one" | "cardinality_exactly_one"
-            ) {
-                svg.push_str(r#"<path d="M-18.126 -8.452V8.452"/>"#);
-            }
-            if matches!(name, "cardinality_zero_or_one" | "cardinality_exactly_one") {
-                svg.push_str(r#"<path d="M-8.126 -8.452V8.452"/>"#);
-            }
-            svg.push_str("</g>");
+            catmull(&all, ops);
+            core
         }
-        _ => {
-            let diamond = matches!(name, "diamond" | "diamond_outline");
-            let triangle = matches!(name, "triangle" | "triangle_outline");
-            let (side, angle) = if diamond {
-                ((length / 4.).min(12.), 25.)
-            } else if triangle {
-                (size, 25.)
-            } else {
-                let side = (length / 2.).min(25.);
-                (side, 20. + 10. * ((25. - side) / 15.).min(1.))
+
+        fn ellipse(&mut self, c: Point, radii: (f64, f64, f64)) -> (Vec<Op>, Vec<Point>) {
+            let mut ops = Vec::new();
+            let max = self.range(0.4, 1.);
+            let overlap = radii.2 * self.range(0.1, max);
+            let core = self.ring(c, radii, 1., overlap, &mut ops);
+            if self.double && self.rough != 0. {
+                self.ring(c, radii, 1.5, 0., &mut ops);
+            }
+            (ops, core)
+        }
+
+        // Independent streams keep the arc stable while its sweep changes.
+        fn stream(&self, stream: u32) -> Self {
+            let mut seed = (self.seed as u32 ^ (stream + 1).wrapping_mul(0x9e37_79b1))
+                .wrapping_mul(0x85eb_ca6b);
+            seed = ((seed ^ (seed >> 15)) >> 1) | 1;
+            Self::new(seed as i32, self.rough, self.double, self.preserve)
+        }
+
+        fn arc(
+            &mut self,
+            c: Point,
+            (rx, ry, step): (f64, f64, f64),
+            (start, sweep): (f64, f64),
+            offset: f64,
+        ) -> (Vec<Op>, Vec<Point>) {
+            let step = if self.rough == 0. { step / 4. } else { step };
+            let mut steps = (sweep / step).floor();
+            let mut rest = sweep / step - steps;
+            if rest < 1e-9 && steps > 0. {
+                steps -= 1.;
+                rest = 1.;
+            }
+            let at = |i: f64| {
+                let (sin, cos) = (start + i * step).sin_cos();
+                (c.0 + rx * cos, c.1 + ry * sin)
             };
-            let (sin, cos) = angle.to_radians().sin_cos();
-            let (dx, dy) = (side * cos, side * sin);
-            let close = if diamond {
-                format!("L-{} 0Z", 2. * dx)
-            } else if triangle {
-                "Z".into()
+            let mut points = vec![self.near(at(-1.), offset)];
+            points.push(if self.preserve {
+                at(0.)
             } else {
-                String::new()
+                self.near(at(0.), offset)
+            });
+            for i in 1..=steps as usize {
+                let (dx, dy) = self.near((0., 0.), offset);
+                let settled = (sweep / step - i as f64).min(1.);
+                let (x, y) = at(i as f64);
+                points.push((x + dx * settled, y + dy * settled));
+            }
+            points.extend([at(steps + 1.), at(steps + 2.)]);
+            let mut ops = Vec::new();
+            catmull(&points, &mut ops);
+            let end = {
+                let (sin, cos) = (start + sweep).sin_cos();
+                (c.0 + rx * cos, c.1 + ry * sin)
             };
-            let fill = if close.is_empty() { "none" } else { paint };
+            let from = points[points.len() - 3];
+            if let Some(Op::Curve(a, b, to)) = ops.pop() {
+                let (p, q, r) = (lerp(from, a, rest), lerp(a, b, rest), lerp(b, to, rest));
+                let (u, v) = (lerp(p, q, rest), lerp(q, r, rest));
+                let cut = lerp(u, v, rest);
+                ops.push(Op::Curve(
+                    p,
+                    (u.0 + end.0 - cut.0, u.1 + end.1 - cut.1),
+                    end,
+                ));
+            }
+            let mut core = points[1..points.len() - 2].to_vec();
+            core.push(end);
+            (ops, core)
+        }
+
+        fn solid(&mut self, points: &[Point]) -> Result<String> {
+            let ops: Vec<_> = points
+                .iter()
+                .enumerate()
+                .map(|(i, &p)| {
+                    let p = self.near(p, 2.);
+                    if i == 0 { Op::Move(p) } else { Op::Line(p) }
+                })
+                .collect();
+            data(&ops)
+        }
+
+        fn hatch(&mut self, area: Vec<Point>, style: &str, gap: f64) -> Result<Fill> {
+            let gap = gap.max(0.1);
+            let double = std::mem::replace(&mut self.double, true);
+            let mut polygon = area.clone();
+            let mut ops = Vec::new();
+            for angle in [49_f64, 139.]
+                .into_iter()
+                .take(if style == "cross-hatch" { 2 } else { 1 })
+            {
+                let step = if self.rough >= 1. && self.next() > 0.7 {
+                    gap
+                } else {
+                    1.
+                };
+                let Some(lines) = scan(&mut polygon, gap, angle, step) else {
+                    self.double = double;
+                    return Ok(Fill::Dense(area));
+                };
+                let (sin, cos) = (PI / 180. * -41.).sin_cos();
+                let shift = (gap * 0.5 * cos, gap * 0.5 * sin);
+                for (a, b) in lines {
+                    if style != "zigzag" {
+                        self.line(a, b, &mut ops);
+                    } else if a != b {
+                        self.line((a.0 - shift.0, a.1 + shift.1), b, &mut ops);
+                        self.line((a.0 + shift.0, a.1 - shift.1), b, &mut ops);
+                    }
+                }
+            }
+            self.double = double;
+            Ok(Fill::Hatch(data(&ops)?))
+        }
+    }
+
+    fn turn(p: &mut Point, degrees: f64) {
+        let (sin, cos) = (PI / 180. * degrees).sin_cos();
+        *p = (p.0 * cos - p.1 * sin, p.0 * sin + p.1 * cos);
+    }
+
+    // Active-edge scanline fill. None means the result would exceed the budget.
+    fn scan(polygon: &mut [Point], gap: f64, angle: f64, step: f64) -> Option<Vec<(Point, Point)>> {
+        struct Edge {
+            top: f64,
+            bottom: f64,
+            x: f64,
+            slope: f64,
+        }
+        polygon.iter_mut().for_each(|p| turn(p, angle));
+        let mut edges: Vec<_> = polygon
+            .iter()
+            .zip(polygon.iter().cycle().skip(1))
+            .filter(|(a, b)| a.1 != b.1)
+            .map(|(a, b)| Edge {
+                top: a.1.min(b.1),
+                bottom: a.1.max(b.1),
+                x: if a.1 < b.1 { a.0 } else { b.0 },
+                slope: (b.0 - a.0) / (b.1 - a.1),
+            })
+            .collect();
+        polygon.iter_mut().for_each(|p| turn(p, -angle));
+        edges.sort_by(|a, b| {
+            a.top
+                .total_cmp(&b.top)
+                .then(a.x.total_cmp(&b.x))
+                .then(a.bottom.total_cmp(&b.bottom))
+        });
+        let mut lines = Vec::new();
+        let mut waiting = edges.into_iter().peekable();
+        let Some(mut y) = waiting.peek().map(|e| e.top) else {
+            return Some(lines);
+        };
+        let mut active: Vec<Edge> = Vec::new();
+        let mut budget = 8_000_000_usize;
+        let mut row = 0_u64;
+        while !active.is_empty() || waiting.peek().is_some() {
+            budget = budget.checked_sub(active.len() + 8)?;
+            while waiting.peek().is_some_and(|e| e.top <= y) {
+                active.extend(waiting.next());
+            }
+            active.retain(|e| e.bottom > y);
+            active.sort_by(|a, b| a.x.total_cmp(&b.x));
+            if step != 1. || row as f64 % gap == 0. {
+                for pair in active.chunks_exact(2) {
+                    let round = |v: f64| (v + 0.5).floor();
+                    let mut a = (round(pair[0].x), y);
+                    let mut b = (round(pair[1].x), y);
+                    turn(&mut a, -angle);
+                    turn(&mut b, -angle);
+                    lines.push((a, b));
+                }
+                if lines.len() > 8192 {
+                    return None;
+                }
+            }
+            y += step;
+            for e in &mut active {
+                e.x += step * e.slope;
+            }
+            row += 1;
+        }
+        Some(lines)
+    }
+
+    #[derive(Clone, Copy, Default)]
+    pub struct Paint<'a> {
+        pub fill: bool,
+        pub style: &'a str,
+        pub width: f64,
+    }
+
+    fn restored(el: &Value, key: &str, default: f64) -> f64 {
+        let v = num(&el[key], default);
+        if v == 0. { default } else { v }
+    }
+
+    pub fn stroke_width(el: &Value) -> f64 {
+        restored(el, "strokeWidth", 2.).clamp(0.1, 100.)
+    }
+
+    fn rounded(el: &Value) -> bool {
+        el["roundness"].is_object() || el["strokeSharpness"] == "round" && el["type"] != "image"
+    }
+
+    pub fn corner(x: f64, el: &Value) -> f64 {
+        if !rounded(el) {
+            0.
+        } else if el["roundness"]["type"] == 3 {
+            (x * 0.25).min(num(&el["roundness"]["value"], 32.).max(0.))
+        } else {
+            x * 0.25
+        }
+    }
+
+    fn pen(el: &Value, w: f64, h: f64, continuous: bool) -> Pen {
+        let raw = num(&el["roughness"], 1.).clamp(0., 10.);
+        let (low, high) = (w.min(h), w.max(h));
+        let kind = el["type"].as_str().unwrap_or("");
+        let keep = low >= 20. && high >= 50.
+            || low >= 15. && rounded(el) && !matches!(kind, "ellipse" | "freedraw" | "arrow")
+            || matches!(kind, "line" | "draw" | "arrow") && high >= 50.;
+        let rough = if keep {
+            raw
+        } else {
+            (raw / if high < 10. { 3. } else { 2. }).min(2.5)
+        };
+        let solid = !matches!(el["strokeStyle"].as_str(), Some("dashed" | "dotted"));
+        let seed = num(&el["seed"], 1.) as i64;
+        let seed = el["seed"].as_i64().unwrap_or(seed) as i32;
+        Pen::new(seed, rough, solid, continuous || raw < 2.)
+    }
+
+    fn closed_path(mut pen: Pen, start: Point, segments: &[Seg], paint: &Paint) -> Result<Drawing> {
+        let ops = pen.path(start, segments);
+        let fill = if !paint.fill {
+            Fill::None
+        } else if paint.style == "solid" {
+            if pen.rough > 0. {
+                pen.rough += 0.8;
+            }
+            pen.double = false;
+            Fill::Solid {
+                path: data(&merged(&pen.path(start, segments), false))?,
+                evenodd: false,
+            }
+        } else {
+            let mut area = vec![start];
+            let mut curves: Vec<Point> = Vec::new();
+            let mut from = start;
+            for segment in segments {
+                match *segment {
+                    Seg::Line(p) => {
+                        area.append(&mut curves);
+                        area.push(p);
+                        from = p;
+                    }
+                    Seg::Curve(a, b, c) => {
+                        flatten([from, a, b, c], 1., &mut curves);
+                        from = c;
+                    }
+                }
+            }
+            area.append(&mut curves);
+            let area = simplify(&area, (1. + pen.rough) / 2.);
+            pen.hatch(area, paint.style, paint.width * 4.)?
+        };
+        Ok(Drawing { ops, fill })
+    }
+
+    fn quadratic(from: Point, control: Point, to: Point) -> Seg {
+        let toward = |p: Point| {
+            (
+                p.0 + 2. * (control.0 - p.0) / 3.,
+                p.1 + 2. * (control.1 - p.1) / 3.,
+            )
+        };
+        Seg::Curve(toward(from), toward(to), to)
+    }
+
+    pub fn rectangle(el: &Value, w: f64, h: f64, paint: &Paint) -> Result<Drawing> {
+        if !rounded(el) {
+            return polygon(
+                pen(el, w, h, false),
+                &[(0., 0.), (w, 0.), (w, h), (0., h)],
+                paint,
+            );
+        }
+        let r = corner(w.min(h), el);
+        let mut segments = Vec::new();
+        for (from, corner, to) in [
+            ((w - r, 0.), (w, 0.), (w, r)),
+            ((w, h - r), (w, h), (w - r, h)),
+            ((r, h), (0., h), (0., h - r)),
+            ((0., r), (0., 0.), (r, 0.)),
+        ] {
+            segments.extend([Seg::Line(from), quadratic(from, corner, to)]);
+        }
+        closed_path(pen(el, w, h, true), (r, 0.), &segments, paint)
+    }
+
+    pub fn diamond(el: &Value, w: f64, h: f64, paint: &Paint) -> Result<Drawing> {
+        let (mx, my) = ((w / 2.).floor() + 1., (h / 2.).floor() + 1.);
+        if !rounded(el) {
+            return polygon(
+                pen(el, w, h, false),
+                &[(mx, 0.), (w, my), (mx, h), (0., my)],
+                paint,
+            );
+        }
+        let (v, u) = (corner(mx, el), corner(my, el));
+        let mut segments = Vec::new();
+        for (from, tip, to) in [
+            ((w - v, my - u), (w, my), (w - v, my + u)),
+            ((mx + v, h - u), (mx, h), (mx - v, h - u)),
+            ((v, my + u), (0., my), (v, my - u)),
+            ((mx - v, u), (mx, 0.), (mx + v, u)),
+        ] {
+            segments.extend([Seg::Line(from), Seg::Curve(tip, tip, to)]);
+        }
+        closed_path(pen(el, w, h, true), (mx + v, u), &segments, paint)
+    }
+
+    fn polygon(mut pen: Pen, points: &[Point], paint: &Paint) -> Result<Drawing> {
+        let ops = pen.polyline(points, true);
+        let fill = if !paint.fill {
+            Fill::None
+        } else if paint.style == "solid" {
+            Fill::Solid {
+                path: pen.solid(points)?,
+                evenodd: true,
+            }
+        } else {
+            pen.hatch(points.to_vec(), paint.style, paint.width * 4.)?
+        };
+        Ok(Drawing { ops, fill })
+    }
+
+    pub fn ellipse(el: &Value, w: f64, h: f64, paint: &Paint) -> Result<Drawing> {
+        let mut pen = pen(el, w, h, false);
+        let c = (w / 2., h / 2.);
+        let arc = |key: &str| el["arc"][key].as_f64().filter(|v| v.is_finite());
+        if let (Some(start), Some(sweep)) = (arc("start"), arc("sweep"))
+            && sweep > 0.
+            && sweep < TAU - 1e-6
+        {
+            let span = (start.rem_euclid(TAU), sweep);
+            let mut stroke = pen.stream(0);
+            let radii = stroke.radii(w, h, 0.);
+            let (mut ops, mut area) = stroke.arc(c, radii, span, 1.);
+            if pen.double && pen.rough != 0. {
+                ops.extend(pen.stream(1).arc(c, radii, span, 1.5).0);
+            }
+            let mut edges = pen.stream(2);
+            edges.double &= pen.rough != 0.;
+            let at = |angle: f64| (c.0 + radii.0 * angle.cos(), c.1 + radii.1 * angle.sin());
+            edges.line(c, at(span.0), &mut ops);
+            edges.line(at(span.0 + sweep), c, &mut ops);
+            let mut inside = pen.stream(3);
+            let fill = if !paint.fill {
+                Fill::None
+            } else if paint.style == "solid" {
+                let mut ops = inside.arc(c, radii, span, 1.).0;
+                ops.push(Op::Line(c));
+                Fill::Solid {
+                    path: data(&ops)?,
+                    evenodd: false,
+                }
+            } else {
+                area.push(c);
+                inside.hatch(area, paint.style, paint.width * 4.)?
+            };
+            return Ok(Drawing { ops, fill });
+        }
+        let radii = pen.radii(w, h, 0.);
+        let (ops, core) = pen.ellipse(c, radii);
+        let fill = if !paint.fill {
+            Fill::None
+        } else if paint.style == "solid" {
+            Fill::Solid {
+                path: data(&pen.ellipse(c, radii).0)?,
+                evenodd: false,
+            }
+        } else {
+            pen.hatch(core, paint.style, paint.width * 4.)?
+        };
+        Ok(Drawing { ops, fill })
+    }
+
+    pub fn loops(points: &[Point]) -> bool {
+        points.len() >= 3 && dist(points[0], points[points.len() - 1]) <= 8.
+    }
+
+    fn curve(mut pen: Pen, points: &[Point], paint: &Paint) -> Result<Drawing> {
+        let ops = pen.curve(points);
+        let fill = if !paint.fill || points.len() < 3 {
+            Fill::None
+        } else if paint.style == "solid" {
+            if pen.rough > 0. {
+                pen.rough += 0.8;
+            }
+            pen.double = false;
+            Fill::Solid {
+                path: data(&merged(&pen.curve(points), false))?,
+                evenodd: true,
+            }
+        } else {
+            let mut area = Vec::new();
+            if let [a, b, c] = *points {
+                flatten([a, b, c, c], 10., &mut area);
+            } else {
+                let mut from = points[0];
+                for (a, b, c) in smooth(points) {
+                    flatten([from, a, b, c], 10., &mut area);
+                    from = c;
+                }
+            }
+            let area = simplify(&area, (1. + pen.rough) / 2.);
+            pen.hatch(area, paint.style, paint.width * 4.)?
+        };
+        Ok(Drawing { ops, fill })
+    }
+
+    // The centerline of a curved path without jitter. Labels follow it.
+    pub fn smooth(points: &[Point]) -> Vec<(Point, Point, Point)> {
+        let mut padded = vec![points[0]];
+        padded.extend(points);
+        padded.push(points[points.len() - 1]);
+        let mut ops = Vec::new();
+        catmull(&padded, &mut ops);
+        ops.into_iter()
+            .filter_map(|op| match op {
+                Op::Curve(a, b, c) => Some((a, b, c)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    pub fn cubic(p: [Point; 4], t: f64) -> Point {
+        let s = 1. - t;
+        let q = |a: f64, b: f64, c: f64, d: f64| {
+            s * s * s * a + 3. * s * s * t * b + 3. * s * t * t * c + t * t * t * d
+        };
+        (
+            q(p[0].0, p[1].0, p[2].0, p[3].0),
+            q(p[0].1, p[1].1, p[2].1, p[3].1),
+        )
+    }
+
+    pub fn curved(el: &Value) -> bool {
+        rounded(el) && el["elbowed"] != true
+    }
+
+    pub fn linear(el: &Value, points: &[Point], paint: &Paint) -> Result<Drawing> {
+        let (mut low, mut high) = (points[0], points[0]);
+        for p in points {
+            low = (low.0.min(p.0), low.1.min(p.1));
+            high = (high.0.max(p.0), high.1.max(p.1));
+        }
+        let elbow = el["type"] == "arrow" && el["elbowed"] == true;
+        let mut pen = pen(el, high.0 - low.0, high.1 - low.1, elbow);
+        let paint = &Paint {
+            fill: paint.fill && el["type"] != "arrow" && loops(points),
+            ..*paint
+        };
+        if elbow {
+            let segments = elbow_path(points);
+            Ok(Drawing {
+                ops: pen.path(points[0], &segments),
+                fill: Fill::None,
+            })
+        } else if rounded(el) {
+            curve(pen, points, paint)
+        } else if paint.fill {
+            polygon(pen, points, paint)
+        } else {
+            Ok(Drawing {
+                ops: pen.polyline(points, false),
+                fill: Fill::None,
+            })
+        }
+    }
+
+    fn elbow_path(route: &[Point]) -> Vec<Seg> {
+        // Skip a sub-pixel jog between two segments with the same heading.
+        let jog = |i: usize| {
+            if i < 2 || i + 2 > route.len() {
+                return false;
+            }
+            let Some(&[a, b, c, d]) = route.get(i - 2..i + 2).and_then(|s| s.first_chunk()) else {
+                return false;
+            };
+            dist(b, c) < 1.
+                && dist(a, b) >= 1.
+                && dist(c, d) >= 1.
+                && (b.0 - a.0) * (d.0 - c.0) + (b.1 - a.1) * (d.1 - c.1) > 0.
+        };
+        let points: Vec<_> = (0..route.len())
+            .filter(|&i| !jog(i) && !jog(i + 1))
+            .map(|i| route[i])
+            .collect();
+        let mut out = Vec::new();
+        for p in points.windows(3) {
+            let (prev, point, next) = (p[0], p[1], p[2]);
+            let radius = 16_f64
+                .min(dist(point, next) / 2.)
+                .min(dist(point, prev) / 2.);
+            let toward = |p: Point, vector: Point| {
+                if vector.0 > vector.1.abs() || vector.0 <= -vector.1.abs() {
+                    let sign = if p.0 < point.0 { -1. } else { 1. };
+                    (point.0 + sign * radius, point.1)
+                } else {
+                    let sign = if p.1 < point.1 { -1. } else { 1. };
+                    (point.0, point.1 + sign * radius)
+                }
+            };
+            let start = toward(prev, (point.0 - prev.0, point.1 - prev.1));
+            let end = toward(next, (next.0 - point.0, next.1 - point.1));
+            out.extend([Seg::Line(start), quadratic(start, point, end)]);
+        }
+        out.push(Seg::Line(points[points.len() - 1]));
+        out
+    }
+
+    pub struct Marker {
+        pub path: String,
+        // None: open strokes. Some(true): filled with the paper color.
+        pub fill: Option<(String, bool)>,
+        pub dashed: bool,
+    }
+
+    fn full_size(name: &str) -> f64 {
+        match name {
+            "arrow" => 25.,
+            "diamond" | "diamond_outline" => 12.,
+            "cardinality_one" => 20.,
+            _ => 15.,
+        }
+    }
+
+    fn spread(name: &str, size: f64) -> f64 {
+        match name {
+            "bar" => 90.,
+            "arrow" => 20. + 10. * ((25. - size) / 15.).clamp(0., 1.),
+            _ => 25.,
+        }
+    }
+
+    // How far a marker may reach when its last segment is too short for it.
+    fn reach(el: &Value, points: &[Point], at_start: bool, marker: &str, part: &str) -> f64 {
+        let n = points.len();
+        if n < 3 {
+            return 0.;
+        }
+        let [tip, joint, prev] = if at_start {
+            [points[0], points[1], points[2]]
+        } else {
+            [points[n - 1], points[n - 2], points[n - 3]]
+        };
+        let (mut length, mut before) = (dist(tip, joint), dist(joint, prev));
+        if length == 0. || before == 0. {
+            return 0.;
+        }
+        if el["elbowed"] == true {
+            let rounding = 16_f64.min(length / 2.).min(before / 2.) / 2.;
+            length -= rounding;
+            before -= rounding;
+        }
+        let dot = (tip.0 - joint.0) * (joint.0 - prev.0) + (tip.1 - joint.1) * (joint.1 - prev.1);
+        let turn = (dot / (length * before)).clamp(-1., 1.).acos();
+        let max = (length + before) / 2.;
+        let curved = curved(el);
+        let width = stroke_width(el);
+        if marker.starts_with("cardinality_") {
+            if curved {
+                return 0.;
+            }
+            let bar = |offset: f64| {
+                let (sin, cos) = 25_f64.to_radians().sin_cos();
+                length / (20. * (offset + cos + sin * (turn / 2.).tan()))
+            };
+            let foot = length / 15.;
+            let circle = (length - (width - 2.) * 0.8 / 2. - width) / (15. * (1.5 + 0.4));
+            let scale = match marker {
+                "cardinality_one" => bar(0.),
+                "cardinality_many" => foot,
+                "cardinality_one_or_many" => foot.min(bar(-0.25)),
+                "cardinality_exactly_one" => bar(-0.5).min(bar(0.)),
+                "cardinality_zero_or_one" => circle.min(bar(-0.5)),
+                _ => foot.min(circle),
+            };
+            return full_size(part) * scale.min(1.);
+        }
+        let clear = |degrees: f64, gap: f64| {
+            let angle = degrees.to_radians();
+            if turn <= angle {
+                f64::INFINITY
+            } else {
+                (length * turn.sin() - gap) / (turn - angle).sin()
+            }
+        };
+        match part {
+            "circle" | "circle_outline" => max,
+            _ if curved => 0.,
+            "bar" => max.min(length / (turn / 2.).tan()),
+            "diamond" | "diamond_outline" => length / 2.,
+            "triangle" | "triangle_outline" => max.min(clear(25., 0.)),
+            "arrow" => max
+                .min(12.5)
+                .min(clear(spread("arrow", 12.5), width))
+                .min(clear(30., width)),
+            _ => 0.,
+        }
+    }
+
+    pub fn arrowhead(
+        el: &Value,
+        points: &[Point],
+        ops: &[Op],
+        at_start: bool,
+    ) -> Result<Vec<Marker>> {
+        let head = &el[if at_start {
+            "startArrowhead"
+        } else {
+            "endArrowhead"
+        }];
+        let absent = !at_start && el.get("endArrowhead").is_none();
+        let name = match head.as_str() {
+            None if absent => "arrow",
+            None => return Ok(Vec::new()),
+            Some("dot") => "circle",
+            Some("crowfoot_one") => "cardinality_one",
+            Some("crowfoot_many") => "cardinality_many",
+            Some("crowfoot_one_or_many") => "cardinality_one_or_many",
+            Some(name) => name,
+        };
+        let index = if at_start {
+            1
+        } else {
+            ops.len().saturating_sub(1)
+        };
+        let Some(&Op::Curve(p1, p2, p3)) = ops.get(index) else {
+            return Ok(Vec::new());
+        };
+        let p0 = match ops[index - 1] {
+            Op::Move(p) | Op::Line(p) | Op::Curve(_, _, p) => p,
+        };
+        let tip = if at_start { p0 } else { p3 };
+        let near = |a: f64, b: f64, c: f64, d: f64| {
+            0.343 * d + 3. * 0.3 * 0.49 * c + 3. * 0.09 * 0.7 * b + a * 0.027
+        };
+        let back = (near(p0.0, p1.0, p2.0, p3.0), near(p0.1, p1.1, p2.1, p3.1));
+        let run = dist(tip, back);
+        if run == 0. {
+            return Ok(Vec::new());
+        }
+        let n = ((tip.0 - back.0) / run, (tip.1 - back.1) / run);
+        let next = if at_start {
+            points[1]
+        } else {
+            points[points.len() - 2]
+        };
+        let end = if at_start {
+            points[0]
+        } else {
+            points[points.len() - 1]
+        };
+        let length = dist(end, next);
+        let width = stroke_width(el);
+
+        let place = |part: &str, offset: f64| {
+            let size = full_size(part);
+            let share = if part.starts_with("diamond") {
+                0.25
+            } else {
+                0.5
+            };
+            let mut actual = size.min(length * share);
+            if actual < size {
+                actual = size.min(actual.max(reach(el, points, at_start, name, part)));
+            }
+            let t = (tip.0 - n.0 * actual * offset, tip.1 - n.1 * actual * offset);
+            (t, (t.0 - n.0 * actual, t.1 - n.1 * actual), actual)
+        };
+        let (w, h) = {
+            let xs = points.iter().map(|p| p.0);
+            let ys = points.iter().map(|p| p.1);
+            (
+                xs.clone().fold(f64::MIN, f64::max) - xs.fold(f64::MAX, f64::min),
+                ys.clone().fold(f64::MIN, f64::max) - ys.fold(f64::MAX, f64::min),
+            )
+        };
+        let base = pen(el, w, h, false);
+        let mut out = Vec::new();
+        let lines = |out: &mut Vec<Marker>, list: &[(Point, Point)]| -> Result<()> {
+            for &(a, b) in list {
+                let mut pen = base.clone();
+                pen.rough = pen.rough.min(1.);
+                let mut ops = Vec::new();
+                pen.line(a, b, &mut ops);
+                out.push(Marker {
+                    path: data(&ops)?,
+                    fill: None,
+                    dashed: true,
+                });
+            }
+            Ok(())
+        };
+        let outline = |out: &mut Vec<Marker>, ops: Vec<Op>, paper: bool| -> Result<()> {
+            out.push(Marker {
+                path: data(&ops)?,
+                fill: Some((data(&merged(&ops, true))?, paper)),
+                dashed: false,
+            });
+            Ok(())
+        };
+        let circle = |out: &mut Vec<Marker>, offset: f64, scale: f64, paper: bool| {
+            let (t, s, _) = place("circle", offset);
+            let diameter = ((dist(t, s) + width - 2.) * scale).max(0.);
+            let mut pen = base.clone();
+            pen.rough = pen.rough.min(0.5);
+            pen.double = false;
+            let radii = pen.radii(diameter, diameter, 0.05);
+            let ops = pen.ellipse(t, radii).0;
+            outline(out, ops, paper)
+        };
+        let sides = |part: &str, offset: f64| {
+            let (t, s, size) = place(part, offset);
+            let angle = spread(part, size).to_radians();
+            (t, rotate(s, t, -angle), rotate(s, t, angle), size)
+        };
+        let bar = |out: &mut Vec<Marker>, offset: f64| {
+            let (_, a, b, _) = sides("cardinality_one", offset);
+            lines(out, &[(a, b)])
+        };
+        let foot = |out: &mut Vec<Marker>| {
+            let (t, s, size) = place("cardinality_many", 0.);
+            let angle = spread("cardinality_many", size).to_radians();
+            lines(out, &[(rotate(t, s, -angle), s), (rotate(t, s, angle), s)])
+        };
+        match name {
+            "circle" | "circle_outline" => circle(&mut out, 0., 1., name != "circle")?,
+            "triangle" | "triangle_outline" | "diamond" | "diamond_outline" => {
+                let (t, a, b, size) = sides(name, 0.);
+                let mut points = vec![t, a];
+                if name.starts_with("diamond") {
+                    let direction = (next.1 - t.1).atan2(next.0 - t.0);
+                    points.push(rotate((t.0 + size * 2., t.1), t, direction));
+                }
+                points.push(b);
+                let mut pen = base.clone();
+                pen.rough = pen.rough.min(1.);
+                pen.double = false;
+                pen.preserve = true;
+                let ops = pen.polyline(&points, true);
+                outline(&mut out, ops, name.ends_with("_outline"))?;
+            }
+            "cardinality_one" => bar(&mut out, 0.)?,
+            "cardinality_many" => foot(&mut out)?,
+            "cardinality_one_or_many" => {
+                foot(&mut out)?;
+                bar(&mut out, -0.25)?;
+            }
+            "cardinality_exactly_one" => {
+                bar(&mut out, -0.5)?;
+                bar(&mut out, 0.)?;
+            }
+            "cardinality_zero_or_one" => {
+                circle(&mut out, 1.5, 0.8, true)?;
+                bar(&mut out, -0.5)?;
+            }
+            "cardinality_zero_or_many" => {
+                foot(&mut out)?;
+                circle(&mut out, 1.5, 0.8, true)?;
+            }
+            _ => {
+                let (t, a, b, _) = sides(name, 0.);
+                lines(&mut out, &[(a, t), (b, t)])?;
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn freedraw_fill(el: &Value, points: &[Point], paint: &Paint) -> Result<Fill> {
+        if !paint.fill || !loops(points) {
+            return Ok(Fill::None);
+        }
+        let size = |key: &str| num(&el[key], 0.).abs();
+        let mut pen = pen(el, size("width"), size("height"), false);
+        let center = simplify(points, 0.75);
+        if let [a, b] = center[..] {
+            pen.curve(&[a, b]);
+            return Ok(Fill::None);
+        }
+        Ok(curve(pen, &center, paint)?.fill)
+    }
+
+    // Truncate decimal text, as the upstream exporter does.
+    fn cut(out: &mut String, v: f64) {
+        let start = out.len();
+        write!(out, "{v}").unwrap();
+        if let Some(dot) = out[start..].find('.') {
+            out.truncate((start + dot + 3).min(out.len()));
+        }
+    }
+
+    pub fn ink(el: &Value, points: &[Point]) -> Result<String> {
+        let outline = if el["strokeOptions"]["variability"] == "constant"
+            && !el["customData"]["strokeOptions"].is_object()
+        {
+            laser(el, points)
+        } else {
+            freehand(el, points)
+        };
+        let mut out = String::new();
+        let Some(&first) = outline.first() else {
+            return Ok(out);
+        };
+        let mut push = |prefix: char, p: Point| {
+            out.push(prefix);
+            cut(&mut out, p.0);
+            out.push(' ');
+            cut(&mut out, p.1);
+            out.len() < LIMIT * 2
+        };
+        push('M', first);
+        for (i, &p) in outline.iter().enumerate() {
+            let q = outline[(i + 1) % outline.len()];
+            push(if i == 0 { 'Q' } else { ' ' }, p);
+            if !push(' ', ((p.0 + q.0) / 2., (p.1 + q.1) / 2.)) {
+                return Err("preview too large");
+            }
+        }
+        push('L', first);
+        out.push('Z');
+        Ok(out)
+    }
+
+    fn easing(name: &str, x: f64) -> f64 {
+        let bounce = |mut x: f64| {
+            let (n, d) = (7.5625, 2.75);
+            let add = if x < 1. / d {
+                0.
+            } else if x < 2. / d {
+                x -= 1.5 / d;
+                0.75
+            } else if x < 2.5 / d {
+                x -= 2.25 / d;
+                0.9375
+            } else {
+                x -= 2.625 / d;
+                0.984375
+            };
+            n * x * x + add
+        };
+        let (c1, c4, c5) = (1.70158, TAU / 3., TAU / 4.5);
+        let c2 = c1 * 1.525;
+        let power = |family: &str| match family {
+            "Quad" => 2,
+            "Cubic" => 3,
+            "Quart" => 4,
+            "Quint" => 5,
+            _ => 1,
+        };
+        let split = name
+            .strip_prefix("easeInOut")
+            .map(|f| (2, f))
+            .or_else(|| name.strip_prefix("easeIn").map(|f| (0, f)))
+            .or_else(|| name.strip_prefix("easeOut").map(|f| (1, f)));
+        let Some((phase, family)) = split else {
+            return x;
+        };
+        match (phase, family) {
+            (0, "Sine") => 1. - (x * FRAC_PI_2).cos(),
+            (1, "Sine") => (x * FRAC_PI_2).sin(),
+            (_, "Sine") => -((PI * x).cos() - 1.) / 2.,
+            (_, "Expo" | "Elastic") if x == 0. => 0.,
+            (_, "Expo" | "Elastic") if x == 1. => 1.,
+            (0, "Expo") => 2_f64.powf(10. * x - 10.),
+            (1, "Expo") => 1. - 2_f64.powf(-10. * x),
+            (_, "Expo") if x < 0.5 => 2_f64.powf(20. * x - 10.) / 2.,
+            (_, "Expo") => (2. - 2_f64.powf(-20. * x + 10.)) / 2.,
+            (0, "Circ") => 1. - (1. - x * x).sqrt(),
+            (1, "Circ") => (1. - (x - 1.).powi(2)).sqrt(),
+            (_, "Circ") if x < 0.5 => (1. - (1. - (2. * x).powi(2)).sqrt()) / 2.,
+            (_, "Circ") => ((1. - (-2. * x + 2.).powi(2)).sqrt() + 1.) / 2.,
+            (0, "Back") => (c1 + 1.) * x * x * x - c1 * x * x,
+            (1, "Back") => 1. + (c1 + 1.) * (x - 1.).powi(3) + c1 * (x - 1.).powi(2),
+            (_, "Back") if x < 0.5 => (2. * x).powi(2) * ((c2 + 1.) * 2. * x - c2) / 2.,
+            (_, "Back") => ((2. * x - 2.).powi(2) * ((c2 + 1.) * (x * 2. - 2.) + c2) + 2.) / 2.,
+            (0, "Elastic") => -2_f64.powf(10. * x - 10.) * ((x * 10. - 10.75) * c4).sin(),
+            (1, "Elastic") => 2_f64.powf(-10. * x) * ((x * 10. - 0.75) * c4).sin() + 1.,
+            (_, "Elastic") if x < 0.5 => {
+                -(2_f64.powf(20. * x - 10.) * ((20. * x - 11.125) * c5).sin()) / 2.
+            }
+            (_, "Elastic") => {
+                2_f64.powf(-20. * x + 10.) * ((20. * x - 11.125) * c5).sin() / 2. + 1.
+            }
+            (0, "Bounce") => 1. - bounce(1. - x),
+            (1, "Bounce") => bounce(x),
+            (_, "Bounce") if x < 0.5 => (1. - bounce(1. - 2. * x)) / 2.,
+            (_, "Bounce") => (1. + bounce(2. * x - 1.)) / 2.,
+            (0, _) => x.powi(power(family)),
+            (1, _) => 1. - (1. - x).powi(power(family)),
+            (_, _) if x < 0.5 => 2_f64.powi(power(family) - 1) * x.powi(power(family)),
+            _ => 1. - (-2. * x + 2.).powi(power(family)) / 2.,
+        }
+    }
+
+    // perfect-freehand 1.2.0, MIT, copyright (c) 2021 Stephen Ruiz Ltd.
+    fn freehand(el: &Value, points: &[Point]) -> Vec<Point> {
+        #[derive(Clone, Copy)]
+        struct Sample {
+            point: Point,
+            pressure: f64,
+            vector: Point,
+            distance: f64,
+            run: f64,
+        }
+        let custom = &el["customData"]["strokeOptions"]["options"];
+        let customized = custom.is_object();
+        let option = |key: &str, default: f64| {
+            if customized {
+                num(&custom[key], 0.5).clamp(-1., 1.)
+            } else {
+                default
+            }
+        };
+        let streamline = if customized {
+            option("streamline", 0.5)
+        } else {
+            num(&el["strokeOptions"]["streamline"], 0.5).clamp(0., 1.)
+        };
+        let thinning = option("thinning", 0.6);
+        let smoothing = option("smoothing", 0.5);
+        let simulate = custom["simulatePressure"]
+            .as_bool()
+            .or(el["simulatePressure"].as_bool())
+            .unwrap_or(!el["pressures"].is_array());
+        let ease_name = if customized {
+            custom["easing"].as_str().unwrap_or("")
+        } else {
+            "easeOutSine"
+        };
+        let size = stroke_width(el) * 4.25;
+        let pressure_at = |i: usize| {
+            el["pressures"][i]
+                .as_f64()
+                .filter(|p| *p >= 0. && !simulate)
+        };
+        let mut input: Vec<(Point, Option<f64>)> = points
+            .iter()
+            .enumerate()
+            .map(|(i, &p)| (p, pressure_at(i)))
+            .collect();
+        match input[..] {
+            [] => return Vec::new(),
+            [(a, p)] => input.push(((a.0 + 1., a.1 + 1.), p)),
+            [first, (b, _)] => {
+                input.truncate(1);
+                input.extend((1..5).map(|i| (lerp(first.0, b, i as f64 / 4.), None)));
+            }
+            _ => {}
+        }
+        let t = 0.15 + (1. - streamline) * 0.85;
+        let last = input.len() - 1;
+        let mut prev = Sample {
+            point: input[0].0,
+            pressure: input[0].1.unwrap_or(0.25),
+            vector: (1., 1.),
+            distance: 0.,
+            run: 0.,
+        };
+        let mut e = vec![prev];
+        let (mut started, mut run) = (false, 0.);
+        for (i, &(target, pressure)) in input.iter().enumerate().skip(1) {
+            let point = if i == last {
+                target
+            } else {
+                lerp(prev.point, target, t)
+            };
+            if point == prev.point {
+                continue;
+            }
+            let distance = dist(point, prev.point);
+            run += distance;
+            if i < last && !started {
+                if run < size {
+                    continue;
+                }
+                started = true;
+            }
+            prev = Sample {
+                point,
+                pressure: pressure.unwrap_or(0.5),
+                vector: (
+                    (prev.point.0 - point.0) / distance,
+                    (prev.point.1 - point.1) / distance,
+                ),
+                distance,
+                run,
+            };
+            e.push(prev);
+        }
+        e[0].vector = e.get(1).map_or((0., 0.), |s| s.vector);
+
+        let total = e[e.len() - 1].run;
+        let taper = |side: &str| match &custom[side]["taper"] {
+            Value::Bool(true) => size.max(total),
+            v => num(v, 0.).max(0.),
+        };
+        let (taper_start, taper_end) = (taper("start"), taper("end"));
+        let taper_ease = |side: &str, x: f64| match (custom[side]["easing"].as_str(), side) {
+            (Some(name), _) => easing(name, x),
+            (None, "start") => x * (2. - x),
+            _ => (x - 1.).powi(3) + 1.,
+        };
+        let cap = |side: &str| custom[side]["cap"] != false;
+        let radius = |pressure: f64| size * easing(ease_name, 0.5 - thinning * (0.5 - pressure));
+        let simulated = |before: f64, distance: f64| {
+            let speed = (distance / size).min(1.);
+            (before + ((1. - speed).min(1.) - before) * (speed * 0.275)).min(1.)
+        };
+        let mut before = e.iter().take(10).fold(e[0].pressure, |r, s| {
+            let p = if simulate {
+                simulated(r, s.distance)
+            } else {
+                s.pressure
+            };
+            (r + p) / 2.
+        });
+        let mut r = radius(e[e.len() - 1].pressure);
+        let mut first_radius = None;
+        let gap = (size * smoothing).powi(2);
+        let far = |a: Point, b: Point| (a.0 - b.0).powi(2) + (a.1 - b.1).powi(2) > gap;
+        let perp = |v: Point, r: f64| (v.1 * r, -v.0 * r);
+        let add = |a: Point, b: Point| (a.0 + b.0, a.1 + b.1);
+        let sub = |a: Point, b: Point| (a.0 - b.0, a.1 - b.1);
+        let full = PI + 1e-4;
+        let mut lefts: Vec<Point> = Vec::new();
+        let mut rights: Vec<Point> = Vec::new();
+        let mut direction = e[0].vector;
+        let (mut left, mut right) = (e[0].point, e[0].point);
+        let mut cornered = false;
+        for i in 0..e.len() {
+            let s = e[i];
+            let end = i + 1 == e.len();
+            if !end && total - s.run < 3. {
+                continue;
+            }
+            let mut pressure = s.pressure;
+            if thinning != 0. {
+                if simulate {
+                    pressure = simulated(before, s.distance);
+                }
+                r = radius(pressure);
+            } else {
+                r = size / 2.;
+            }
+            first_radius.get_or_insert(r);
+            let a = if s.run < taper_start {
+                taper_ease("start", s.run / taper_start)
+            } else {
+                1.
+            };
+            let b = if total - s.run < taper_end {
+                taper_ease("end", (total - s.run) / taper_end)
+            } else {
+                1.
+            };
+            r = (r * a.min(b)).max(0.01);
+            let next = if end { s.vector } else { e[i + 1].vector };
+            let dot = |a: Point, b: Point| a.0 * b.0 + a.1 * b.1;
+            let ahead = if end { 1. } else { dot(s.vector, next) };
+            let sharp = dot(s.vector, direction) < 0. && !cornered;
+            if sharp || ahead < 0. {
+                let v = perp(direction, r);
+                let mut t = 0.;
+                while t <= 1. {
+                    left = rotate(sub(s.point, v), s.point, full * t);
+                    lefts.push(left);
+                    right = rotate(add(s.point, v), s.point, full * -t);
+                    rights.push(right);
+                    t += 1. / 13.;
+                }
+                cornered |= ahead < 0.;
+                continue;
+            }
+            cornered = false;
+            if end {
+                let v = perp(s.vector, r);
+                lefts.push(sub(s.point, v));
+                rights.push(add(s.point, v));
+                continue;
+            }
+            let v = perp(lerp(next, s.vector, ahead), r);
+            let candidate = sub(s.point, v);
+            if i <= 1 || far(left, candidate) {
+                lefts.push(candidate);
+                left = candidate;
+            }
+            let candidate = add(s.point, v);
+            if i <= 1 || far(right, candidate) {
+                rights.push(candidate);
+                right = candidate;
+            }
+            before = pressure;
+            direction = s.vector;
+        }
+        let start = e[0].point;
+        if e.len() == 1 {
+            let r = first_radius.filter(|r| *r != 0.).unwrap_or(r);
+            let unit = std::f64::consts::FRAC_1_SQRT_2;
+            let from = (start.0 + unit * r, start.1 - unit * r);
+            let mut out = Vec::new();
+            let mut t = 1. / 13.;
+            while t <= 1. {
+                out.push(rotate(from, start, full * 2. * t));
+                t += 1. / 13.;
+            }
+            return out;
+        }
+        let mut head = Vec::new();
+        if taper_start == 0. {
+            if cap("start") {
+                let mut t = 1. / 13.;
+                while t <= 1. {
+                    head.push(rotate(rights[0], start, full * t));
+                    t += 1. / 13.;
+                }
+            } else {
+                let v = sub(lefts[0], rights[0]);
+                let (o, s) = ((v.0 * 0.5, v.1 * 0.5), (v.0 * 0.51, v.1 * 0.51));
+                head.extend([sub(start, o), sub(start, s), add(start, s), add(start, o)]);
+            }
+        }
+        let tail = e[e.len() - 1];
+        let v = perp((-tail.vector.0, -tail.vector.1), 1.);
+        let along = |r: f64| (tail.point.0 + v.0 * r, tail.point.1 + v.1 * r);
+        if taper_end > 0. {
+            lefts.push(tail.point);
+        } else if cap("end") {
+            let mut t = 1. / 29.;
+            while t < 1. {
+                lefts.push(rotate(along(r), tail.point, full * 3. * t));
+                t += 1. / 29.;
+            }
+        } else {
+            lefts.extend([along(r), along(r * 0.99), along(-r * 0.99), along(-r)]);
+        }
+        rights.reverse();
+        lefts.append(&mut rights);
+        lefts.append(&mut head);
+        lefts
+    }
+
+    // The constant-width outline from laser-pointer/src/state.ts.
+    fn laser(el: &Value, input: &[Point]) -> Vec<Point> {
+        let size = stroke_width(el) * 1.4;
+        let streamline = num(&el["strokeOptions"]["streamline"], 0.5).clamp(0., 1.);
+        let mut points = vec![input[0]];
+        for p in input.windows(2).filter(|p| p[0] != p[1]) {
+            let last = points[points.len() - 1];
+            let next = if streamline > 0. {
+                lerp(last, p[1], 1. - streamline)
+            } else {
+                p[1]
+            };
+            if next != last {
+                points.push(next);
+            }
+        }
+        let zero = (0., 0.);
+        let around = |c: Point, v: Point, angle: f64| {
+            let (x, y) = rotate(v, zero, angle);
+            (c.0 + x, c.1 + y)
+        };
+        let step = PI / 16.;
+        let mut out = Vec::new();
+        let n = points.len();
+        if n <= 2 {
+            if size < 0.5 {
+                return out;
+            }
+            if n == 1 {
+                let mut angle = 0.;
+                while angle <= TAU {
+                    out.push(around(points[0], (size, 0.), angle));
+                    angle += step;
+                }
+                out.push((points[0].0 + size, points[0].1));
+                return out;
+            }
+            let (c, d) = (points[0], points[1]);
+            let begin = (d.1 - c.1).atan2(d.0 - c.0) + FRAC_PI_2;
+            for (center, from) in [(c, begin), (d, PI + begin)] {
+                let mut angle = from;
+                while angle <= from + PI {
+                    out.push(around(center, (size, 0.), angle));
+                    angle += step;
+                }
+            }
+            out.push(out[0]);
+            return out;
+        }
+        let unit = |a: Point, b: Point| {
+            let d = dist(a, b);
+            ((a.0 - b.0) / d, (a.1 - b.1) / d)
+        };
+        let scale = |v: Point, s: f64| (v.0 * s, v.1 * s);
+        let add = |a: Point, b: Point| (a.0 + b.0, a.1 + b.1);
+        let (mut forward, mut backward) = (Vec::new(), Vec::new());
+        let mut previous = 0.;
+        for p in points.windows(3) {
+            let (p, c, n) = (p[0], p[1], p[2]);
+            let speed = previous + (dist(p, c) - previous) * 0.2;
+            let (pc, nc) = (unit(p, c), unit(n, c));
+            let side = |v: Point, sign: f64| rotate(v, zero, sign * FRAC_PI_2);
+            let (p1, p2, n1, n2) = (side(pc, 1.), side(pc, -1.), side(nc, 1.), side(nc, -1.));
+            let blend = |a: Point, b: Point, fallback: Point| {
+                let v = add(a, b);
+                let m = v.0.hypot(v.1);
+                let v = if m == 0. { fallback } else { scale(v, 1. / m) };
+                add(c, scale(v, size))
+            };
+            let (front, rear) = (blend(p1, n2, pc), blend(p2, n1, nc));
+            let angle = (n.1 - c.1).atan2(n.0 - c.0) - (p.1 - c.1).atan2(p.0 - c.0);
+            let angle = angle.sin().atan2(angle.cos());
+            let limit = 75. / 180. * PI * if speed > 35. { 0.5 } else { 1. };
+            if angle.abs() < limit {
+                let rest = PI - angle;
+                let bend = rest.sin().atan2(rest.cos()).abs();
+                if bend == 0. {
+                    continue;
+                }
+                let sign = if angle < 0. { 1. } else { -1. };
+                let v = scale(p1, sign * size);
+                let (outer, inner) = if angle < 0. {
+                    backward.extend([add(c, scale(p2, size)), rear]);
+                    (&mut forward, &mut backward)
+                } else {
+                    forward.extend([add(c, scale(p1, size)), front]);
+                    (&mut backward, &mut forward)
+                };
+                let mut t = 0.;
+                while t <= bend {
+                    outer.push(around(c, v, sign * t));
+                    t += bend / 4.;
+                }
+                let mut t = bend;
+                while t >= 0. {
+                    inner.push(around(c, v, sign * t));
+                    t -= bend / 4.;
+                }
+                if angle < 0. {
+                    inner.extend([rear, add(c, scale(n1, size))]);
+                } else {
+                    inner.extend([front, add(c, scale(n2, size))]);
+                }
+            } else {
+                forward.push(front);
+                backward.push(rear);
+            }
+            previous = speed;
+        }
+        let first = points[0];
+        let last = points[n - 1];
+        let from = scale(rotate(unit(points[1], first), zero, -FRAC_PI_2), size);
+        let to = scale(rotate(unit(points[n - 2], last), zero, FRAC_PI_2), size);
+        let mut angle = 0.;
+        while angle <= PI {
+            out.push(around(first, from, -angle));
+            angle += step;
+        }
+        out.push(add(first, scale(from, -1.)));
+        out.reverse();
+        out.extend(forward);
+        let mut end = Vec::new();
+        let mut angle = 0.;
+        while angle <= PI * 3. {
+            end.push(around(last, scale(to, -1.), -angle));
+            angle += step;
+        }
+        out.extend(end.into_iter().rev());
+        out.extend(backward.into_iter().rev());
+        out.push(out[0]);
+        out
+    }
+
+    // Sticky notes use a separate generator and never enter the sketch path.
+    fn mulberry(seed: u32) -> impl FnMut() -> f64 {
+        let mut value = seed;
+        move || {
+            value = value.wrapping_add(0x6d2b_79f5);
+            let mut next = value;
+            next = (next ^ (next >> 15)).wrapping_mul(next | 1);
+            next ^= next.wrapping_add((next ^ (next >> 7)).wrapping_mul(next | 61));
+            f64::from(next ^ (next >> 14)) / 4294967296.
+        }
+    }
+
+    pub fn note_paper(el: &Value, w: f64, h: f64, shadow: bool) -> String {
+        let level = num(&el["roughness"], 1.).round().clamp(0., 2.);
+        let amount = [0_f64, 1.5, 8.][level as usize].min(w.min(h) * 0.012);
+        let seed = el["seed"].as_i64().unwrap_or(1) as u32;
+        let mut random = mulberry(seed.wrapping_add(shadow.into()));
+        let shift = if shadow { 3. } else { 0. };
+        let mut near = |v: f64| {
+            if amount > 0. {
+                v + (random() * 2. - 1.) * amount
+            } else {
+                v
+            }
+        };
+        let points = [(0., 0.), (w, 0.), (w, h), (0., h)].map(|(x, y)| {
+            let x = near(shift + x);
+            (x, near(shift + y))
+        });
+        let radius = if rounded(el) {
+            (w.min(h) * 0.04).min(16.)
+        } else {
+            0.
+        };
+        let lifted = if num(&el["roughness"], 1.) == 2. {
+            (mulberry(seed)() * 4.).floor() as usize
+        } else {
+            4
+        };
+        let mut out = String::new();
+        let mut put = |command: &str, points: &[Point]| {
+            out.push_str(command);
+            for p in points {
+                write!(out, "{} {} ", p.0, p.1).unwrap();
+            }
+        };
+        if radius == 0. && lifted == 4 {
+            put("M", &points[..1]);
+            put("L", &points[1..]);
+        } else {
+            let along = |a: Point, b: Point, d: f64| {
+                let length = dist(a, b);
+                if length == 0. {
+                    a
+                } else {
+                    lerp(a, b, (d / length).min(1.))
+                }
+            };
+            for turn in 0..=4 {
+                let i = turn % 4;
+                let (prev, p, next) = (points[(i + 3) % 4], points[i], points[(i + 1) % 4]);
+                let r = radius.min(dist(p, prev) / 2.).min(dist(p, next) / 2.);
+                let size = w.min(h);
+                let far = (size * 0.18).min(40.);
+                if turn == 0 {
+                    let end = if i == lifted { far } else { r };
+                    put("M", &[along(p, next, end)]);
+                } else if i == lifted {
+                    let lift = (size * 0.02).min(5.) * if shadow { 0.5 } else { 1. };
+                    let tip = (
+                        p.0 + if i == 1 || i == 2 { -lift } else { lift },
+                        p.1 + if i >= 2 { -lift } else { lift },
+                    );
+                    let (start, end) = (along(p, prev, far), along(p, next, far));
+                    put("L", &[start]);
+                    put("Q", &[along(p, prev, far / 2.), along(tip, start, r)]);
+                    put("Q", &[tip, along(tip, end, r)]);
+                    put("Q", &[along(p, next, far / 2.), end]);
+                } else {
+                    put("L", &[along(p, prev, r)]);
+                    put("Q", &[p, along(p, next, r)]);
+                }
+            }
+        }
+        out.push('Z');
+        out
+    }
+
+    // UTC keeps builds reproducible. Upstream uses the reader's local zone.
+    pub fn note_date(el: &Value, w: f64, h: f64) -> Option<String> {
+        let created = el["created"].as_f64().filter(|v| v.abs() < 4e14)?;
+        if w < 75. || h < 75. {
+            return None;
+        }
+        let z = (created / 86_400_000.).floor() as i64 + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z.rem_euclid(146_097);
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let day = doy - (153 * mp + 2) / 5 + 1;
+        let month = if mp < 10 { mp + 3 } else { mp - 9 };
+        let year = yoe + era * 400 + i64::from(month <= 2);
+        let name = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ][month as usize - 1];
+        Some(if w - 32. < 80. {
+            format!("{day} {name}")
+        } else {
+            format!("{day} {name} {year}")
+        })
+    }
+}
+
+fn themed(property: &str, color: &str) -> String {
+    format!("{property}:light-dark({color},{})", night_color(color))
+}
+
+// Identical fragments may share an ID across inline copies. Never use a source
+// element ID, which can recur with different geometry.
+fn fragment_id(kind: &str, content: &impl std::hash::Hash) -> String {
+    use std::hash::{DefaultHasher, Hasher};
+    let mut hash = DefaultHasher::new();
+    content.hash(&mut hash);
+    format!("glint-{kind}-{:016x}", hash.finish())
+}
+
+fn paint_fill(
+    svg: &mut String,
+    fill: &sketch::Fill,
+    color: &str,
+    style: &str,
+    sw: f64,
+) -> Result<()> {
+    let outline = |area: &[Point]| {
+        let mut path = String::new();
+        for (i, (x, y)) in area.iter().enumerate() {
+            write!(path, "{}{x:.2} {y:.2}", if i == 0 { 'M' } else { 'L' }).unwrap();
+        }
+        path + "Z"
+    };
+    match fill {
+        sketch::Fill::None => {}
+        sketch::Fill::Solid { path, evenodd } => {
+            let rule = if *evenodd { r#" fill-rule="evenodd""# } else { "" };
             write!(
                 svg,
-                r#"<path d="M-{dx:.3} -{dy:.3}L0 0L-{dx:.3} {dy:.3}{close}" fill="{fill}"/>"#
+                r#"<path style="{}" stroke="none"{rule} d="{path}"/>"#,
+                themed("fill", color)
             )
             .unwrap();
         }
-    }
-    svg.push_str("</g>");
-}
-
-fn ink(svg: &mut String, el: &Value, points: &[Point], sw: f64) -> Result<()> {
-    // Smooth the centerline first. Each side is then a continuous quadratic
-    // spline through the pressure offsets, with semicircles at the tips.
-    let constant = el["strokeOptions"]["variability"] == "constant";
-    let simulated = el["simulatePressure"]
-        .as_bool()
-        .unwrap_or(!el["pressures"].is_array());
-    let step = 1. - 0.85 * num(&el["strokeOptions"]["streamline"], 0.5).clamp(0., 1.);
-    let mut pressure = 0.5;
-    let mut center = points[0];
-    let mut samples = Vec::with_capacity(points.len());
-    for (i, &(x, y)) in points.iter().enumerate() {
-        let (dx, dy) = (x - center.0, y - center.1);
-        if simulated {
-            pressure += 0.25 * (1. / (1. + dx.hypot(dy) / (sw + 1.) / 4.) - pressure);
-        } else {
-            pressure = num(&el["pressures"][i], pressure).clamp(0., 1.);
-        }
-        let radius = if constant {
-            sw * 0.7
-        } else {
-            sw * 4.25 * ((0.2 + 0.6 * pressure) * std::f64::consts::FRAC_PI_2).sin()
-        };
-        let t = if i + 1 == points.len() { 1. } else { step };
-        center = (center.0 + dx * t, center.1 + dy * t);
-        if i == 0 || dx.hypot(dy) > 0.001 {
-            samples.push((center, radius));
-        }
-    }
-    let last = samples.len() - 1;
-    if last == 0 {
-        let ((x, y), r) = samples[0];
-        write!(
+        sketch::Fill::Hatch(path) => write!(
             svg,
-            r#"<circle cx="{x}" cy="{y}" r="{r}" stroke="none" fill="inherit"/>"#
+            r#"<path style="{}" stroke-width="{}" stroke-dasharray="none" fill="none" d="{path}"/>"#,
+            themed("stroke", color),
+            sw / 2.
         )
-        .unwrap();
-        return Ok(());
-    }
-    // Blend the incoming and outgoing unit tangents according to their
-    // alignment. A long subsequent segment must not dominate a short one.
-    let tangent = |i: usize| {
-        let (x, y) = samples[i].0;
-        let (a, b) = samples[i + 1].0;
-        let len = (a - x).hypot(b - y).max(0.0001);
-        ((a - x) / len, (b - y) / len)
-    };
-    let edge = |i: usize, side: f64| {
-        let ((x, y), r) = samples[i];
-        let (u, v) = tangent(i.saturating_sub(1));
-        let (a, b) = tangent(i.min(last - 1));
-        let dot = (u * a + v * b).clamp(0., 1.);
-        let (dx, dy) = (a + (u - a) * dot, b + (v - b) * dot);
-        (x + side * dy * r, y - side * dx * r)
-    };
-    // The exported outline truncates coordinates after midpoint interpolation.
-    let truncate = |v: f64| (v * 100.).trunc() / 100.;
-    let first = edge(0, 1.);
-    write!(
-        svg,
-        r#"<path stroke="none" fill="inherit" d="M{:.2} {:.2}"#,
-        truncate(first.0),
-        truncate(first.1)
-    )
-    .unwrap();
-    let mut prev = first;
-    let mut append = |next: Point| -> Result<()> {
-        if svg.len() > LIMIT * 2 {
-            return Err("preview too large");
-        }
-        write!(
-            svg,
-            "Q{:.2} {:.2} {:.2} {:.2}",
-            truncate(prev.0),
-            truncate(prev.1),
-            truncate((prev.0 + next.0) / 2.),
-            truncate((prev.1 + next.1) / 2.)
-        )
-        .unwrap();
-        prev = next;
-        Ok(())
-    };
-    for side in [1., -1.] {
-        for i in 0..=last {
-            if side > 0. && i == 0 {
-                continue;
-            }
-            append(edge(if side > 0. { i } else { last - i }, side))?;
-        }
-        let end = if side > 0. { last } else { 0 };
-        let (x, y) = samples[end].0;
-        let (u, v) = edge(end, side);
-        let (steps, turns) = if side > 0. { (29, 3.) } else { (13, 1.) };
-        for i in 1..=steps {
-            let (sin, cos) =
-                ((std::f64::consts::PI + 0.0001) * turns * i as f64 / steps as f64).sin_cos();
-            append((
-                x + (u - x) * cos - (v - y) * sin,
-                y + (u - x) * sin + (v - y) * cos,
-            ))?;
+        .unwrap(),
+        sketch::Fill::Dense(area) => {
+            let gap = (sw * 4.).max(4.);
+            let pattern = format!("glint-{style}-{}-{}", &color[1..], sw.to_bits());
+            let extra = match style {
+                "cross-hatch" => format!("M0 0L{gap} {gap}"),
+                "zigzag" => format!("L{gap} {gap}"),
+                _ => String::new(),
+            };
+            write!(svg,r#"<defs><pattern id="{pattern}" width="{gap}" height="{gap}" patternUnits="userSpaceOnUse"><path style="{}" stroke-width="{}" fill="none" stroke-dasharray="none" d="M0 {gap}L{gap} 0{extra}"/></pattern></defs><path stroke="none" fill="url(#{pattern})" d="{}"/>"#,themed("stroke",color),sw.max(1.)/2.,outline(area)).unwrap();
         }
     }
-    append(first)?;
-    write!(
-        svg,
-        "L{:.2} {:.2}Z\"/>",
-        truncate(first.0),
-        truncate(first.1)
-    )
-    .unwrap();
+    if svg.len() > LIMIT * 2 {
+        return Err("preview too large");
+    }
     Ok(())
 }
 
-fn sketch_samples(seed: u32) -> impl FnMut() -> f64 {
-    let mut state = if seed == 0 { 1 } else { seed };
-    move || {
-        state = state.wrapping_mul(48271) & 0x7fff_ffff;
-        state as f64 / 2147483648.
-    }
-}
-
-// Interpolate seeded samples around the ellipse with a Catmull-Rom spline.
-fn sketch_ellipse((x, y): Point, (rx, ry): Point, seed: u32, rough: f64, double: bool) -> String {
-    use std::f64::consts::{FRAC_PI_2, TAU};
-    let count = (9. * (TAU * rx.hypot(ry) / std::f64::consts::SQRT_2 / 200.).sqrt())
-        .ceil()
-        .clamp(9., 512.) as usize;
-    let step = TAU / count as f64;
-    let mut sample = sketch_samples(seed);
-    let mut random = |a: f64, b: f64| rough * (a + (b - a) * sample());
-    let rx = rx + random(-rx * 0.05, rx * 0.05);
-    let ry = ry + random(-ry * 0.05, ry * 0.05);
-    let max = random(0.4, 1.);
-    let overlap = step * random(0.1, max);
-    let mut path = String::new();
-    for (jitter, extra) in [(1., overlap), (1.5, 0.)]
-        .into_iter()
-        .take(if double { 2 } else { 1 })
-    {
-        let start = random(-0.5, 0.5) - FRAC_PI_2;
-        let mut point = |angle: f64, scale: f64| {
-            let (sin, cos) = angle.sin_cos();
-            (
-                x + random(-jitter, jitter) + scale * rx * cos,
-                y + random(-jitter, jitter) + scale * ry * sin,
-            )
-        };
-        let mut points = vec![point(start - step, 0.9)];
-        for i in 0..count {
-            points.push(point(start + i as f64 * step, 1.));
-        }
-        points.push(point(start + extra / 2., 1.));
-        points.push(point(start + extra, 0.98));
-        points.push(point(start + extra / 2., 0.9));
-        write!(path, "M{:.2} {:.2}", points[1].0, points[1].1).unwrap();
-        for p in points.windows(4) {
-            let (a, b, c, d) = (p[0], p[1], p[2], p[3]);
-            write!(
-                path,
-                "C{:.2} {:.2} {:.2} {:.2} {:.2} {:.2}",
-                b.0 + (c.0 - a.0) / 6.,
-                b.1 + (c.1 - a.1) / 6.,
-                c.0 + (b.0 - d.0) / 6.,
-                c.1 + (b.1 - d.1) / 6.,
-                c.0,
-                c.1
-            )
-            .unwrap();
-        }
-    }
-    path
-}
-
-fn sketch_edge(
-    outline: &mut String,
-    (x, y): Point,
-    (u, v): Point,
-    rough: f64,
-    solid: bool,
-    preserve: bool,
-    sample: &mut impl FnMut() -> f64,
-) -> [Point; 2] {
-    let mut controls = [(0., 0.); 2];
-    let (dx, dy) = (u - x, v - y);
-    let length = dx.hypot(dy);
-    let gain = rough
-        * if length < 200. {
-            1.
-        } else if length > 500. {
-            0.4
-        } else {
-            1.233334 - length * 0.0016668
-        };
-    for pass in 0..if solid { 2 } else { 1 } {
-        let span = 0.2 * (1. + sample());
-        let mut jitter = |radius: f64| gain * radius * (2. * sample() - 1.);
-        let (bx, by) = (x + jitter(dy / 100.), y + jitter(-dx / 100.));
-        let radius = (length / 10.).min(2.) / (1 + pass) as f64;
-
-        write!(
-            outline,
-            "M{:.2} {:.2}C",
-            x + if preserve { 0. } else { jitter(radius) },
-            y + if preserve { 0. } else { jitter(radius) }
-        )
-        .unwrap();
-        for (point, t) in controls.iter_mut().zip([span, span * 2.]) {
-            *point = (bx + t * dx + jitter(radius), by + t * dy + jitter(radius));
-            write!(outline, "{:.2} {:.2} ", point.0, point.1).unwrap();
-        }
-        write!(
-            outline,
-            "{:.2} {:.2}",
-            u + if preserve { 0. } else { jitter(radius) },
-            v + if preserve { 0. } else { jitter(radius) }
-        )
-        .unwrap();
-    }
-    controls
-}
-
-// Rounded rectangles and elbows use quadratic joins expressed as cubic SVG curves.
-fn sketch_join(
-    out: &mut String,
-    start: Point,
-    corner: Point,
-    end: Point,
-    rough: f64,
-    solid: bool,
-    sample: &mut impl FnMut() -> f64,
-) {
-    for radius in [2., 2.3].into_iter().take(if solid { 2 } else { 1 }) {
-        let mut control =
-            |a: f64, b: f64| (a + 2. * b) / 3. + rough * radius * (2. * sample() - 1.);
-        write!(
-            out,
-            "M{:.2} {:.2}C{:.2} {:.2} {:.2} {:.2} {:.2} {:.2}",
-            start.0,
-            start.1,
-            control(start.0, corner.0),
-            control(start.1, corner.1),
-            control(end.0, corner.0),
-            control(end.1, corner.1),
-            end.0,
-            end.1
-        )
-        .unwrap();
-    }
-}
-
-// Douglas-Peucker simplification is limited to the sampled rectangle corners.
-fn simplify_boundary(points: &[Point], tolerance: f64, result: &mut Vec<Point>) {
-    let (x, y) = points[0];
-    let &(u, v) = points.last().unwrap();
-    let (dx, dy) = (u - x, v - y);
-    let mut max = 0.;
-    let mut index = 0;
-    for (i, &(a, b)) in points.iter().enumerate().skip(1).take(points.len() - 2) {
-        let t = if dx == 0. && dy == 0. {
-            0.
-        } else {
-            (((a - x) * dx + (b - y) * dy) / (dx * dx + dy * dy)).clamp(0., 1.)
-        };
-        let distance = (a - (x + t * dx)).hypot(b - (y + t * dy));
-        if distance > max {
-            max = distance;
-            index = i;
-        }
-    }
-    if max > tolerance {
-        simplify_boundary(&points[..=index], tolerance, result);
-        simplify_boundary(&points[index..], tolerance, result);
-    } else {
-        result.push((u, v));
-    }
-}
-
-fn sketch_elbow(
-    points: &[Point],
-    radius: f64,
-    seed: u32,
-    rough: f64,
-    solid: bool,
-) -> Result<(String, Point)> {
-    let mut sample = sketch_samples(seed);
-    let mut out = String::new();
-    let mut prev = points[0];
-    for triple in points.windows(3) {
-        let (x, y) = triple[1];
-        let radius = radius
-            .min((triple[0].0 - x).hypot(triple[0].1 - y) / 2.)
-            .min((triple[2].0 - x).hypot(triple[2].1 - y) / 2.);
-        let inset = |p: Point| {
-            let t = (radius / (p.0 - x).hypot(p.1 - y).max(0.001)).min(0.5);
-            (x + (p.0 - x) * t, y + (p.1 - y) * t)
-        };
-        let start = inset(triple[0]);
-        let end = inset(triple[2]);
-        sketch_edge(&mut out, prev, start, rough, solid, true, &mut sample);
-        sketch_join(&mut out, start, (x, y), end, rough, solid, &mut sample);
-        if out.len() > LIMIT * 2 {
-            return Err("preview too large");
-        }
-        prev = end;
-    }
-    let [a, b] = sketch_edge(
-        &mut out,
-        prev,
-        *points.last().unwrap(),
-        rough,
-        solid,
-        true,
-        &mut sample,
-    );
-    // Orient the tip using the last pass of the cubic shaft at t = 0.7.
-    let last = *points.last().unwrap();
-    let at = |p: f64, a: f64, b: f64, q: f64| 0.027 * p + 0.189 * a + 0.441 * b + 0.343 * q;
-    Ok((
-        out,
-        (at(prev.0, a.0, b.0, last.0), at(prev.1, a.1, b.1, last.1)),
-    ))
-}
-
-// Rotate the convex boundary into scanline space. Advance each edge from
-// the first sampled row where it becomes active, as in the pinned generator.
-fn sketch_hatch(
-    boundary: &[Point],
-    style: &str,
-    sw: f64,
-    rough: f64,
-    sample: &mut impl FnMut() -> f64,
-) -> String {
-    let gap = (sw * 4.).round().max(1.);
-    let mut out = String::new();
-    for angle in [49_f64, 139.]
-        .into_iter()
-        .take(if style == "cross-hatch" { 2 } else { 1 })
-    {
-        let (sin, cos) = angle.to_radians().sin_cos();
-        let rotated: Vec<_> = boundary
-            .iter()
-            .map(|&(x, y)| (x * cos - y * sin, x * sin + y * cos))
-            .collect();
-        let top = rotated.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
-        let step = if rough >= 1. && sample() > 0.7 {
-            gap
-        } else {
-            1.
-        };
-        for row in 0..=4096 {
-            let y = top + row as f64 * gap;
-            let mut hits = rotated
-                .iter()
-                .zip(rotated.iter().cycle().skip(1))
-                .filter_map(|(&a, &b)| {
-                    let ((x0, y0), (x1, y1)) = if a.1 < b.1 { (a, b) } else { (b, a) };
-                    if y < y0 || y >= y1 {
-                        return None;
-                    }
-                    let first = top + ((y0 - top) / step).ceil() * step;
-                    Some((x0 + (y - first) * (x1 - x0) / (y1 - y0) + 0.5).floor())
-                });
-            let (Some(a), Some(b)) = (hits.next(), hits.next()) else {
-                break;
-            };
-            let point = |x: f64| (x * cos + y * sin, y * cos - x * sin);
-            let start = point(a.min(b));
-            let end = point(a.max(b));
-            if style == "zigzag" {
-                for sign in [-0.5, 0.5] {
-                    sketch_edge(
-                        &mut out,
-                        (start.0 + sign * gap * sin, start.1 + sign * gap * cos),
-                        end,
-                        rough,
-                        true,
-                        true,
-                        sample,
-                    );
-                }
-            } else {
-                sketch_edge(&mut out, start, end, rough, true, true, sample);
-            }
-        }
-    }
-    out
-}
-
-// The pinned renderer advances the seed for both passes of each edge
-// before generating the independently perturbed solid fill.
-fn sketch_polygon(
-    svg: &mut String,
-    corners: [Point; 4],
-    seed: u32,
-    rough: f64,
-    solid: bool,
-    fill: bool,
-) {
-    let mut sample = sketch_samples(seed);
-    let mut outline = String::new();
-    for i in 0..4 {
-        let (x, y) = corners[i];
-        let (u, v) = corners[(i + 1) % 4];
-        sketch_edge(
-            &mut outline,
-            (x, y),
-            (u, v),
-            rough,
-            solid,
-            rough < 2.,
-            &mut sample,
-        );
-    }
-    if fill {
-        svg.push_str(r#"<path stroke="none" fill-rule="evenodd" d="M"#);
-        for (x, y) in corners {
-            write!(
-                svg,
-                "{:.2} {:.2} ",
-                x + rough * (4. * sample() - 2.),
-                y + rough * (4. * sample() - 2.)
-            )
-            .unwrap();
-        }
-        svg.push_str(r#"Z"/>"#);
-    }
-    write!(svg, r#"<path fill="none" d="{outline}"/>"#).unwrap();
-}
-
-// Round only the joins, keeping the serialized endpoints and elbow runs intact.
-fn path_data(points: &[Point], radius: f64, closed: bool, mut seed: u32, rough: f64) -> String {
-    let mut path = String::new();
-    let n = points.len();
-    let mut offset = || {
-        seed = seed.wrapping_mul(48271) & 0x7fffffff;
-        (seed as f64 / 1073741824. - 1.) * rough
+// Helvetica advance widths for printable ASCII, in thousandths of an em.
+// shortcut: other scripts use one average width, measure them with a font parser
+fn frame_title(name: &str, width: f64) -> String {
+    const ADVANCES: [u16; 95] = [
+        278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556,
+        556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722,
+        722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722,
+        667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556,
+        556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500,
+        500, 334, 260, 334, 584,
+    ];
+    let advance = |c: char| {
+        let index = (c as usize).wrapping_sub(32);
+        f64::from(ADVANCES.get(index).copied().unwrap_or(667)) * 0.014
     };
-    for (i, &(x, y)) in points.iter().enumerate() {
-        let command = if i == 0 { 'M' } else { 'L' };
-        let endpoint = !closed && (i == 0 || i + 1 == n);
-        let (dx, dy) = if endpoint {
-            (0., 0.)
-        } else {
-            (offset(), offset())
-        };
-        if radius > 0. && !endpoint {
-            let inset = |(u, v): Point| {
-                let t = (radius / (u - x).hypot(v - y).max(0.001)).min(0.5);
-                (x + (u - x) * t + dx, y + (v - y) * t + dy)
-            };
-            let (a, b) = inset(points[(i + n - 1) % n]);
-            let (c, d) = inset(points[(i + 1) % n]);
-            write!(path, "{command}{a:.3} {b:.3}Q{x} {y} {c:.3} {d:.3}").unwrap();
-        } else {
-            write!(path, "{command}{:.3} {:.3}", x + dx, y + dy).unwrap();
-        }
+    if name.chars().map(advance).sum::<f64>() <= width {
+        return name.to_owned();
     }
-    if closed {
-        path.push('Z')
+    let mut used = 3. * advance('.');
+    if used > width {
+        return String::new();
     }
-    path
+    let kept: String = name
+        .chars()
+        .take_while(|&c| {
+            used += advance(c);
+            used <= width
+        })
+        .collect();
+    kept + "..."
 }
 
-fn raster_image(svg: &mut String, el: &Value, w: f64, h: f64, image: &DrawingImage) {
+fn raster_image(svg: &mut String, el: &Value, mut w: f64, mut h: f64, image: &DrawingImage) {
+    let radius = sketch::corner(w.min(h), el);
+    if radius > 0. {
+        clip_group(svg, (0., 0., w, h), radius, 0.);
+    }
     let src = &image.poster;
     let motion = image
         .animation
@@ -1872,6 +3230,8 @@ fn raster_image(svg: &mut String, el: &Value, w: f64, h: f64, image: &DrawingIma
     let (x, y, cw, ch, nw, nh) = if cw > 0. && ch > 0. {
         (x, y, cw, ch, nw, nh)
     } else {
+        // Uncropped exports snap the box to whole units.
+        (w, h) = (w.round(), h.round());
         (0., 0., w, h, w, h)
     };
     let (tx, sx) = if el["scale"][0] == -1 {
@@ -1885,20 +3245,33 @@ fn raster_image(svg: &mut String, el: &Value, w: f64, h: f64, image: &DrawingIma
         (0., 1)
     };
     write!(svg,r#"<g transform="translate({tx} {ty}) scale({sx} {sy})"><svg width="{w}" height="{h}" overflow="hidden" viewBox="{x} {y} {cw} {ch}" preserveAspectRatio="none"><image width="{nw}" height="{nh}" preserveAspectRatio="none" href="{}"{motion}/></svg></g>"#,esc(src)).unwrap();
+    if radius > 0. {
+        svg.push_str("</g>");
+    }
+}
+
+// Open a group clipped to a rounded box in the current user space.
+fn clip_group(svg: &mut String, (x, y, w, h): (f64, f64, f64, f64), radius: f64, angle: f64) {
+    let (cx, cy) = (x + w / 2., y + h / 2.);
+    let shape = format!(
+        r#"<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{radius}" transform="rotate({angle} {cx} {cy})"/>"#
+    );
+    let id = fragment_id("clip", &shape);
+    write!(
+        svg,
+        r#"<clipPath id="{id}">{shape}</clipPath><g clip-path="url(#{id})">"#
+    )
+    .unwrap();
 }
 
 fn frame_clip(svg: &mut String, frame: &Value) {
-    let (x, y, w, h) = (
+    let area = (
         num(&frame["x"], 0.),
         num(&frame["y"], 0.),
         num(&frame["width"], 1.).abs(),
         num(&frame["height"], 1.).abs(),
     );
-    let (cx, cy) = (x + w / 2., y + h / 2.);
-    let angle = num(&frame["angle"], 0.).to_degrees();
-    // A local viewport keeps the rounded clip independent of the scene origin
-    // and avoids shared clipPath IDs across repeated and nested drawings.
-    write!(svg,r#"<g transform="rotate({angle} {cx} {cy})"><svg x="{x}" y="{y}" width="{w}" height="{h}" viewBox="0 0 {w} {h}" overflow="hidden" style="clip-path:inset(0 round 8px) view-box"><g transform="translate({} {}) rotate({} {cx} {cy})">"#,-x,-y,-angle).unwrap();
+    clip_group(svg, area, 8., num(&frame["angle"], 0.).to_degrees());
 }
 
 pub struct Preview {
@@ -1935,6 +3308,9 @@ pub fn render_with_fonts(
         f64::NEG_INFINITY,
     );
     let elements = scene["elements"].as_array().ok_or("missing elements")?;
+    let selected = scene["clippedSelection"] == true;
+    // Marker frames only guide PDF printing in the editor.
+    let visible = |el: &Value| visible(el) && (selected || el["frameRole"] != "marker");
     let mut objects = std::collections::HashMap::new();
     let mut duplicate_ids = std::collections::HashSet::new();
     for element in elements.iter().filter(|e| visible(e)) {
@@ -1956,7 +3332,7 @@ pub fn render_with_fonts(
             if raw.len() > LIMIT / 128 {
                 return Err("preview too large");
             }
-            routes.insert(id, ArrowRoute::new(el, raw, &objects));
+            routes.insert(id, ArrowRoute::new(el, raw, &objects)?);
         }
     }
     // Collect only published labels, independently of scene stacking order.
@@ -1971,19 +3347,41 @@ pub fn render_with_fonts(
         }
     }
     let settings = &scene["appState"]["frameRendering"];
-    let selected = scene["clippedSelection"] == true;
     let enabled = selected || settings["enabled"] != false;
-    for (index, el) in elements.iter().enumerate() {
-        if !visible(el) {
-            continue;
+    // Upstream paints a label right after its container and embeds last.
+    let mut order = Vec::with_capacity(elements.len());
+    let mut attached = std::collections::HashMap::new();
+    let mut raised = Vec::new();
+    for (index, el) in elements.iter().enumerate().filter(|(_, el)| visible(el)) {
+        let container = el["containerId"].as_str().filter(|id| {
+            el["type"] == "text" && objects.get(id).is_some_and(|c| c["type"] != "text")
+        });
+        if let Some(id) = container {
+            attached.entry(id).or_insert_with(Vec::new).push(index);
+        } else if matches!(el["type"].as_str(), Some("embeddable" | "iframe" | "video")) {
+            raised.push(index);
+        } else {
+            order.push(index);
         }
+    }
+    order.extend(raised);
+    let order = order.into_iter().flat_map(|index| {
+        let labels = element_id(&elements[index]).and_then(|id| attached.remove(id));
+        std::iter::once(index).chain(labels.unwrap_or_default())
+    });
+    for index in order {
+        let el = &elements[index];
         let parent = el["containerId"]
             .as_str()
             .and_then(|id| objects.get(id).copied())
             .filter(|_| el["type"] == "text");
         let kind = el["type"].as_str().unwrap_or("");
-        let w = num(&el["width"], 1.).abs();
-        let h = element_height(el);
+        let mut w = num(&el["width"], 1.).abs();
+        let mut h = element_height(el);
+        if kind == "stickynote" {
+            // Notes below the editor's minimum are enlarged when loaded.
+            (w, h) = (w.max(75.), h.max(75.));
+        }
         let center = |axis: &str, size: &str, extent: f64| {
             parent.map_or(0., |container| {
                 num(&container[axis], 0.) + (num(&container[size], 0.) - extent) / 2.
@@ -2028,15 +3426,35 @@ pub fn render_with_fonts(
         } else {
             &[]
         };
-        let frame = el["frameId"]
+        let sw = sketch::stroke_width(el);
+        let fill = color(&el["backgroundColor"], "transparent");
+        let paint = sketch::Paint {
+            fill: fill != "transparent"
+                && !(matches!(fill.len(), 5 | 9)
+                    && fill[fill.len() / 5 * 3 + 1..].bytes().all(|b| b == b'0')),
+            style: match el["fillStyle"].as_str() {
+                Some(style @ ("hachure" | "cross-hatch" | "zigzag")) => style,
+                _ => "solid",
+            },
+            width: sw,
+        };
+        let route = element_id(el)
+            .and_then(|id| routes.get(id))
+            .filter(|_| kind == "arrow");
+        let drawing = if matches!(kind, "line" | "arrow") && points.len() >= 2 && route.is_none() {
+            Some(sketch::linear(el, points, &paint)?)
+        } else {
+            None
+        };
+        let member = el["frameId"]
             .as_str()
             .or_else(|| parent?["frameId"].as_str())
             .and_then(|id| objects.get(id))
             .filter(|f| matches!(f["type"].as_str(), Some("frame" | "magicframe")))
-            .filter(|_| {
-                !matches!(kind, "frame" | "magicframe")
-                    && (selected || enabled && settings["clip"] != false)
-            });
+            .filter(|_| !matches!(kind, "frame" | "magicframe"));
+        let connector = kind == "arrow" || parent.is_some_and(|c| c["type"] == "arrow");
+        let frame =
+            member.filter(|_| selected || enabled && settings["clip"] != false && !connector);
         if let Some(f) = frame {
             frame_clip(&mut svg, f)
         }
@@ -2048,7 +3466,7 @@ pub fn render_with_fonts(
                 && settings["name"] != false
         });
         let mut include = |u: f64, v: f64| {
-            if frame.is_some() {
+            if member.is_some() {
                 return;
             }
             left = left.min(x + u);
@@ -2056,7 +3474,18 @@ pub fn render_with_fonts(
             right = right.max(x + u);
             bottom = bottom.max(y + v);
         };
-        if matches!(kind, "line" | "freedraw" | "arrow") && !points.is_empty() {
+        let ops = route
+            .map(|r| r.ops.as_slice())
+            .or(drawing.as_ref().map(|d| d.ops.as_slice()));
+        if let Some(ops) = ops
+            && let Some((low, high)) = sketch::bounds(ops, |p| p)
+        {
+            (a, b) = midpoint(low, high);
+            let turned = sketch::bounds(ops, |p| rotate(p, (a, b), angle));
+            for (u, v) in turned.into_iter().flat_map(|(low, high)| [low, high]) {
+                include(u, v);
+            }
+        } else if matches!(kind, "line" | "freedraw" | "arrow") && !points.is_empty() {
             // Linear points are relative to the first point and can be negative.
             (a, b) = point_center(points);
             for &(u, v) in points {
@@ -2083,37 +3512,13 @@ pub fn render_with_fonts(
             }
         }
         let stroke = color(&el["strokeColor"], "#1e1e1e");
-        let fill = color(&el["backgroundColor"], "transparent");
-        let sw = num(&el["strokeWidth"], 2.).clamp(0., 100.);
-        let opacity = num(&el["opacity"], 100.).clamp(0., 100.) / 100.;
+        let share = |el: &Value| num(&el["opacity"], 100.).clamp(0., 100.) / 100.;
+        let opacity = share(el) * member.map_or(1., |f| share(f));
+        let solid = !matches!(el["strokeStyle"].as_str(), Some("dashed" | "dotted"));
         let dash = match el["strokeStyle"].as_str() {
-            Some("dashed") => "8 6",
-            Some("dotted") => "2 4",
-            _ => "none",
-        };
-        let polygon = matches!(kind, "diamond" | "rectangle");
-        let mut rough = num(&el["roughness"], if polygon { 1. } else { 0. }).clamp(0., 3.);
-        if polygon
-            && (w.min(h) < 20. || w.max(h) < 50.)
-            && !(w.min(h) >= 15. && el["roundness"].is_object())
-        {
-            rough /= if w.max(h) < 10. { 3. } else { 2. };
-        }
-        let seed = el["seed"].as_i64().unwrap_or(1) as u32;
-        let radius = if el["roundness"].is_object() || el["elbowed"] == true {
-            num(
-                &el["roundness"]["value"],
-                if kind == "rectangle" && el["roundness"]["type"] == 3 {
-                    (w.min(h) * 0.25).min(32.)
-                } else if el["roundness"]["type"] == 2 {
-                    w.min(h) * 0.25
-                } else {
-                    16.
-                },
-            )
-            .clamp(0., 1000.)
-        } else {
-            0.
+            Some("dashed") => format!("8 {}", 8. + sw),
+            Some("dotted") => format!("1.5 {}", 6. + sw),
+            _ => "none".into(),
         };
         let image = el["fileId"]
             .as_str()
@@ -2127,34 +3532,30 @@ pub fn render_with_fonts(
                     .as_bool()
                     .unwrap_or(custom["pdfPageViewProps"].is_object())
             };
-        let patterned = matches!(kind, "rectangle" | "ellipse" | "diamond" | "line")
-            && fill != "transparent"
-            && matches!(
-                el["fillStyle"].as_str(),
-                Some("hachure" | "cross-hatch" | "zigzag")
-            );
-        let fill = if matches!(kind, "text" | "freedraw" | "arrow") {
+        let drawn = matches!(
+            kind,
+            "rectangle" | "diamond" | "ellipse" | "line" | "arrow" | "freedraw" | "text"
+        );
+        let fill = if matches!(kind, "text" | "freedraw") {
             stroke
+        } else if drawn {
+            "none"
         } else {
             fill
         };
-        let paint;
-        let hatched_rect = patterned
-            && kind == "rectangle"
-            && w > 0.
-            && h > 0.
-            && (w + h) <= 4096. * (sw * 4.).round().max(1.);
-        let vector = if (!patterned || hatched_rect)
-            && (polygon || matches!(kind, "text" | "ellipse" | "freedraw" | "arrow" | "line"))
-        {
-            let paint_fill = fill;
-            paint = format!(
-                r#" style="stroke:light-dark({stroke},{});fill:light-dark({paint_fill},{})""#,
-                night_color(stroke),
-                night_color(paint_fill)
-            );
-            &paint
-        } else if matches!(kind, "video" | "frame" | "magicframe")
+        let style;
+        let vector = if drawn {
+            style = if fill == "none" {
+                format!(r#" style="{}""#, themed("stroke", stroke))
+            } else {
+                format!(
+                    r#" style="{};{}""#,
+                    themed("stroke", stroke),
+                    themed("fill", fill)
+                )
+            };
+            &style
+        } else if matches!(kind, "video" | "frame" | "magicframe" | "stickynote")
             || (kind == "image" && !invert_image)
             || nested.contains_key(&index)
         {
@@ -2162,6 +3563,16 @@ pub fn render_with_fonts(
         } else {
             " class=\"drawing-vector\""
         };
+        // Overlapping strokes and fills fade separately, as in upstream exports.
+        // Frames never fade themselves, only their children.
+        let fade = if opacity == 1. || matches!(kind, "frame" | "magicframe") {
+            String::new()
+        } else if drawn {
+            format!(r#" stroke-opacity="{opacity}" fill-opacity="{opacity}""#)
+        } else {
+            format!(r#" opacity="{opacity}""#)
+        };
+        let outline = if drawn && !solid { sw + 0.5 } else { sw };
         let id = element_id(el).unwrap_or("");
         let href = el["link"].as_str().and_then(&mut link);
         if let Some(url) = &href {
@@ -2172,22 +3583,11 @@ pub fn render_with_fonts(
             };
             write!(svg, r#"<a href="{}"{target}>"#, esc(url)).unwrap();
         }
-        write!(svg,r#"<g data-element="{id}" transform="translate({x} {y}) rotate({} {a} {b})" opacity="{opacity}" stroke="{stroke}" fill="{fill}" stroke-width="{sw}" stroke-dasharray="{dash}" stroke-linejoin="round" stroke-linecap="round"{vector}>"#,angle.to_degrees()).unwrap();
-        if patterned && !hatched_rect {
-            let style = el["fillStyle"].as_str().unwrap();
-            let gap = (sw * 4.).max(4.);
-            let pattern = format!("glint-{style}-{}-{}", &fill[1..], sw.to_bits());
-            let extra = match style {
-                "cross-hatch" => format!("M0 0L{gap} {gap}"),
-                "zigzag" => format!("L{gap} {gap}"),
-                _ => String::new(),
-            };
-            write!(svg,r#"<defs><pattern id="{pattern}" width="{gap}" height="{gap}" patternUnits="userSpaceOnUse"><path stroke="{fill}" stroke-width="{}" fill="none" stroke-dasharray="none" d="M0 {gap}L{gap} 0{extra}"/></pattern></defs>"#,sw.max(1.)/2.).unwrap();
-            write!(svg, r#"<g fill="url(#{pattern})">"#).unwrap();
-        } else if kind == "arrow"
+        write!(svg,r#"<g data-element="{id}" transform="translate({x} {y}) rotate({} {a} {b})" stroke="{stroke}" fill="{fill}" stroke-width="{outline}" stroke-dasharray="{dash}" stroke-linecap="round"{fade}{vector}>"#,angle.to_degrees()).unwrap();
+        if let Some(route) = route
             && let Some(bound) = labels.get(id)
         {
-            svg.push_str(&routes[id].label_mask(el, bound)?);
+            svg.push_str(&route.label_mask(el, bound)?);
         } else {
             svg.push_str("<g>")
         }
@@ -2236,119 +3636,45 @@ pub fn render_with_fonts(
             }
             "frame" | "magicframe" => {
                 if !selected && enabled && settings["outline"] != false {
-                    let border = color(&custom["frameColor"]["stroke"], "#d4d4d4");
+                    let shared = color(&scene["appState"]["frameColor"]["stroke"], "#bbbbbb");
+                    let border = color(&custom["frameColor"]["stroke"], shared);
                     write!(svg,r#"<rect width="{w}" height="{h}" rx="8" fill="none" stroke="{border}" style="stroke:light-dark({border},{})" stroke-width="1"/>"#,night_color(border)).unwrap();
                 }
                 if let Some(name) = title {
-                    let ink = color(&custom["frameColor"]["nameColor"], "#7a7a7a");
-                    write!(svg,r#"<text y="-7.9697265625" fill="{ink}" style="fill:light-dark({ink},{})" stroke="none" font-size="14" font-family="Helvetica, sans-serif">{}</text>"#,night_color(ink),esc(name)).unwrap();
+                    let ink = color(&custom["frameColor"]["nameColor"], "");
+                    let (ink, dark) = if ink.is_empty() {
+                        ("#999999", "#7a7a7a".into())
+                    } else {
+                        (ink, night_color(ink))
+                    };
+                    write!(svg,r#"<text y="-7.9697265625" fill="{ink}" style="fill:light-dark({ink},{})" stroke="none" font-size="14" font-family="Helvetica, sans-serif">{}</text>"#,dark,esc(&frame_title(name, w))).unwrap();
                 }
             }
-            "rectangle" if hatched_rect => {
-                let r = radius.min(a.min(b));
-                let mut sample = sketch_samples(seed);
-                let mut outline = String::new();
-                // Keep the space between strokes clickable within the frame clip.
-                write!(
-                    svg,
-                    r#"<rect width="{w}" height="{h}" rx="{r}" stroke="none" fill="transparent"/>"#
-                )
-                .unwrap();
-                let mut boundary = vec![(r, 0.)];
-                let mut prev = (r, 0.);
-                for (start, corner, end) in [
-                    ((w - r, 0.), (w, 0.), (w, r)),
-                    ((w, h - r), (w, h), (w - r, h)),
-                    ((r, h), (0., h), (0., h - r)),
-                    ((0., r), (0., 0.), (r, 0.)),
-                ] {
-                    sketch_edge(
-                        &mut outline,
-                        prev,
-                        start,
-                        rough,
-                        dash == "none",
-                        true,
-                        &mut sample,
-                    );
-                    boundary.push(start);
-                    if r > 0. {
-                        sketch_join(
-                            &mut outline,
-                            start,
-                            corner,
-                            end,
-                            rough,
-                            dash == "none",
-                            &mut sample,
-                        );
-                        let mut steps = 1;
-                        while 2. * r * r >= (steps as f64).powi(4) {
-                            steps *= 2;
-                        }
-                        for i in 1..=steps {
-                            let t = i as f64 / steps as f64;
-                            let q = |a: f64, b: f64, c: f64| {
-                                a * (1. - t) * (1. - t) + 2. * b * t * (1. - t) + c * t * t
-                            };
-                            boundary
-                                .push((q(start.0, corner.0, end.0), q(start.1, corner.1, end.1)));
-                        }
-                    }
-                    prev = end;
+            "rectangle" | "diamond" | "ellipse" => {
+                let shape = match kind {
+                    "rectangle" => sketch::rectangle(el, w, h, &paint),
+                    "diamond" => sketch::diamond(el, w, h, &paint),
+                    _ => sketch::ellipse(el, w, h, &paint),
+                }?;
+                if matches!(shape.fill, sketch::Fill::Hatch(_)) {
+                    // Keep the space between strokes clickable.
+                    let r = if kind == "ellipse" { "50%" } else { "0" };
+                    write!(svg,r#"<rect width="{w}" height="{h}" rx="{r}" stroke="none" fill="transparent"/>"#).unwrap();
                 }
-                let mut simplified = vec![boundary[0]];
-                simplify_boundary(
-                    &boundary,
-                    ((1. + rough) / 2.).min(w.min(h) / 4.),
-                    &mut simplified,
-                );
-                let hatch = sketch_hatch(
-                    &simplified,
-                    el["fillStyle"].as_str().unwrap(),
-                    sw,
-                    rough,
-                    &mut sample,
-                );
-                write!(svg,r#"<path style="stroke:light-dark({fill},{})" stroke-width="{}" stroke-dasharray="none" fill="none" d="{hatch}"/><path fill="none" d="{outline}"/>"#,night_color(fill),sw/2.).unwrap();
+                let base = color(&el["backgroundColor"], "transparent");
+                paint_fill(&mut svg, &shape.fill, base, paint.style, sw)?;
+                write!(svg, r#"<path d="{}"/>"#, sketch::data(&shape.ops)?).unwrap();
             }
-            "rectangle" if rough == 0. => {
-                let r = radius.min(a.min(b));
-                write!(svg, r#"<rect width="{w}" height="{h}" rx="{r}"/>"#).unwrap();
-            }
-            "ellipse" if rough > 0. => {
-                let path = sketch_ellipse((a, b), (a, b), seed, rough, dash == "none");
-                if fill != "transparent" {
-                    let first = path[1..].split('M').next().unwrap();
-                    write!(svg, r#"<path stroke="none" d="M{first}Z"/>"#).unwrap();
+            "stickynote" => {
+                let paper = color(&el["backgroundColor"], "#ffdf6b");
+                let shadow = sketch::note_paper(el, w, h, true);
+                let sheet = sketch::note_paper(el, w, h, false);
+                let id = fragment_id("note", &sheet);
+                write!(svg,r##"<g stroke="none" stroke-dasharray="none"><path d="{shadow}" fill="#000" fill-opacity="0.16"/><path d="{sheet}" style="{}"/><clipPath id="{id}" clipPathUnits="userSpaceOnUse"><path d="{sheet}"/></clipPath><path d="{sheet}" fill="none" stroke="#000" stroke-width="1" stroke-opacity="0.08" clip-path="url(#{id})"/>"##,themed("fill",paper)).unwrap();
+                if let Some(date) = sketch::note_date(el, w, h) {
+                    write!(svg,r#"<text x="{}" y="{}" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="end" direction="ltr" style="{}">{date}</text>"#,w-16.,h-14.,themed("fill",stroke)).unwrap();
                 }
-                write!(svg, r#"<path d="{path}" fill="none"/>"#).unwrap();
-            }
-            "ellipse" => write!(svg, r#"<ellipse cx="{a}" cy="{b}" rx="{a}" ry="{b}"/>"#).unwrap(),
-            "diamond" | "rectangle" => {
-                let corners = if kind == "diamond" {
-                    let (mx, my) = ((a.floor() + 1.).min(w), (b.floor() + 1.).min(h));
-                    [(mx, 0.), (w, my), (mx, h), (0., my)]
-                } else {
-                    [(0., 0.), (w, 0.), (w, h), (0., h)]
-                };
-                if rough > 0. && radius == 0. {
-                    sketch_polygon(
-                        &mut svg,
-                        corners,
-                        seed,
-                        rough,
-                        dash == "none",
-                        fill != "transparent",
-                    );
-                } else {
-                    let d = path_data(&corners, radius, true, seed, rough);
-                    write!(svg, r#"<path d="{d}"/>"#).unwrap();
-                    if rough > 0. {
-                        let d = path_data(&corners, radius, true, seed.wrapping_add(13), rough);
-                        write!(svg, r#"<path fill="none" d="{d}"/>"#).unwrap();
-                    }
-                }
+                svg.push_str("</g>");
             }
             "note" => {
                 let label = el["text"].as_str().unwrap_or_default();
@@ -2439,50 +3765,52 @@ pub fn render_with_fonts(
                     write!(svg,r#"<text x="{tx}" y="{}" text-anchor="{anchor}" font-size="{size}" font-family="{family}" fill="inherit" stroke="none" xml:space="preserve" direction="{direction}"{fit}>{}</text>"#,offset+size*font.center+(i as f64+0.5)*line,esc(row)).unwrap();
                 }
             }
-            "freedraw" if !points.is_empty() => ink(&mut svg, el, points, sw)?,
-            "line" | "arrow" if points.len() >= 2 => {
-                let mut pts = points.to_vec();
-                let first = pts[0];
-                let last = pts[pts.len() - 1];
-                if rough > 0. && pts.len() == 2 && el["elbowed"] != true {
-                    pts.insert(1, ((first.0 + last.0) / 2., (first.1 + last.1) / 2.));
+            "freedraw" if !points.is_empty() => {
+                let base = color(&el["backgroundColor"], "transparent");
+                let behind = sketch::freedraw_fill(el, points, &paint)?;
+                paint_fill(&mut svg, &behind, base, paint.style, sw)?;
+                let path = sketch::ink(el, points)?;
+                let mut inside = String::new();
+                if custom["strokeOptions"]["hasOutline"] == true {
+                    let width =
+                        sw * num(&custom["strokeOptions"]["outlineWidth"], 1.).clamp(0., 100.);
+                    write!(svg,r#"<path d="{path}" fill="none" stroke-width="{width}" stroke-dasharray="none" stroke-linecap="butt"/>"#).unwrap();
+                    inside = format!(r#" style="{}""#, themed("fill", base));
                 }
-                let (d, approach) = if el["elbowed"] == true && rough > 0. {
-                    sketch_elbow(&pts, radius, seed, rough, dash == "none")?
-                } else {
-                    (
-                        path_data(&pts, radius, false, seed, rough),
-                        pts[pts.len() - 2],
-                    )
-                };
-                let paint = if kind == "arrow" { "none" } else { "inherit" };
-                write!(svg, r#"<path d="{d}" fill="{paint}"/>"#).unwrap();
-                let marker = if kind == "arrow" { "inherit" } else { stroke };
-                arrowhead(
-                    &mut svg,
-                    &el["startArrowhead"],
-                    first,
-                    (
-                        points[1],
-                        (first.0 - points[1].0).hypot(first.1 - points[1].1),
-                    ),
-                    marker,
-                    sw,
-                    (seed, rough),
-                );
-                arrowhead(
-                    &mut svg,
-                    &el["endArrowhead"],
-                    last,
-                    (
-                        approach,
-                        (last.0 - points[points.len() - 2].0)
-                            .hypot(last.1 - points[points.len() - 2].1),
-                    ),
-                    marker,
-                    sw,
-                    (seed, rough),
-                );
+                write!(svg, r#"<path d="{path}" stroke="none"{inside}/>"#).unwrap();
+            }
+            "line" | "arrow" if points.len() >= 2 => {
+                if let Some(drawing) = &drawing {
+                    let base = color(&el["backgroundColor"], "transparent");
+                    paint_fill(&mut svg, &drawing.fill, base, paint.style, sw)?;
+                }
+                let ops = ops.unwrap_or_default();
+                write!(svg, r#"<path d="{}"/>"#, sketch::data(ops)?).unwrap();
+                let paper = color(&scene["appState"]["viewBackgroundColor"], "#ffffff");
+                for at_start in [true, false].into_iter().filter(|_| kind == "arrow") {
+                    for head in sketch::arrowhead(el, points, ops, at_start)? {
+                        if let Some((path, blank)) = &head.fill {
+                            let ink = if *blank { paper } else { stroke };
+                            write!(
+                                svg,
+                                r#"<path style="{}" stroke="none" d="{path}"/>"#,
+                                themed("fill", ink)
+                            )
+                            .unwrap();
+                        }
+                        let dash = if head.dashed && el["strokeStyle"] == "dotted" {
+                            format!("1.5 {}", sw + 4.)
+                        } else {
+                            "none".into()
+                        };
+                        write!(
+                            svg,
+                            r#"<path stroke-dasharray="{dash}" d="{}"/>"#,
+                            head.path
+                        )
+                        .unwrap();
+                    }
+                }
             }
             _ => placeholder(&mut svg, w, h),
         }
@@ -2495,7 +3823,7 @@ pub fn render_with_fonts(
             svg.push_str("</a>");
         }
         if frame.is_some() {
-            svg.push_str("</g></svg></g>");
+            svg.push_str("</g>");
         }
         if svg.len() > LIMIT * 2 {
             return Err("preview too large");
@@ -2824,7 +4152,7 @@ mod tests {
     fn bound_label_masks_are_local_to_visible_geometry() {
         let mut scene = serde_json::json!({"elements":[
             {"type":"text","id":"label","containerId":"edge","width":40,"height":20,"text":"Flow"},
-            {"type":"arrow","id":"edge","points":[[0,0],[100,0]],"angle":std::f64::consts::FRAC_PI_2},
+            {"type":"arrow","id":"edge","points":[[0,0],[100,0]],"roughness":0,"angle":std::f64::consts::FRAC_PI_2},
             {"type":"text","id":"hidden","containerId":"edge","width":400,"text":"Excluded","hidden":true}
         ]});
         let preview = |scene: &Value| render(scene, |_| None).unwrap().svg;
@@ -2862,7 +4190,7 @@ mod tests {
             {"id":"label","type":"text","text":"Flow","containerId":"edge","width":40,"height":20,"x":9000,"y":5000,"labelPosition":0.25}
         ]});
         let svg = render(&scene, |_| None).unwrap().svg;
-        assert!(svg.contains("M10.000 0.000L164.000 0.000"));
+        assert!(svg.contains("M10 0C"));
         assert!(!svg.contains("9000"));
         let route = ArrowRoute::new(
             &scene["elements"][2],
@@ -2872,12 +4200,13 @@ mod tests {
                 ("to", &scene["elements"][1]),
             ]
             .into(),
-        );
+        )
+        .unwrap();
         let (x, y) = route.label_center(&scene["elements"][2], Some(0.25));
         assert!((x - 88.5).abs() < 1e-8 && (y - 60.).abs() < 1e-8);
         scene["elements"][1]["isDeleted"] = true.into();
         let svg = render(&scene, |_| None).unwrap().svg;
-        assert!(svg.contains("L200.000 0.000"));
+        assert!(svg.contains(" 200 0"));
         assert!(!svg.contains("endBinding"));
     }
 
@@ -2889,7 +4218,8 @@ mod tests {
             &arrow,
             arrow["points"].as_array().unwrap(),
             &Default::default(),
-        );
+        )
+        .unwrap();
         assert_eq!(route.label_center(&arrow, None), (30., 0.));
         assert_eq!(route.label_center(&arrow, Some(0.5)), (30., 30.));
     }
@@ -2965,8 +4295,8 @@ mod tests {
             {"type":"text","text":"مرحبا","textAlign":"left"}
         ]});
         let svg = render(&scene, |_| None).unwrap().svg;
-        assert!(svg.contains("M86.00 0.00C103.11 13.99 118.73 27.39 170.00 66.00"));
-        assert!(svg.contains("M85.53 0.23 168.11 65.71"));
+        assert!(svg.contains("M86 0C103.11 13.99 118.73 27.39 170 66"));
+        assert!(svg.contains("M85.53 0.23L168.11 65.71"));
         assert!(svg.contains(r#"direction="rtl""#) && svg.contains(r#"text-anchor="end""#));
     }
 
@@ -2978,16 +4308,112 @@ mod tests {
         ]});
         let svg = render(&scene, |_| None).unwrap().svg;
         assert!(svg.contains("M0.87 23.28C8.89 10.95 12.56 9.14 20.56 0.64"));
-        assert!(svg.contains("M22.50 0.00C46.70 -5.42 77.90 -0.32 157.50 0.00"));
-        assert!(svg.contains("M0.00 15.00C-1.30 25.53 5.88 31.63 15.00 30.00"));
+        assert!(svg.contains("M22.5 0C46.7 -5.42 77.9 -0.32 157.5 0"));
+        assert!(svg.contains("M0 15C-1.3 25.53 5.88 31.63 15 30"));
         assert!(svg.contains("M0.74 -7.72C2.21 -7.67"));
-        assert!(svg.contains("M130.00 30.00C127.84 31.94"));
+        assert!(svg.contains("M130 30C127.84 31.94"));
+    }
+
+    #[test]
+    fn paired_scene_reproduces_exported_paths() {
+        let doc = include_str!("../../../fixtures/excalidraw/content/Sketch.excalidraw.md");
+        let scene = parse(doc, Limits::default()).unwrap();
+        let svg = render(&scene, |_| None).unwrap().svg;
+        // Leading path data from the pinned plugin's own export of this file.
+        for (id, path) in [
+            (
+                "cross",
+                "M2.85 7.77C2.85 7.77 2.85 7.77 2.85 7.77M2.85 7.77C2.85 7.77 2.85 7.77",
+            ),
+            (
+                "zigzag",
+                "M-2.01 19.45C2.3 14 10.14 9.56 20.04 0.19M-2.01 19.45C3.12 14.4 10.99",
+            ),
+            (
+                "gemHatch",
+                "M6.95 36.52C6.95 36.52 6.95 36.52 6.95 36.52M6.95 36.52C6.95 36.52 6.95",
+            ),
+            (
+                "ovalHatch",
+                "M9.77 19.09C9.77 19.09 9.77 19.09 9.77 19.09M9.77 19.09C9.77 19.09 9.77",
+            ),
+            (
+                "blob",
+                "M-2.23 8.66C0.36 6.99 5.06 4.32 11.29 -0.79M-2.23 8.66C1.29 5.88 4.91",
+            ),
+            (
+                "ringHead",
+                "M2.2 -0.26C12.16 11.73 39.52 68.69 62.21 70.62C84.9 72.55 125.54 21.19",
+            ),
+            (
+                "elbow",
+                "M0 0C1.16 5.68 -1.4 12.66 0 24M0 0C0.21 8.31 -0.92 18.39 0 24M0",
+            ),
+            (
+                "pressure",
+                "M3.67 -1.80Q3.67 -1.80 5.59 1.18 7.51 4.17 9.10 6.88",
+            ),
+            (
+                "uniform",
+                "M74.47 39.06Q74.47 39.06 74.62 38.53 74.76 38.00",
+            ),
+            ("outlined", "M0.00 -0.00Q0.00 -0.00 11.68 14.51 23.36 29.03"),
+            (
+                "filled",
+                "M-85.58 -28.02C-85.58 -28.02 -85.58 -28.02 -85.58 -28.02M-85.58",
+            ),
+            (
+                "wedge",
+                "M7.52 19.79C7.52 19.79 7.52 19.79 7.52 19.79M7.52 19.79C7.52 19.79 7.52",
+            ),
+        ] {
+            let element = svg.split(&format!("data-element=\"{id}\"")).nth(1).unwrap();
+            let element = element.split("data-element=").next().unwrap();
+            assert!(element.contains(&format!(" d=\"{path}")), "{id}");
+        }
+        assert!(svg.contains(">29 Feb 2024</text>") && svg.contains(">A long b...</text>"));
+        // The label follows its container and the frame fades its own child.
+        assert!(svg.find("\"caption\"") > svg.find("\"triangle\""));
+        assert!(svg.contains(r#"stroke-opacity="0.3" fill-opacity="0.3""#));
+    }
+
+    #[test]
+    fn extreme_scenes_stay_finite_and_bounded() {
+        let sizes = [0., 0.01, 1., 75., 1e4, 1e7];
+        let kinds = [
+            "rectangle",
+            "diamond",
+            "ellipse",
+            "stickynote",
+            "line",
+            "arrow",
+            "freedraw",
+        ];
+        for (i, kind) in kinds.into_iter().enumerate() {
+            for (j, w) in sizes.into_iter().enumerate() {
+                let style = ["cross-hatch", "zigzag", "solid"][j % 3];
+                for h in sizes {
+                    let scene = serde_json::json!({"elements":[{
+                        "type":kind,"width":w,"height":h,"seed":i + j,"backgroundColor":"#fff",
+                        "roughness":j % 3,"strokeWidth":0.1,"angle":1,"roundness":{"type":3},
+                        "fillStyle":style,
+                        "arc":{"start":-1e6,"sweep":w % 7.},"startArrowhead":"cardinality_one_or_many",
+                        "points":[[0,0],[w,h],[w,h],[-w,0],[0.001,0]]
+                    }]});
+                    let svg = render(&scene, |_| None).unwrap().svg;
+                    assert!(
+                        !svg.contains("NaN") && !svg.contains("inf"),
+                        "{kind} {w} {h}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
     fn dense_hatches_have_a_bounded_fallback() {
         let scene = serde_json::json!({"elements":[
-            {"type":"rectangle","width":10000,"height":10000,"strokeWidth":0.1,"backgroundColor":"#123456","fillStyle":"zigzag"}
+            {"type":"rectangle","width":10000,"height":10000,"strokeWidth":0.25,"backgroundColor":"#123456","fillStyle":"zigzag"}
         ]});
         let svg = render(&scene, |_| None).unwrap().svg;
         assert!(svg.contains("<pattern ") && svg.len() < 10000);
@@ -3001,11 +4427,14 @@ mod tests {
         ]});
         let svg = render(&scene, |_| None).unwrap().svg;
         assert!(svg.contains(r#"y="17.5""#) && svg.contains("GlintComicShanns"));
-        assert!(
-            svg.contains(r#"<circle cx="-22.5""#)
-                && svg.contains("M-8.126")
-                && svg.contains("M-18.126")
-        );
+        // Both ends reproduce the pinned plugin's exported curves.
+        for path in [
+            "M1.35 6.35C4.78 5.8 6.62 4.7 15 0.12M1.35 6.35C5.27 4.12 8.66 3.34 15 0.12",
+            "M23.06 -6.08C24.23 -6.05 25.76 -4.71 26.57 -3.73C27.39 -2.76 27.81 -1.44 27.95 -0.25C28.08 0.94 28.06 2.32 27.39 3.39C26.73 4.45 25.15 5.78 23.96 6.12C22.77 6.47 21.38 6.12 20.26 5.47C19.14 4.81 17.74 3.43 17.24 2.2C16.74 0.96 16.97 -0.8 17.28 -1.94C17.58 -3.08 17.97 -3.94 19.07 -4.63C20.18 -5.31 23.06 -5.96 23.89 -6.04C24.72 -6.13 24.06 -5.22 24.05 -5.12",
+            "M111.94 8.52C112.78 5.95 111.76 2.74 111.81 -8.39M111.94 8.52C112.22 3.25 111.82 -0.32 111.81 -8.39",
+        ] {
+            assert!(svg.contains(path), "{path}");
+        }
     }
 
     #[test]
@@ -3015,10 +4444,11 @@ mod tests {
             &mut svg,
             &serde_json::json!({"x":50,"y":-30,"width":80,"height":40,"angle":std::f64::consts::FRAC_PI_2}),
         );
-        assert!(svg.contains("rotate(90 90 -10)"));
-        assert!(svg.contains(r#"viewBox="0 0 80 40""#));
-        assert!(svg.contains("clip-path:inset(0 round 8px) view-box"));
-        assert!(svg.contains("translate(-50 30) rotate(-90 90 -10)"));
+        assert!(svg.contains(
+            r#"<rect x="50" y="-30" width="80" height="40" rx="8" transform="rotate(90 90 -10)"/>"#
+        ));
+        let id = svg.split('"').nth(1).unwrap();
+        assert!(svg.ends_with(&format!(r#"<g clip-path="url(#{id})">"#)));
     }
 
     #[test]
@@ -3032,7 +4462,7 @@ mod tests {
             .unwrap()
             .svg;
         assert!(svg.contains(r#"viewBox="-16 -16 92 62""#));
-        assert!(svg.contains(r#"overflow="hidden""#));
+        assert!(svg.contains(r#"width="60" height="30" rx="8""#));
         assert!(!svg.contains("excluded"));
     }
 

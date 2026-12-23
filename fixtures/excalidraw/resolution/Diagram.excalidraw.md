@@ -1,12 +1,16 @@
 ---
 excalidraw-plugin: parsed
 ---
+# Excalidraw Data
+
+## Text Elements
+
 ## Embedded Files
 badge: ![[Badge.png|80]]
 %%
 ## Drawing
 ```json
-{"type":"excalidraw","elements":[
+{"type":"excalidraw","appState":{},"elements":[
 {"type":"frame","id":"frame1","name":"First","width":300,"height":200},
 {"type":"text","id":"a","frameId":"frame1","groupIds":["pair"],"text":"![[Note#Visible]]","width":260,"height":40},
 {"type":"text","id":"b","frameId":"frame1","groupIds":["pair"],"text":"![[Note#Visible]]","y":60,"width":260,"height":40},

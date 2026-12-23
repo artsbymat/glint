@@ -11,7 +11,7 @@ assert.ok(site && output && (!flag || flag === "--export"),
   "Usage: node rust/excalidraw-compare.mjs SITE OUTPUT [--export]")
 const vault = resolve("fixtures/excalidraw")
 const pin = JSON.parse(await readFile("docs/plans/obsidian-plugin-excalidraw/upstream.lock.json"))
-const fixtures = ["Map.excalidraw.md", "Visual.excalidraw", "Bound.excalidraw"]
+const fixtures = ["Map.excalidraw.md", "Visual.excalidraw.md", "Bound.excalidraw.md", "Sketch.excalidraw.md"]
 const themes = ["light","dark"]
 const hash = data => createHash("sha256").update(data).digest("hex")
 const sources = {}
@@ -57,7 +57,7 @@ try {
     const url = new URL(route.request().url())
     const file = url.pathname.slice(1)
     if (url.origin!=="https://fixture.invalid" ||
-        !/^(?:(?:map|visual|bound)\.excalidraw\.html|component-[a-f0-9]+\.css|static\/excalidraw\/Excalifont-Regular-[a-f0-9]+\.woff2)$/.test(file))
+        !/^(?:(?:map|visual|bound|sketch)\.excalidraw\.html|component-[a-f0-9]+\.css|static\/excalidraw\/Excalifont-Regular-[a-f0-9]+\.woff2)$/.test(file))
       return route.abort()
     await route.fulfill({path:join(site,file)})
   })
@@ -109,7 +109,13 @@ try {
         const equal=(a,b)=>a.length===b.length && a.every((v,i)=>Math.abs(v-b[i])<1e-8)
         let geometry
         const diamond=clone.querySelector('[data-element="a"]')
-        if(diamond){
+        if(clone.querySelector('[data-element="wedge"]')){
+          // The broad scene: every painted path, whatever generator drew it.
+          const painted=svg=>[...svg.querySelectorAll("path")].filter(p=>!p.closest("defs,mask,clipPath"))
+          const paths=painted(clone), expectedPaths=painted(upstream)
+          geometry=paths.length===68 && paths.length===expectedPaths.length && paths.every((p,i)=>
+            equal(numbers(p.getAttribute("d")),numbers(expectedPaths[i].getAttribute("d"))))
+        }else if(diamond){
           const paths=[...diamond.querySelectorAll("path")]
           const exported=[...upstream.querySelectorAll("path")]
           geometry=paths.length===2 && exported.length===2 && paths.every((p,i)=>
@@ -175,7 +181,7 @@ try {
         upstream.querySelector("style.style-fonts").textContent=faces.join("\n").replaceAll("GlintExcalifont","Excalifont")
         const control=await paint(new XMLSerializer().serializeToString(upstream),target)
         const diff=ctx.createImageData(w,h)
-        let changed=0,absolute=0,matchedFontChanged=0,subsetChanged=0
+        let changed=0,absolute=0,matchedFontChanged=0,matchedFontMax=0,subsetChanged=0
         for(let i=0;i<a.length;i+=4){
           let max=0
           for(let j=i;j<i+3;j++){
@@ -184,13 +190,15 @@ try {
             max=Math.max(max,delta)
           }
           if(max)changed++
-          if(control[i]!==b[i]||control[i+1]!==b[i+1]||control[i+2]!==b[i+2])matchedFontChanged++
+          const delta=Math.max(...[0,1,2].map(j=>Math.abs(control[i+j]-b[i+j])))
+          if(delta)matchedFontChanged++
+          matchedFontMax=Math.max(matchedFontMax,delta)
           if(control[i]!==a[i]||control[i+1]!==a[i+1]||control[i+2]!==a[i+2])subsetChanged++
           diff.data[i]=max
           diff.data[i+3]=255
         }
         ctx.putImageData(diff,2*w,0)
-        return {actual,target,geometry,scale,changed,matchedFontChanged,subsetChanged,pixels:w*h,meanAbsoluteRGB:absolute/(3*w*h),png:canvas.toDataURL().split(",")[1]}
+        return {actual,target,geometry,scale,changed,matchedFontChanged,matchedFontMax,subsetChanged,pixels:w*h,meanAbsoluteRGB:absolute/(3*w*h),png:canvas.toDataURL().split(",")[1]}
       },{reference,theme})
       await writeFile(join(output,key+".png"),Buffer.from(png,"base64"))
       results.push({key,...metrics})
@@ -198,10 +206,13 @@ try {
     }
   }
   await writeFile(join(output,"results.json"),JSON.stringify({chromium:browser.version(),results},null,2))
-  for(const {actual,target,key,geometry,matchedFontChanged} of results) {
+  for(const {actual,target,key,geometry,matchedFontChanged,matchedFontMax} of results) {
     assert.deepEqual(actual,target,key+" viewport")
     assert.ok(geometry,key+" geometry")
-    assert.equal(matchedFontChanged,0,key+" pixels with identical font files")
+    // Nested translations round differently in the wide scene, which moves the
+    // antialiasing of a few curve pixels by at most three of 255 levels.
+    if(key.startsWith("Sketch")) assert.ok(matchedFontMax<=3 && matchedFontChanged<200,key+" pixels with identical font files")
+    else assert.equal(matchedFontChanged,0,key+" pixels with identical font files")
   }
 } finally {
   await browser.close()

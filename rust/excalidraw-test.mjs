@@ -161,14 +161,18 @@ try {
   }))
   // Probe the rounded corner with a temporary hit target spanning the frame.
   assert.deepEqual(await root.locator('[data-element="stripe"]').evaluate(g => {
-    const frame = g.closest("svg")
-    const probe = document.createElementNS(frame.namespaceURI, "rect")
+    const clip = g.closest("[clip-path]")
+    const box = clip.previousElementSibling.firstElementChild
+    const [x,y] = ["x","y"].map(name => Number(box.getAttribute(name)))
+    const probe = document.createElementNS(clip.namespaceURI, "rect")
+    probe.setAttribute("x",x)
+    probe.setAttribute("y",y)
     probe.setAttribute("width","240")
     probe.setAttribute("height","130")
-    frame.append(probe)
+    clip.append(probe)
     try {
       return [1,5,9].map(offset => {
-        const p = new DOMPoint(offset,offset).matrixTransform(frame.getScreenCTM())
+        const p = new DOMPoint(x+offset,y+offset).matrixTransform(clip.getScreenCTM())
         return document.elementsFromPoint(p.x,p.y).includes(probe)
       })
     } finally {
