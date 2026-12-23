@@ -732,21 +732,7 @@ fn replace_bases_in_hast(
                     node["value"] = json!("Unavailable");
                     return Ok(true);
                 }
-                let mut viewer = excalidraw::inline_viewer(&selected, &alias);
-                let mut dims = alias
-                    .split('x')
-                    .map(|s| s.parse::<u16>().ok().filter(|n| *n > 0));
-                if let Some(Some(width)) = dims.next() {
-                    let height = dims
-                        .next()
-                        .flatten()
-                        .map_or(String::new(), |h| format!("height:{h}px;"));
-                    viewer = viewer.replacen(
-                        "width:100%;max-height:70vh",
-                        &format!("width:{width}px;max-width:100%;{height}"),
-                        1,
-                    );
-                }
+                let viewer = excalidraw::inline_viewer(&selected, &alias);
                 node["value"] = json!(format!(
                     r#"{viewer}<a class="internal" href="{}">Open drawing</a>"#,
                     html_escape(&href)
@@ -2007,12 +1993,7 @@ fn render_site_doc_html(
         Some(&fm_val),
         all_files,
     )?;
-    let mut scripts = cfg.build_after_scripts(&doc.slug)?;
-    if cfg.plugin_options("obsidian-plugin-excalidraw").is_some()
-        && doc.body_html.contains(excalidraw::START)
-    {
-        scripts.push(json!({"t":"script","p":{"dangerouslySetInnerHTML":{"__html":include_str!("pipeline_emit/drawing.js")}}}));
-    }
+    let scripts = cfg.build_after_scripts(&doc.slug)?;
     let switcher = index.translations.render(cfg, doc, &mut head)?;
 
     let dark_label = cfg.markup.label(locale, "dark");

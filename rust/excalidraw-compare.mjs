@@ -63,7 +63,7 @@ try {
     const file = url.slice(origin.length)
     if (url===origin+"reference") return route.fulfill({contentType:"text/html",body:"<!doctype html><title>Reference</title>"})
     if (!url.startsWith(origin) ||
-        !/^(?:[a-z]+\.excalidraw\.html|(?:static\/)?[\w-]+\.css|tiles\.png|static\/excalidraw\/[\w-]+\.woff2)$/.test(file))
+        !/^(?:[a-z]+\.excalidraw\.html|(?:static\/)?[\w-]+\.css|tiles\.png|postscript-[a-f0-9]+\.js|static\/excalidraw\/[\w-]+\.woff2)$/.test(file))
       return route.abort()
     await route.fulfill({path:join(site,file)})
   })

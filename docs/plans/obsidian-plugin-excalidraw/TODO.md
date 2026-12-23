@@ -21,7 +21,7 @@ Implementation is in progress. Use [SPEC.md](SPEC.md) as the acceptance contract
 
 ## M3 · Viewer and embedding (after M2, Q9–Q41, Q71, Q94–Q96)
 
-- [ ] Deliver standalone, inline, partial, static, popover, fullscreen and presentation modes. Verify independent cameras, history, focus, deep links, text copy and scroll restoration.
+- [x] Deliver standalone, inline, partial, static, popover, fullscreen and presentation modes. Verify independent cameras, history, focus, deep links, text copy and scroll restoration. See [viewer progress](#m3-viewer-progress).
 - [ ] Cover Markdown, Canvas in both directions, nested drawings, PDF crops and overlays, local media, providers, websites, math, Mermaid and enabled Glint outputs. Verify fallback and activation boundaries.
 - [ ] Automate pointer, keyboard, touch, theme, SPA lifecycle and nested interactions with Playwright. Assert no mutations, editing tools or Obsidian app launches including encoded links and new tabs.
 
@@ -164,3 +164,15 @@ Moving the comparison into the real page exposed two defects that the earlier is
 - A larger generated set outside the repository compared 60 filled shapes, 63 sizes and corner settings, 72 lines, 72 arrowhead cases, 12 elbow routes, 42 ink strokes and 22 notes and arcs with plugin exports in both themes. Coordinates, colors, widths, dashes and opacities matched except for the ink exponent difference noted above.
 - [Bound](../../../fixtures/excalidraw/content/Bound.excalidraw.md) measures 412 × 192 CSS pixels. The fixture stores reciprocal binding references, saved endpoints, original text and the measured label width. Both themes match the label origin and seven path coordinate sequences. The arrow mask leaves five units of space around the label without covering underlying objects.
 - [Bindings](../../../fixtures/excalidraw/content/Bindings.excalidraw.md) separately exercises recovery from stale endpoints and label coordinates. The pinned plugin opens the drawing and exports its label, but it draws the saved endpoints. Glint moves stale endpoints to their targets, so this case remains a Glint geometry test.
+
+### M3 viewer progress
+
+`node rust/excalidraw-viewer-test.mjs SITE` serves the built fixture site with all of its scripts and drives it in Playwright Chromium on Linux. It uses the [slides fixture](../../../fixtures/excalidraw/content/Slides.excalidraw.md) and the [viewer note](../../../fixtures/excalidraw/content/Viewer.md).
+
+- Standalone pages fill the viewport. Element, group, frame and heading links move the camera and outline the target. Back and Forward restore the camera of each entry, and a reload restores the session camera.
+- Two embeds of one drawing keep separate cameras. The wheel scrolls the page until the viewer has focus, and again after Escape. Explicit dimensions survive the viewer script. Partial embeds omit unselected elements and slides.
+- Fullscreen and presentation return to the earlier page position. A presentation also restores the camera and focus.
+- Slides follow `readFrameSlideshowData`, `orderFrames` and the line records in `ea-scripts/Slideshow.md` at the pinned plugin commit. Build animations and choosing among several line presentations are not implemented. Members stay clipped to their frames while presenting.
+- Popovers contain the fitted SVG without controls. Client-side navigation between notes and drawings stops and restarts viewers around the page morph.
+- The viewer script is part of the hashed `postscript` file and runs before the other site scripts. Module scripts do not load from `file://`, where drawings stay static.
+- Touch gestures, screen readers and other browser engines have not been tested for these modes.

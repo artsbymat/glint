@@ -9,6 +9,7 @@ pub(super) struct Options {
     export_fallback: bool,
     interaction: bool,
     fullscreen: bool,
+    presentation: bool,
     inline: Option<bool>,
     depth: usize,
 }
@@ -40,6 +41,7 @@ pub(super) fn options(cfg: &PipelineConfig) -> io::Result<Option<Options>> {
             &[
                 "interaction",
                 "fullscreen",
+                "presentation",
                 "embed",
                 "build",
                 "limits",
@@ -114,6 +116,7 @@ pub(super) fn options(cfg: &PipelineConfig) -> io::Result<Option<Options>> {
         strict: boolean("/build/strict")?.unwrap_or(false),
         interaction: boolean("/interaction")?.unwrap_or(true),
         fullscreen: boolean("/fullscreen")?.unwrap_or(true),
+        presentation: boolean("/presentation")?.unwrap_or(true),
         inline: boolean("/embed/interaction")?,
         depth: match opts.pointer("/embed/maxDepth") {
             None => 8,
@@ -131,19 +134,48 @@ pub(super) fn options(cfg: &PipelineConfig) -> io::Result<Option<Options>> {
     }))
 }
 
+/// Applies embed modifiers such as `static|600x400|left-wrap` in any order.
 pub(super) fn inline_viewer(body: &str, alias: &str) -> String {
+    let words: Vec<_> = alias.split(['|', ' ']).map(str::trim).collect();
     // The page mode is already static when the administrator disables all controls.
     let interactive = match extract_attr(body, "data-inline").as_deref() {
         Some("off") => false,
         Some("on") => true,
-        _ => match alias {
-            "static" => false,
-            "interactive" => true,
-            _ => extract_attr(body, "data-prefer-static").as_deref() != Some("true"),
-        },
+        _ if words.contains(&"static") => false,
+        _ if words.contains(&"interactive") => true,
+        _ => extract_attr(body, "data-prefer-static").as_deref() != Some("true"),
     };
     let mode = if interactive { "inline" } else { "static" };
-    body.replacen("data-mode=\"page\"", &format!("data-mode=\"{mode}\""), 1)
+    let mut body = body.replacen("data-mode=\"page\"", &format!("data-mode=\"{mode}\""), 1);
+    let pixels = |s: &str| s.parse::<u16>().ok().filter(|n| *n > 0);
+    let size = words.iter().find_map(|word| match word.split_once('x') {
+        Some((w, h)) => Some((pixels(w)?, Some(pixels(h)?))),
+        None => Some((pixels(word)?, None)),
+    });
+    if let Some((width, height)) = size {
+        let height = height.map_or(String::new(), |h| format!("height:{h}px;"));
+        body = body.replacen(
+            "width:100%;max-height:70vh",
+            &format!("width:{width}px;max-width:100%;{height}"),
+            1,
+        );
+        let place = words.iter().find_map(|word| match *word {
+            "left" => Some("margin-right:auto"),
+            "center" => Some("margin-inline:auto"),
+            "right" => Some("margin-left:auto"),
+            "left-wrap" => Some("float:left;margin:0 35px 20px 0"),
+            "right-wrap" => Some("float:right;margin:0 0 20px 20px"),
+            _ => None,
+        });
+        if let Some(place) = place {
+            body = body.replacen(
+                "overflow:hidden\"",
+                &format!("overflow:hidden;width:fit-content;max-width:100%;{place}\""),
+                1,
+            );
+        }
+    }
+    body
 }
 // Reserve both drawing suffixes before the generic asset copier runs.
 pub(super) fn drawing_file(path: &str) -> bool {
@@ -894,6 +926,7 @@ impl Catalog {
         };
         let mode = if opts.interaction { "page" } else { "static" };
         let full = opts.fullscreen;
+        let present = opts.presentation;
         let inline = match opts.inline {
             Some(true) => "on",
             Some(false) => "off",
@@ -901,7 +934,7 @@ impl Catalog {
         };
         let prefer_static = preferred == Some(&Value::Bool(false));
         doc.body_html = format!(
-            r#"{START}data-mode="{mode}" data-full="{full}" data-inline="{inline}" data-prefer-static="{prefer_static}" style="display:block;position:relative;overflow:hidden">{svg}</glint-drawing>"#
+            r#"{START}data-mode="{mode}" data-full="{full}" data-present="{present}" data-inline="{inline}" data-prefer-static="{prefer_static}" style="display:block;position:relative;overflow:hidden">{svg}</glint-drawing>"#
         );
         // Publication and encryption have already evaluated the original properties.
         // Do not expose editor or device fields to Bases and page templates.
