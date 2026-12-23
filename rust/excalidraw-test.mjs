@@ -128,7 +128,7 @@ try {
     const own = el.style.fill || getComputedStyle(el.parentElement).fill
     return fill===own && fontWeight==="400"
   }).filter(ok => !ok)),[])
-  assert.equal(await remote.locator("text").evaluate(el => getComputedStyle(el).fill),"rgb(22, 56, 92)")
+  assert.equal(await remote.locator("text").first().evaluate(el => getComputedStyle(el).fill),"rgb(22, 56, 92)")
   await local.focus()
   await page.keyboard.press("Enter")
   await page.waitForURL("https://fixture.invalid/map.excalidraw",{timeout:3000})

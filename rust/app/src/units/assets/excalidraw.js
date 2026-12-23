@@ -20,7 +20,7 @@ if (!customElements.get("glint-drawing")) {
     stop() {
       this.events?.abort()
       this.events = null
-      for (const player of this.querySelectorAll("video")) player.pause()
+      for (const player of this.querySelectorAll("video,audio")) player.pause()
       this.controls?.remove()
       this.restore?.()
       this.restore = null
@@ -55,7 +55,12 @@ if (!customElements.get("glint-drawing")) {
       const key = "glint:camera:" + location.pathname
       const styles = svg.style.cssText
       this.events = new AbortController()
-      const on = (el, name, fn) => el.addEventListener(name, fn, {signal: this.events.signal, passive: false})
+      const on = (el, name, fn) => el.addEventListener(name, event => {
+        // A drawing inside an embedded note handles its own input.
+        const owner = event.target.closest?.("glint-drawing")
+        if ((el === this || el === svg) && owner && owner !== this) return
+        fn(event)
+      }, {signal: this.events.signal, passive: false})
       const motion = matchMedia("(prefers-reduced-motion: reduce)")
       const previews = Array.from(svg.querySelectorAll("image[data-animation]"), image =>
         ({image, poster: image.getAttribute("href")}))
@@ -83,35 +88,86 @@ if (!customElements.get("glint-drawing")) {
 
       // Keep the native link until activation, including modified clicks.
       // The player shares the element's transform and frame clip.
+      const opened = new Set()
+      const player = (card, link, box, close) => {
+        const source = new URL(link.getAttribute("href"), location.href)
+        const {embed} = card.dataset
+        if (embed || "localPdf" in card.dataset) {
+          const frame = document.createElement("iframe")
+          if (embed) {
+            const {origin, hostname} = new URL(embed)
+            if (this.dataset.external !== "true" || !embed.startsWith("https://")) return
+            // A page of this site could remove its own sandbox with both permissions.
+            frame.setAttribute("sandbox", origin === location.origin ? "allow-scripts"
+              : "allow-scripts allow-same-origin allow-presentation")
+            frame.allow = "fullscreen; picture-in-picture; encrypted-media"
+            // YouTube refuses to play without the address of the embedding site.
+            frame.referrerPolicy = hostname === "www.youtube-nocookie.com" ? "strict-origin" : "no-referrer"
+          } else if (source.origin !== location.origin || !navigator.pdfViewerEnabled) return
+          frame.title = embed ? source.hostname : "PDF"
+          frame.src = embed || source.href
+          // Blocked frames cannot be detected, so the way out is always visible.
+          const bar = document.createElement("div")
+          const out = document.createElement("a")
+          out.href = source.href
+          out.target = "_blank"
+          out.rel = "noopener noreferrer"
+          out.textContent = "Open in new tab"
+          const end = document.createElement("button")
+          end.type = "button"
+          end.textContent = "Close"
+          end.addEventListener("click", close)
+          bar.append(out, end)
+          const panel = document.createElement("div")
+          panel.className = "drawing-frame"
+          panel.append(frame, bar)
+          box.append(panel)
+          return end
+        }
+        const kind = "localAudio" in card.dataset ? "audio" : "video"
+        const type = kind === "audio" ? /\.(mp3|ogg|wav)$/i : /\.(mp4|webm)$/i
+        if (source.origin !== location.origin || !type.test(source.pathname)) return
+        const media = document.createElement(kind)
+        media.controls = true
+        media.playsInline = true
+        media.style.cssText = "width:100%;height:100%;display:block" + (kind === "video" ? ";background:black" : "")
+        media.src = source.href
+        box.append(media)
+        media.play().catch(() => {
+          // Controls remain available when the browser disallows playback.
+          if (!media.error || !media.isConnected) return
+          const fallback = document.createElement("a")
+          fallback.href = source.href
+          fallback.textContent = `Open ${kind}`
+          box.replaceChildren(fallback)
+        })
+        return media
+      }
       on(svg, "click", event => {
         if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
         const link = event.target.closest("a")
-        const card = link?.querySelector(":scope > g > g > rect[data-local-video]")
+        if (!(link instanceof SVGElement)) return
+        const card = link.querySelector(":is([data-local-video],[data-local-audio],[data-local-pdf],[data-embed])")
         if (!card) return
-        const source = new URL(link.getAttribute("href"), location.href)
-        if (source.origin !== location.origin || !/\.(mp4|webm)$/i.test(source.pathname)) return
-        event.preventDefault()
         const group = card.closest("g[data-element]")
+        const before = [...group.childNodes]
         const box = document.createElementNS(svg.namespaceURI, "foreignObject")
-        box.setAttribute("width", card.getAttribute("width"))
-        box.setAttribute("height", card.getAttribute("height"))
-        const player = document.createElement("video")
-        player.controls = true
-        player.playsInline = true
-        player.style.cssText = "width:100%;height:100%;display:block;background:black"
-        player.src = source.href
-        box.append(player)
+        const scale = Number(card.dataset.scale) || 1
+        for (const side of ["width", "height"]) box.setAttribute(side, card.getAttribute(side) / scale)
+        box.setAttribute("transform", `scale(${scale})`)
+        const close = () => {
+          if (!opened.delete(close)) return
+          group.replaceChildren(...before)
+          if (group.isConnected) group.replaceWith(link)
+          link.append(group)
+        }
+        const focus = player(card, link, box, () => { close(); link.focus({preventScroll:true}) })
+        if (!focus) return
+        event.preventDefault()
+        opened.add(close)
         group.replaceChildren(box)
         link.replaceWith(group)
-        player.focus({preventScroll:true})
-        player.play().catch(() => {
-          // Controls remain available when the browser disallows playback.
-          if (!player.error || !player.isConnected) return
-          const fallback = document.createElement("a")
-          fallback.href = source.href
-          fallback.textContent = "Open video"
-          box.replaceChildren(fallback)
-        })
+        focus.focus({preventScroll:true})
       })
       this.controls = document.createElement("div")
       this.controls.className = "drawing-controls"
@@ -205,17 +261,49 @@ if (!customElements.get("glint-drawing")) {
         this.removeAttribute("tabindex")
         svg.setAttribute("viewBox", initial.join(" "))
         svg.style.cssText = styles
+        for (const close of [...opened]) close()
+        for (const [part, home] of parts) {
+          if (home) part.setAttribute("viewBox", home.join(" "))
+          part.removeAttribute("data-active")
+          part.removeAttribute("tabindex")
+        }
         for (const mark of svg.querySelectorAll(":scope > .drawing-target")) mark.remove()
       }
-      const zoom = (factor, focus) => {
-        const [x,y,w,h] = view
-        const ratio = Math.min(initial[2]*10/w, Math.max(initial[2]/100/w,factor))
-        const center = focus || {x:x+w/2,y:y+h/2}
-        move([x+(center.x-x)*(1-ratio),y+(center.y-y)*(1-ratio),w*ratio,h*ratio])
+      // Embedded notes and drawings take the wheel and keys only after a click or Enter.
+      // Nested drawings keep a camera in their own viewBox.
+      const box = part => part.getAttribute("viewBox").split(" ").map(Number)
+      const parts = new Map(Array.from(svg.querySelectorAll("svg[data-nested], .drawing-note:not([inert])"))
+        .filter(part => part.closest("glint-drawing") === this)
+        .map(part => [part, part.matches("svg") ? box(part) : null]))
+      for (const part of parts.keys()) {
+        part.setAttribute("tabindex", "0")
+        part.setAttribute("role", "group")
+        part.setAttribute("aria-label", part.matches("svg") ? "Embedded drawing" : "Embedded note")
       }
-      button("Zoom out","−",()=>zoom(1.25))
+      let inner = null
+      const enter = part => {
+        inner?.removeAttribute("data-active")
+        inner = part
+        part?.setAttribute("data-active", "")
+        ;(part ?? this).focus({preventScroll:true})
+      }
+      const within = node => {
+        if (node.matches("[data-hit]")) node = node.nextElementSibling
+        for (let part = node; part && part !== svg; part = part.parentElement) if (parts.has(part)) return part
+        return null
+      }
+      const surface = () => inner && parts.get(inner) ? inner : svg
+      const place = (el, next) => el === svg ? move(next) : el.setAttribute("viewBox", next.join(" "))
+      const zoom = (factor, focus, el = surface()) => {
+        const home = parts.get(el) ?? initial
+        const [x,y,w,h] = el === svg ? view : box(el)
+        const ratio = Math.min(home[2]*10/w, Math.max(home[2]/100/w,factor))
+        const center = focus || {x:x+w/2,y:y+h/2}
+        place(el,[x+(center.x-x)*(1-ratio),y+(center.y-y)*(1-ratio),w*ratio,h*ratio])
+      }
+      button("Zoom out","−",()=>zoom(1.25,null,svg))
       const reset = button("Fit drawing","100%",()=>move(initial))
-      button("Zoom in","+",()=>zoom(.8))
+      button("Zoom in","+",()=>zoom(.8,null,svg))
       const canEnlarge = this.dataset.full === "true" && Boolean(this.requestFullscreen)
       const toggle = () => document.fullscreenElement ? document.exitFullscreen() : enlarge()
       if (canEnlarge) button("Fullscreen","⛶",toggle)
@@ -348,7 +436,7 @@ if (!customElements.get("glint-drawing")) {
       // Shift keeps the browser menu, as does an existing text selection.
       let menu
       on(this,"contextmenu",e => {
-        if (e.shiftKey || slide !== null || e.target.closest("video,.drawing-controls,.drawing-menu") || !this.showPopover) return
+        if (e.shiftKey || slide !== null || e.target.closest("video,audio,.drawing-frame,[data-active].drawing-note,.drawing-controls,.drawing-menu") || !this.showPopover) return
         const selection = getSelection()
         if (!selection.isCollapsed && this.contains(selection.anchorNode)) return
         const item = items.findLast(node => node.contains(e.target))
@@ -403,18 +491,32 @@ if (!customElements.get("glint-drawing")) {
         current.style.top = Math.max(0,Math.min(e.clientY,innerHeight-box.height))+"px"
         current.firstChild.focus()
       })
-      const point = e => new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse())
+      const point = (e, el = surface()) => new DOMPoint(e.clientX,e.clientY).matrixTransform(el.getScreenCTM().inverse())
       on(svg,"wheel",e=>{
-        if (e.target.closest("video") || (!page && !this.matches(":focus-within"))) return
+        if (e.target.closest("video,audio,.drawing-frame") || (!page && !this.matches(":focus-within"))) return
+        const over = inner && within(e.target) === inner
+        if (over && !parts.get(inner)) return
         e.preventDefault()
-        zoom(e.deltaY>0 ? 1.15 : 1/1.15,point(e))
+        const el = over ? inner : svg
+        zoom(e.deltaY>0 ? 1.15 : 1/1.15,point(e,el),el)
       })
       const pointers = new Map()
+      let press = null
       on(svg,"pointerdown",e=>{
-        if (e.button || e.target.closest("a,text,video")) return
-        this.focus({preventScroll:true})
+        if (e.button || e.target.closest("video,audio,.drawing-frame")) return
+        // The captured pointer sends its click to the drawing, so remember the part.
+        press = {part: within(e.target), x: e.clientX, y: e.clientY}
+        if (inner && press.part !== inner) enter(null)
+        if (e.target.closest("a,text") || (inner && !parts.get(inner))) return
+        if (!inner) this.focus({preventScroll:true})
         svg.setPointerCapture(e.pointerId)
         pointers.set(e.pointerId,e)
+      })
+      on(svg,"click",e=>{
+        const part = press?.part
+        if (part && part !== inner && !e.defaultPrevented && !e.target.closest("a")
+          && Math.hypot(e.clientX-press.x,e.clientY-press.y) < 5) enter(part)
+        press = null
       })
       on(svg,"pointermove",e=>{
         const last = pointers.get(e.pointerId)
@@ -425,13 +527,24 @@ if (!customElements.get("glint-drawing")) {
           const distance = p=>Math.hypot(other.clientX-p.clientX,other.clientY-p.clientY)
           zoom(distance(last)/Math.max(1,distance(e)),point(other))
         } else {
-          const a=point(last), b=point(e)
-          move([view[0]+a.x-b.x,view[1]+a.y-b.y,view[2],view[3]])
+          const el=surface(), a=point(last), b=point(e)
+          const [x,y,w,h]=el===svg ? view : box(el)
+          place(el,[x+a.x-b.x,y+a.y-b.y,w,h])
         }
       })
       on(svg,"lostpointercapture",e=>pointers.delete(e.pointerId))
       on(this,"keydown",e=>{
-        if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest("video,select")) return
+        if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest("video,audio,select")) return
+        if (inner && e.key === "Escape") {
+          e.preventDefault()
+          return enter(null)
+        }
+        if (e.key === "Enter" && parts.has(e.target)) {
+          e.preventDefault()
+          return enter(e.target)
+        }
+        // Keys inside an active note belong to its own controls and scrolling.
+        if (e.target.closest(".drawing-frame,.drawing-note[data-active]")) return
         if (slide !== null) {
           const pressed = e.key === " " && e.target.closest("button")
           const act = {
@@ -446,8 +559,12 @@ if (!customElements.get("glint-drawing")) {
           }
           return
         }
-        if (e.key==="Escape") document.activeElement.blur()
-        if (e.key==="0") move(initial)
+        if (e.key==="Escape") {
+          const outer = this.parentElement.closest("glint-drawing")
+          if (outer) outer.focus({preventScroll:true})
+          else document.activeElement.blur()
+        }
+        if (e.key==="0") place(surface(),parts.get(surface()) ?? initial)
         if (e.key==="+" || e.key==="=") zoom(.8)
         if (e.key==="-") zoom(1.25)
       })

@@ -118,7 +118,10 @@
   font-display: swap;
   unicode-range: U+20-7E, U+A0-103, U+10C-10D, U+112-115, U+118-119, U+120-121, U+126-127, U+12A-12B, U+131, U+141-142, U+14C-14F, U+152-153, U+15A-15B, U+160-161, U+16A-16B, U+178, U+17D-17E, U+18F, U+192, U+1E6-1E7, U+237, U+250, U+254, U+259, U+25B, U+283, U+28E, U+292, U+294-295, U+2A7, U+2B9, U+2C6-2C8, U+2D0, U+2D8-2DD, U+300-304, U+306-308, U+30A-30C, U+31E, U+323, U+327, U+32E, U+331, U+361, U+3B8, U+3C0, U+3C7, U+5B0-5BC, U+5BE-5C3, U+5C7, U+5D0-5EA, U+5F3-5F4, U+1E06-1E07, U+1E0C-1E0F, U+1E20-1E21, U+1E24-1E25, U+1E2A-1E2B, U+1E32-1E35, U+1E62-1E63, U+1E6C-1E6F, U+1E7E-1E7F, U+1E92-1E96, U+1EA0-1EA1, U+1EB8-1EB9, U+1ECC-1ECD, U+200E-2010, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+202D-202E, U+2030, U+2039-203A, U+2044, U+2074, U+20AA, U+20AC, U+210A, U+2122, U+212E, U+2202, U+220F, U+2211-2212, U+2215, U+2219-221A, U+221E, U+222B, U+2248, U+2260, U+2264-2265, U+25CA, U+25CC, U+FB01-FB02, U+FB2A-FB36, U+FB38-FB3C, U+FB3E, U+FB40-FB41, U+FB43-FB44, U+FB46-FB4B;
 }
-glint-drawing svg a { cursor: pointer; }
+/* Notes inside a drawing keep the site styles, and drawings inside those notes do not.
+   shortcut: styles mix after two levels of notes, use @scope once older Firefox is gone. */
+glint-drawing svg a:not(:where(.drawing-html *)),
+.drawing-html glint-drawing svg a:not(:where(.drawing-html .drawing-html *)) { cursor: pointer; }
 glint-drawing svg a:is(:hover, :focus-visible) > g { filter: drop-shadow(0 0 3px #38a); }
 
 glint-drawing { isolation: isolate; }
@@ -130,11 +133,15 @@ glint-drawing > svg {
   direction: ltr;
   color-scheme: light;
 }
-glint-drawing svg svg { max-width: none; max-height: none; margin: 0; }
-glint-drawing svg text { white-space: pre; }
+glint-drawing svg svg:not(:where(.drawing-html *)),
+.drawing-html glint-drawing svg svg:not(:where(.drawing-html .drawing-html *)) { max-width: none; max-height: none; margin: 0; }
+glint-drawing svg text:not(:where(.drawing-html *)),
+.drawing-html glint-drawing svg text:not(:where(.drawing-html .drawing-html *)) { white-space: pre; }
 /* Site rules for links and text would replace the colors saved in the drawing. */
-glint-drawing svg :is(a, text) { fill: inherit; font-weight: inherit; }
-glint-drawing svg a { text-decoration: none; color: inherit; }
+glint-drawing svg :is(a, text):not(:where(.drawing-html *)),
+.drawing-html glint-drawing svg :is(a, text):not(:where(.drawing-html .drawing-html *)) { fill: inherit; font-weight: inherit; }
+glint-drawing svg a:not(:where(.drawing-html *)),
+.drawing-html glint-drawing svg a:not(:where(.drawing-html .drawing-html *)) { text-decoration: none; color: inherit; }
 glint-drawing svg .drawing-vector { filter: var(--drawing-filter, none); }
 glint-drawing svg a:is(:hover, :focus-visible) > g.drawing-vector {
   filter: var(--drawing-filter, brightness(1)) drop-shadow(0 0 3px #38a);
@@ -192,3 +199,45 @@ glint-drawing[data-slide] > svg :is([data-frame], [data-deck]) { visibility: hid
 }
 .popover glint-drawing > svg { width: 100% !important; height: auto !important; max-height: 17rem !important; }
 .popover glint-drawing + a { display: none; }
+/* Drawing attributes on the parent group would reach the icons inside. */
+.drawing-html {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  fill: #000;
+  stroke: none;
+  stroke-width: 1;
+  stroke-dasharray: none;
+  stroke-linecap: butt;
+}
+.drawing-note {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 12px;
+  background: var(--light, white);
+  color: var(--dark, black);
+  font: 16px/1.5 var(--bodyFont, sans-serif);
+}
+.drawing-note[inert] { overflow: hidden; }
+.drawing-note[inert] :is(.embed-title, .transclude-src, .markdown-embed-link) { display: none; }
+.drawing-note > .transclude { margin: 0; padding: 0; border: 0; }
+/* The viewer moves the page or camera until a note or nested drawing is active. */
+glint-drawing[tabindex] .drawing-note:not([data-active]) { overflow: hidden; }
+glint-drawing :is([data-nested], .drawing-note) { outline: none; }
+glint-drawing :is([data-nested], .drawing-note):is([data-active], :focus-visible) { outline: 2px solid #38a; }
+.drawing-math { display: grid; place-content: center; }
+.drawing-math :is(.katex, .katex-display) { margin: 0; font-size: 1em; }
+.drawing-mermaid > .mermaid { width: 100%; height: 100%; overflow: hidden; }
+.drawing-mermaid svg { width: 100% !important; height: 100% !important; max-width: none !important; }
+.drawing-frame {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: var(--light, white);
+  color: var(--dark, black);
+  font: 12px/20px sans-serif;
+}
+.drawing-frame iframe { flex: 1; min-height: 0; width: 100%; border: 0; margin: 0; }
+.drawing-frame > div { display: flex; justify-content: space-between; padding: 0 6px; }
+.drawing-frame button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }

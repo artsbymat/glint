@@ -305,6 +305,39 @@ struct EmbedEnv<'a> {
     now_ms: i64,
 }
 
+/// Resolves the notes and bases that drawings left for this pass. The host page
+/// owns links and IDs, and `visited` carries its ancestors.
+fn fill_drawing(
+    html: &str,
+    page_slug: &str,
+    env: &EmbedEnv<'_>,
+    counter: &mut usize,
+    visited: &mut HashSet<String>,
+    id_counts: &mut HashMap<String, usize>,
+) -> io::Result<String> {
+    const END: &str = "></glint-embed>";
+    let mut parts = html.split(excalidraw::EMBED);
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let Some((attributes, rest)) = part.split_once(END) else {
+            continue;
+        };
+        // Repeated embeds multiply with every level, so bound the whole page.
+        let used = id_counts.entry(String::new()).or_default();
+        *used += 1;
+        let mut node = json!({"type": "raw", "value": format!(r#"<div class="transclude" {attributes}></div>"#)});
+        if *used <= 4096
+            && replace_bases_in_hast(&mut node, page_slug, env, counter, visited, id_counts)?
+        {
+            out.push_str(node["value"].as_str().unwrap_or_default());
+        } else {
+            out.push_str("Unavailable");
+        }
+        out.push_str(rest);
+    }
+    Ok(out)
+}
+
 fn lookup_md_page<'a>(
     md_pages: &'a HashMap<String, TranscludeSource>,
     url: &str,
@@ -732,6 +765,10 @@ fn replace_bases_in_hast(
                     node["value"] = json!("Unavailable");
                     return Ok(true);
                 }
+                visited.insert(target_slug.to_owned());
+                let selected =
+                    fill_drawing(&selected, page_slug, env, counter, visited, id_counts)?;
+                visited.remove(target_slug);
                 let viewer = excalidraw::inline_viewer(&selected, &alias);
                 node["value"] = json!(format!(
                     r#"{viewer}<a class="internal" href="{}">Open drawing</a>"#,
@@ -740,6 +777,11 @@ fn replace_bases_in_hast(
                 return Ok(true);
             }
             let body = standalone::scoped_html(body_html, &prefix, base);
+            let nested = visited.insert(target_slug.to_owned());
+            let body = fill_drawing(&body, page_slug, env, counter, visited, id_counts)?;
+            if nested {
+                visited.remove(target_slug);
+            }
             node["value"] = json!(obsidian_embed_html(
                 target_slug,
                 &block,
@@ -1036,6 +1078,20 @@ fn resolve_bases_blocks_in_docs(
                 r#"<div class="markdown-preview-view markdown-rendered">{}</div>"#,
                 hast_to_html(hast)
             );
+        }
+        if drawings.is_some() && doc.body_html.contains(excalidraw::EMBED) {
+            doc.body_html = fill_drawing(
+                &doc.body_html,
+                &doc.slug,
+                &env,
+                &mut counter,
+                &mut visited,
+                &mut id_counts,
+            )?;
+        }
+        if doc.body_html.contains(excalidraw::START) {
+            // Drawings can bring formulas into pages that have none of their own.
+            doc.has_math |= doc.body_html.contains(r#"class="katex"#);
         }
     }
 
@@ -3178,6 +3234,9 @@ pub(crate) fn build_with_phases(
     for (mut doc, redirect, tree, urls, names) in transformed {
         if let Some(catalog) = &drawings {
             catalog.render_doc(&mut doc)?;
+            for part in doc.body_html.split(excalidraw::EMBED).skip(1) {
+                embed_urls.extend(extract_attr(&format!("<i {part}"), "data-url"));
+            }
         }
         if let Some(enc) = &mut encryption {
             enc.mark(&mut doc, &[])?;

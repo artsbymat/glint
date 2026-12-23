@@ -359,6 +359,9 @@ fn canvas(
                                 )?;
                                 drawing = excalidraw::inline_viewer(&selected, "");
                                 &drawing
+                            } else if let Some(catalog) = drawings {
+                                drawing = catalog.queue(body);
+                                &drawing
                             } else {
                                 body
                             };

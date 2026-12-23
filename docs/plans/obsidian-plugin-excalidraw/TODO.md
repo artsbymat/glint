@@ -22,7 +22,7 @@ Implementation is in progress. Use [SPEC.md](SPEC.md) as the acceptance contract
 ## M3 · Viewer and embedding (after M2, Q9–Q41, Q71, Q94–Q96)
 
 - [x] Deliver standalone, inline, partial, static, popover, fullscreen and presentation modes. Verify independent cameras, history, focus, deep links, text copy and scroll restoration. See [viewer progress](#m3-viewer-progress).
-- [ ] Cover Markdown, Canvas in both directions, nested drawings, PDF crops and overlays, local media, providers, websites, math, Mermaid and enabled Glint outputs. Verify fallback and activation boundaries.
+- [x] Cover Markdown, Canvas in both directions, nested drawings, PDF crops and overlays, local media, providers, websites, math, Mermaid and enabled Glint outputs. Verify fallback and activation boundaries. See [embedded content](#m3-embedded-content).
 - [ ] Automate pointer, keyboard, touch, theme, SPA lifecycle and nested interactions with Playwright. Assert no mutations, editing tools or Obsidian app launches including encoded links and new tabs.
 
 ## M4 · Site integration (after M3, Q77–Q96)
@@ -176,3 +176,14 @@ Moving the comparison into the real page exposed two defects that the earlier is
 - Popovers contain the fitted SVG without controls. Client-side navigation between notes and drawings stops and restarts viewers around the page morph.
 - The viewer script is part of the hashed `postscript` file and runs before the other site scripts. Module scripts do not load from `file://`, where drawings stay static.
 - Touch gestures, screen readers and other browser engines have not been tested for these modes.
+
+### M3 embedded content
+
+`node rust/excalidraw-embed-test.mjs SITE` checks the [embeds fixture](../../../fixtures/excalidraw/content/Embeds.excalidraw.md), its [note](../../../fixtures/excalidraw/content/Rich.md) and its [Canvas](../../../fixtures/excalidraw/content/Board.canvas) in Playwright Chromium on Linux. External requests get a local reply.
+
+- Notes and bases in drawings reuse the embed pass of ordinary pages. Publication, encryption, cycle and link rules therefore apply once, in the page that shows the drawing.
+- The test compares pixels of a PDF crop and a page rotated by 90 degrees. The Rust tests cover missing pages, malformed files and oversized crops. Crops of pages rotated by 90 or 270 degrees copy the plugin's arithmetic and were not compared with Obsidian.
+- No external request, frame or player starts before a click. The test covers sandbox and referrer attributes, closing, client-side navigation, the `embed.external` switch and pages without JavaScript.
+- Provider addresses have unit tests. Live providers were not contacted, so playback and their frame policies are unverified.
+- Formulas and Mermaid diagrams are regenerated only when the drawing has no saved picture. Their fonts differ from Obsidian's MathJax and Mermaid output.
+- Not implemented: per-element note styling (`mdProps`), Markdown in Canvas text cards, Canvas edge labels and curves, provider thumbnails and gist frames.
