@@ -544,22 +544,20 @@ pub(crate) fn run_incremental(
                 };
                 ws_port = actual;
                 publish(&site, &stage, patch, retained)?;
-                let addr = http_listener.local_addr()?;
+                let port = http_listener.local_addr()?.port();
+                let url = format!("http://localhost:{port}{prefix}");
                 let shared = clients.clone();
                 listen(ws_listener, move |s| upgrade(s, &shared));
                 let shared = site.clone();
                 listen(http_listener, move |s| http(s, &shared));
                 if crate::terminal::out() {
-                    crate::terminal::row(
-                        "Local",
-                        crate::terminal::paint("36", format_args!("http://{addr}{prefix}")),
-                    );
+                    crate::terminal::row("Local", crate::terminal::paint("36", &url));
                     if m.get_flag("verbose") {
                         crate::terminal::row("WebSocket port", ws_port);
                     }
                 } else {
                     println!(
-                        "Started a Glint server listening at http://{addr}{prefix} (WebSocket port {ws_port})"
+                        "Started a Glint server listening at {url} (WebSocket port {ws_port})"
                     );
                 }
             } else {
@@ -855,7 +853,7 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                if let Some((_, rest)) = line.split_once("http://127.0.0.1:") {
+                if let Some((_, rest)) = line.split_once("http://localhost:") {
                     let (port, ws) = rest.split_once("/blog (WebSocket port ").unwrap();
                     tx.send((
                         port.parse::<u16>().unwrap(),
