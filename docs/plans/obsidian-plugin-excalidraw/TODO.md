@@ -38,10 +38,10 @@ Implementation is in progress. Use [SPEC.md](SPEC.md) as the acceptance contract
 
 ## M6 · Release gate (after M5, Q122–Q131)
 
-- [ ] Maintain English synthetic fixtures under fixtures/excalidraw with glint.config.yaml covering every prior gate. Include legacy, corrupted, restricted and large cases. Generate bulky stress data on demand.
-- [ ] Run Cargo formatting and workspace tests from the actual workspace. Build existing site, Canvas, Markdown, Bases, multilingual, Graph and Search cases with plugin absent, disabled and enabled. Compare original paths and CLI behavior.
+- [x] Maintain English synthetic fixtures under fixtures/excalidraw with glint.config.yaml covering every prior gate. Include legacy, corrupted, restricted and large cases. Generate bulky stress data on demand.
+- [x] Run Cargo formatting and workspace tests from the actual workspace. Build existing site, Canvas, Markdown, Bases, multilingual, Graph and Search cases with plugin absent, disabled and enabled. Compare original paths and CLI behavior.
 - [ ] Run visual and interaction suites across the browser matrix. Distinguish emulation from real devices. Missing upstream baselines or untested targets remain open.
-- [ ] Document activation, configuration, formats, syntax, controls, fonts, offline use, security, troubleshooting, limitations, version provenance and licenses in English.
+- [x] Document activation, configuration, formats, syntax, controls, fonts, offline use, security, troubleshooting, limitations, version provenance and licenses in English.
 - [ ] Review staged changes and any commit messages for secrets, personal data and machine paths. Report evidence against every gate. Claim completion only when all requirements pass.
 
 ## Implementation evidence · experimental preview
@@ -240,3 +240,20 @@ Live reload propagated a note edit through a drawing to its embedding page and r
 | 50 × 100 inline | 161 | 42560 | 2178390 | 224 | 34 | 1170588 |
 
 Single release runs without OG. Load and zoom use two animation frames after page load and a scripted zoom click. Heap delta compares a fresh home page with the home page 500 ms after SPA return, after forced GC. It excludes native memory and includes runtime warmup. Every rectangle was present. A 1200 px preload margin activated 3 of 50 viewers initially and the last on scroll. Keep the 100000 parser ceiling for compatibility. Prefer a 10000-element budget for latency-sensitive publishing on comparable hardware. The largest scene still incurred 218 ms zoom latency.
+
+### M6 release evidence
+
+Release remains open. The [fixture guide](../../../fixtures/excalidraw/README.md) lists commands, input sets and browser requirements.
+
+1. **Fixtures.** The existing gallery, formats, resolution and custom font sets cover the M1–M5 checks alongside the Rust tests and on-demand M5 benchmark. The release fixture adds a draft dependency and truncated scene. The release script verified strict rejection, safe default output, no sentinel text, a public WebP card and both legacy formats.
+2. **Workspace and compatibility.** From `rust/app`, `cargo fmt --all -- --check` and `cargo test --workspace --locked` passed with 146 tests and one ignored external Shiki corpus. The separate `rust/obsidian-plugin-excalidraw-rs` manifest passed formatting and 31 tests. The release script checked three plugin modes across site (5 routes), canvas-move (6), bases (20) and multilingual (18). The absent and disabled inventories matched. All modes preserved HTML/XML paths, parsed content indexes and build help. The script checked graph and search markup and CLI rejection of an unknown flag. The comparison baseline was the same executable with the plugin absent. The existing docs build emitted 330 files with zero broken links.
+3. **Browsers.** Linux headless runs used the six pinned upstream M2 scenes in both themes. The comparison checked fixture and export hashes. Unmeasured scenes remain outside the fidelity claim. See the results below.
+4. **Documentation.** The [English guide](../../content/features/excalidraw.md) covers activation, configuration, formats, interaction, fonts, offline behavior, security and limitations. Added troubleshooting, reference versions and redistribution notices. The [upstream audit](UPSTREAM.md) records source details.
+5. **Review.** Reviewed 15 changed and new files. No credentials, personal identifiers or machine paths found in the additions. The browser gate remains open.
+
+| Target | Visual comparison | Interaction and media |
+| --- | --- | --- |
+| Chromium 160, Chrome for Testing 160, Edge 159 | All 12 passed per browser | Render, embed, viewer and interaction suites passed. Touch input used DevTools emulation. |
+| Firefox 162 | Images failed geometry and pixel limits in both themes | Render and embed suites passed. Zoom, fit, keyboard and inline controls passed at 1280 and 390 CSS pixels. Chromium clipboard and DevTools checks remain unverified. |
+| Playwright WebKit 27.2 | Text and Images exceeded pixel limits in both themes | Zoom, fit, keyboard and inline controls passed at both widths. WebM playback timed out and the embed suite closed during its audio check. Full interaction coverage remains open. |
+| Safari on macOS, iOS Safari, Android Chrome | Untested | No physical devices or native Safari sessions available. Narrow viewports and WebKit do not establish these results. |

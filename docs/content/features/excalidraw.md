@@ -195,3 +195,20 @@ Standalone controls start immediately. Inline controls start within 1,200 pixels
 For latency-sensitive sites, try `limits.maxElements: 10000` under the plugin settings shown above. This caps accepted input. Split larger drawings before enabling it. The default remains 100,000.
 
 Serve the generated directory locally to view published drawings and bundled fonts without internet access. Remote players, external sites and CDN-backed features such as the site graph may be unavailable offline.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| A drawing opens as an ordinary note | Enable the plugin and check the suffix or the `excalidraw-plugin` field. Rebuild the site. |
+| A placeholder replaces the drawing | Read the build warning for the source path. Restore a valid Drawing section or export the scene again. Use strict mode in CI to catch a broken export. |
+| A note or image is missing | Check the vault path, letter case, access settings and nesting depth. Use a full path when short names collide. Keep restricted sources private. |
+| Controls are missing | Scroll the embed into view, enable JavaScript and check the site interaction policy and the embed's `static` modifier. Popovers show a static preview. |
+| Text or images look different | Check the font mapping and the browser's local font requests. Compare a full drawing with its original at the same zoom and theme. Browser rasterization can differ. |
+| A deployed page still shows removed content | Compare with a clean output directory, remove obsolete deployed files and invalidate cached copies at the host. |
+
+## Versions and licenses
+
+The compatibility reference is Obsidian Excalidraw **2.30.1** at commit `7c01bb52191e39651db34dbb170dd01a3f8c8b33`, with `@zsviczian/excalidraw` **0.18.155**. Glint builds its own SVG and read-only viewer. The source tree records the pins in `docs/plans/obsidian-plugin-excalidraw/upstream.lock.json` and the adoption details in `UPSTREAM.md` beside it.
+
+Keep the notices published in `static/excalidraw/` with redistributed assets. They include `Excalidraw-MIT.txt`, `ComicShanns-MIT.txt`, `Excalifont-OFL.txt` and `DrawingFonts-OFL.txt`. The last two cover fonts under the SIL Open Font License. Review the license separately for each custom font and attachment you add.
