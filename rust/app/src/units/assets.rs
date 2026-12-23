@@ -795,6 +795,12 @@ pub fn emit_component_resources_portable(
             .get_mut(&res.component_css)
             .ok_or(io::ErrorKind::InvalidData)?
             .extend_from_slice(include_bytes!("assets/excalidraw.css"));
+        // Client-side navigation and popovers need the element on every page.
+        // It runs before the imports, so a failing site script cannot stop it.
+        files
+            .get_mut(&res.postscript_js)
+            .ok_or(io::ErrorKind::InvalidData)?
+            .splice(0..0, *include_bytes!("assets/excalidraw.js"));
     }
     if dynamic::plugin_enabled(&config, "obsidian-flavored-markdown") {
         files

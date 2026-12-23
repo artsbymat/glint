@@ -21,6 +21,7 @@ plugins:
     enabled: true
     interaction: true
     fullscreen: true
+    presentation: true
     embed:
       maxDepth: 8
     build:
@@ -70,7 +71,28 @@ Use a raw `.excalidraw` scene or a Markdown drawing with a JSON or compressed-js
 
 Both `# Drawing` and `## Drawing` headings are recognized. Older files can contain unfenced JSON, an unnamed code fence, or LZ-String base64 after a Drawing heading. A scene must have an elements array. Legacy scenes can omit the top-level type. Each element must have a string type. Glint does not run scripts from drawing files.
 
-Embed the drawing in a note with `![[Flow.excalidraw]]`. Use `![[Flow.excalidraw|static]]` for a preview without controls. Open the dedicated page through the link below the embed. Focus an inline drawing before using the wheel. Drag the background to pan. Use the zoom buttons or the + and - keys. Press 0 to fit the drawing. Standalone camera state lasts for the browser session.
+Embed the drawing in a note with `![[Flow.excalidraw]]`. Use `![[Flow.excalidraw|static]]` for a preview without controls. Open the dedicated page through the link below the embed. Click an inline drawing before using the wheel, and press Escape to give the wheel back to the page. Drag the background to pan. Use the zoom buttons or the + and - keys. Press 0 to fit the drawing. Each embed has its own camera, which resets on reload. Standalone camera state lasts for the browser session. Hovering a link to a drawing shows a small preview without controls.
+
+Separate embed modifiers with `|`, in any order.
+
+| Modifier | Effect |
+| --- | --- |
+| `static`, `interactive` | Hide or show the controls |
+| `400` or `600x400` | Width, or width and height, in pixels |
+| `left`, `center`, `right` | Position of an embed with a width |
+| `left-wrap`, `right-wrap` | Same, with text flowing around it |
+
+Select text in a drawing to copy it. Right-click for a menu with **Copy text**, **Copy element link**, **Open link in new tab**, **Zoom to element**, **Fit drawing** and **Fullscreen**. Copying needs HTTPS or localhost. Hold Shift for the browser's own menu.
+
+### Link to part of a drawing
+
+`[[Flow.excalidraw#^a]]` opens the drawing at element a and outlines it briefly. Use `#^group=a` for its outermost group, and `#^frame=First` or `#^area=a` for the bounds of a frame or element. Names ignore case when only one element matches. The Back button returns to the earlier camera position.
+
+### Presentations
+
+A drawing with frames gets a **Present** button. Slides follow the order saved by the Obsidian Slideshow script, or frame names when there is none. Excluded slides are skipped. Without frames, Glint uses the first line that the script turned into a presentation. Presenter notes are not published. Build animations show their final state.
+
+Use the arrow keys, Space, Page Up and Page Down to move between slides, End for the last slide and Home to center the current one. F toggles fullscreen. Escape or Backspace ends the presentation. Set `presentation: false` in the plugin options to remove the button.
 
 ## Local references and selections
 
@@ -97,7 +119,7 @@ The SVG keeps shapes and labels sharp as you zoom. It uses saved arrow waypoints
 
 On interactive pages and in fullscreen, choose **Auto**, **Light**, **Dark** or **Original**. Auto uses the Boolean `excalidraw-export-dark` setting, then the saved drawing theme, then the site theme. Original uses the drawing’s explicit choice and otherwise displays the saved colors. Set `excalidraw-export-transparent: true` for a transparent background. Dark mode adjusts vector colors and paper. It respects the drawing’s SVG and bitmap inversion flags. Ordinary photos keep their colors by default.
 
-Glint bundles Excalifont, Virgil, Nunito, Lilita One, Comic Shanns and Assistant. Unmapped families use browser fallbacks. Glint warns when a requested family is unavailable in the bundle. A supplied font name cannot initiate a remote download. The viewer preserves saved line breaks and fits overflowing text to the saved width after fonts load. Rough strokes, fills, ink and arrowheads follow the paths of Obsidian Excalidraw 2.30.1. Very dense fills use a repeating pattern, and sticky note dates use UTC. Text can differ slightly where a fallback font is used. Live notes, presentations and third-party players remain unfinished. Unsupported elements show a dashed placeholder. Follow a direct page link or reload if controls are missing after client-side navigation.
+Glint bundles Excalifont, Virgil, Nunito, Lilita One, Comic Shanns and Assistant. Unmapped families use browser fallbacks. Glint warns when a requested family is unavailable in the bundle. A supplied font name cannot initiate a remote download. The viewer preserves saved line breaks and fits overflowing text to the saved width after fonts load. Rough strokes, fills, ink and arrowheads follow the paths of Obsidian Excalidraw 2.30.1. Very dense fills use a repeating pattern, and sticky note dates use UTC. Text can differ slightly where a fallback font is used. Live notes and third-party players remain unfinished. Unsupported elements show a dashed placeholder.
 
 The source size includes frontmatter. The decoded size applies to UTF-8 JSON. Compressed input also has a fixed dictionary ceiling of one million entries. The element count includes deleted elements. These limits apply to drawing inputs. When a Markdown file exceeds the source limit, Glint checks a bounded prefix for drawing frontmatter before allowing a larger ordinary note.
 

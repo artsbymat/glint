@@ -1748,6 +1748,13 @@ fn drawing_viewer_is_opt_in_and_filters_scene_data() {
     p.write("content/Sketch.excalidraw",r#"{"elements":[{"type":"text","text":"Public","link":"obsidian://open?file=Other"},{"type":"text","isDeleted":true,"text":"DELETED_SENTINEL"},{"type":"text","link":"javascript:alert(1)","text":"<script>unsafe</script>"}]}"#);
     p.run("build --no-og");
     assert!(!p.read("public/index.html").contains("<glint-drawing "));
+    let page = p.read("public/other.html");
+    let name = page.split("./postscript-").nth(1).unwrap();
+    let name = name.split('"').next().unwrap();
+    assert!(
+        !p.read(&format!("public/postscript-{name}"))
+            .contains("glint-drawing")
+    );
     p.write("glint.config.yaml", &format!("{config}true"));
     p.run("build --no-og");
     assert!(!p.0.join("public/sketch.excalidraw").exists());
@@ -1764,10 +1771,15 @@ fn drawing_viewer_is_opt_in_and_filters_scene_data() {
             assert!(!html.contains(denied));
         }
     }
-    assert!(
-        !p.read("public/other.html")
-            .contains("customElements.get(\"glint-drawing\")")
-    );
+    let script = || {
+        let page = p.read("public/other.html");
+        let name = page.split("./postscript-").nth(1).unwrap();
+        p.read(&format!(
+            "public/postscript-{}",
+            name.split('"').next().unwrap()
+        ))
+    };
+    assert!(script().contains("glint-drawing"));
     let search = p.read("public/static/contentIndex.json");
     assert!(search.contains("Public") && !search.contains("DELETED_SENTINEL"));
     p.write("content/Sketch.excalidraw", "invalid");
@@ -1817,6 +1829,26 @@ fn drawing_policy_and_legacy_sources() {
     assert!(
         p.read("public/compressed.excalidraw.html")
             .contains("Legacy 🖊")
+    );
+    p.write(
+        "content/index.md",
+        "![[Legacy|interactive|300x200|right-wrap]]\n\n![[Legacy|0x10|left]]",
+    );
+    configure("    presentation: false");
+    p.run(build);
+    let index = p.read("public/index.html");
+    assert_eq!(index.matches("data-present=\"false\"").count(), 2);
+    assert_eq!(
+        index
+            .matches("width:300px;max-width:100%;height:200px")
+            .count(),
+        1
+    );
+    assert_eq!(index.matches("float:right").count(), 1);
+    assert_eq!(index.matches("width:fit-content").count(), 1);
+    p.write(
+        "content/index.md",
+        "![[Legacy]]\n\n![[Legacy|interactive]]\n\n![[Compressed.excalidraw|static]]",
     );
     configure("    options:\n      embed:\n        interaction: false\n      fullscreen: false");
     p.run(build);

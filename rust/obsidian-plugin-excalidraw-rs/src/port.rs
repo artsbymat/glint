@@ -603,6 +603,130 @@ fn visible(el: &Value) -> bool {
         && (el["opacity"].is_null() || el["opacity"].as_f64().is_some_and(|v| v > 0.))
 }
 
+/// Slides of the default presentation, following the pinned Slideshow script:
+/// frames first, otherwise the first line that carries slideshow metadata.
+/// Presenter notes and excluded slides stay out of the output.
+/// shortcut: build animations are ignored and slides show their final state,
+/// upgrade when step playback is needed.
+fn slides(elements: &[Value]) -> Vec<Value> {
+    let entry = |id: &str, title: &str, [x, y, w, h]: [f64; 4]| {
+        let title: String = title.chars().take(200).collect();
+        serde_json::json!({"id":id,"title":title,"box":[x, y, w.max(1.), h.max(1.)]})
+    };
+    let optional = |v: &Value, ok: fn(&Value) -> bool| v.is_null() || ok(v);
+    let mut frames: Vec<_> = elements
+        .iter()
+        .filter(|e| e["type"] == "frame" && visible(e))
+        .enumerate()
+        .map(|(i, e)| {
+            let name = e["name"]
+                .as_str()
+                .map_or_else(|| format!("Frame {:02}", i + 1), str::to_owned);
+            let meta = &e["customData"]["slideshow"];
+            let order = meta["order"].as_u64().filter(|_| {
+                meta["schemaVersion"] == 2
+                    && meta["kind"] == "frame"
+                    && optional(&meta["excluded"], Value::is_boolean)
+                    && optional(&meta["notes"], Value::is_string)
+                    && optional(&meta["deckName"], Value::is_string)
+            });
+            (order, name, e)
+        })
+        .collect();
+    if !frames.is_empty() {
+        // Ordered frames come first, the rest sort by name. Ties keep scene order.
+        frames.sort_by(|(a, x, _), (b, y, _)| {
+            (a.is_none(), a)
+                .cmp(&(b.is_none(), b))
+                .then_with(|| match a {
+                    Some(_) => std::cmp::Ordering::Equal,
+                    None => x.encode_utf16().cmp(y.encode_utf16()),
+                })
+        });
+        return frames
+            .iter()
+            .filter(|(order, _, e)| {
+                order.is_none() || e["customData"]["slideshow"]["excluded"] != true
+            })
+            .map(|(_, name, e)| {
+                let rect = ["x", "y", "width", "height"].map(|key| num(&e[key], 0.));
+                entry(element_id(e).unwrap_or(""), name, rect)
+            })
+            .collect();
+    }
+    let Some(path) = elements.iter().find(|e| visible(e) && deck(e)) else {
+        return Vec::new();
+    };
+    let none = Vec::new();
+    let points: Vec<_> = path["points"]
+        .as_array()
+        .unwrap_or(&none)
+        .iter()
+        .map(xy)
+        .collect();
+    let origin = (num(&path["x"], 0.), num(&path["y"], 0.));
+    let pairs: Vec<_> = points
+        .chunks_exact(2)
+        .map(|p| [p[0], p[1]].map(|(x, y)| (x + origin.0, y + origin.1)))
+        .collect();
+    let records = path["customData"]["slideshow"]["slides"]
+        .as_array()
+        .unwrap_or(&none);
+    pairs
+        .iter()
+        .enumerate()
+        .filter_map(|(i, pair)| {
+            // Records follow their saved corners when points were reordered.
+            let record = records
+                .iter()
+                .find(|r| {
+                    r["pair"].as_array().is_some_and(|saved| {
+                        saved.len() == 2
+                            && saved.iter().zip(pair).all(|(a, b)| {
+                                let a = xy(a);
+                                (a.0 - b.0).abs() < 1e-3 && (a.1 - b.1).abs() < 1e-3
+                            })
+                    })
+                })
+                .or_else(|| {
+                    records
+                        .get(i)
+                        .filter(|r| records.len() == pairs.len() || r["pair"].is_null())
+                })
+                .unwrap_or(&Value::Null);
+            if record["excluded"] == true {
+                return None;
+            }
+            let [a, b] = *pair;
+            let title = record["title"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map_or_else(|| format!("Slide {}", i + 1), str::to_owned);
+            let rect = [
+                a.0.min(b.0),
+                a.1.min(b.1),
+                (a.0 - b.0).abs(),
+                (a.1 - b.1).abs(),
+            ];
+            Some(entry("", &title, rect))
+        })
+        .collect()
+}
+
+/// A line or arrow that upstream uses as a presentation path.
+fn deck(el: &Value) -> bool {
+    let meta = &el["customData"]["slideshow"];
+    matches!(el["type"].as_str(), Some("line" | "arrow"))
+        && meta["hidden"].is_boolean()
+        && meta["originalProps"].is_object()
+        && if meta["schemaVersion"].is_null() {
+            meta["kind"].is_null()
+        } else {
+            meta["schemaVersion"] == 2 && meta["kind"] == "path" && meta["slides"].is_array()
+        }
+}
+
 fn placeholder(svg: &mut String, w: f64, h: f64) {
     write!(svg,r##"<rect width="{w}" height="{h}" stroke-dasharray="4 4"/><text y="16" style="fill:#555" stroke="none">Unavailable</text>"##).unwrap();
 }
@@ -3583,7 +3707,20 @@ pub fn render_with_fonts(
             };
             write!(svg, r#"<a href="{}"{target}>"#, esc(url)).unwrap();
         }
-        write!(svg,r#"<g data-element="{id}" transform="translate({x} {y}) rotate({} {a} {b})" stroke="{stroke}" fill="{fill}" stroke-width="{outline}" stroke-dasharray="{dash}" stroke-linecap="round"{fade}{vector}>"#,angle.to_degrees()).unwrap();
+        // Targets for deep links and presentations. The viewer reads nothing else.
+        let mut marks = String::new();
+        if kind == "frame" {
+            marks = format!(
+                r#" data-frame="{}""#,
+                esc(el["name"].as_str().unwrap_or(""))
+            );
+        } else if deck(el) {
+            marks.push_str(r#" data-deck="""#);
+        }
+        if let Some(group) = el["groupIds"].as_array().and_then(|a| a.last()?.as_str()) {
+            write!(marks, r#" data-group="{}""#, esc(group)).unwrap();
+        }
+        write!(svg,r#"<g data-element="{id}"{marks} transform="translate({x} {y}) rotate({} {a} {b})" stroke="{stroke}" fill="{fill}" stroke-width="{outline}" stroke-dasharray="{dash}" stroke-linecap="round"{fade}{vector}>"#,angle.to_degrees()).unwrap();
         if let Some(route) = route
             && let Some(bound) = labels.get(id)
         {
@@ -3839,8 +3976,18 @@ pub fn render_with_fonts(
         Some("light") => "light",
         _ => "auto",
     };
+    let mut show = String::new();
+    if !selected {
+        let slides = slides(elements);
+        if !slides.is_empty() {
+            show = format!(
+                r#" data-slides="{}""#,
+                esc(&Value::from(slides).to_string())
+            );
+        }
+    }
     let svg = format!(
-        r#"<svg data-original="{theme}" xmlns="http://www.w3.org/2000/svg" style="display:block;width:100%;max-height:70vh;--drawing-paper:{bg};--drawing-night:{night};background:var(--drawing-bg,{bg})" viewBox="{} {} {} {}">{svg}</svg>"#,
+        r#"<svg data-original="{theme}"{show} xmlns="http://www.w3.org/2000/svg" style="display:block;width:100%;max-height:70vh;--drawing-paper:{bg};--drawing-night:{night};background:var(--drawing-bg,{bg})" viewBox="{} {} {} {}">{svg}</svg>"#,
         left - 16.,
         top - 16.,
         right - left + 32.,
@@ -4375,6 +4522,57 @@ mod tests {
         // The label follows its container and the frame fades its own child.
         assert!(svg.find("\"caption\"") > svg.find("\"triangle\""));
         assert!(svg.contains(r#"stroke-opacity="0.3" fill-opacity="0.3""#));
+    }
+
+    #[test]
+    fn slides_follow_upstream_order_and_exclusions() {
+        use serde_json::json;
+        let titles = |elements: Value| -> Vec<String> {
+            slides(elements.as_array().unwrap())
+                .iter()
+                .map(|s| s["title"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        let frame = |name: Value, meta: Value| json!({"type":"frame","id":"f","name":name,"x":0,"y":0,"width":10,"height":10,"customData":{"slideshow":meta}});
+        let order = |n: i64, excluded: bool| json!({"schemaVersion":2,"kind":"frame","order":n,"excluded":excluded});
+        // Without metadata names sort by code unit and unnamed frames get numbers.
+        assert_eq!(
+            titles(json!([
+                frame("b".into(), Value::Null),
+                frame("B".into(), Value::Null),
+                frame(Value::Null, Value::Null)
+            ])),
+            ["B", "Frame 03", "b"]
+        );
+        assert_eq!(
+            titles(json!([
+                frame("a".into(), Value::Null),
+                frame("late".into(), order(5, false)),
+                frame("out".into(), order(1, true)),
+                frame("early".into(), order(0, false)),
+                frame("invalid".into(), order(-1, true)),
+            ])),
+            ["early", "late", "a", "invalid"]
+        );
+        let line = |meta: Value| json!([{"type":"line","id":"l","x":5,"y":5,"points":[[0,0],[10,10],[40,30],[20,20],[9,9]],"customData":{"slideshow":meta}}]);
+        assert!(titles(line(Value::Null)).is_empty());
+        let legacy = slides(
+            line(json!({"hidden":true,"originalProps":{}}))
+                .as_array()
+                .unwrap(),
+        );
+        assert_eq!(legacy.len(), 2);
+        assert_eq!(legacy[1]["box"], json!([25.0, 25.0, 20.0, 10.0]));
+        // Records match their saved corners before their position.
+        assert_eq!(
+            titles(line(
+                json!({"schemaVersion":2,"kind":"path","hidden":false,"originalProps":{},"slides":[
+                    {"id":"x","title":"Second","pair":[[45,35],[25,25]]},
+                    {"id":"y","excluded":true,"pair":[[5,5],[15,15]]}
+                ]})
+            )),
+            ["Second"]
+        );
     }
 
     #[test]

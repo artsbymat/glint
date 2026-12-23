@@ -22,6 +22,9 @@ try {
     if (/^(?:static\/)?[\w-]+\.css$/.test(file)) {
       return route.fulfill({path:join(process.argv[2],file),contentType:"text/css"})
     }
+    if (/^postscript-[a-f0-9]+\.js$/.test(file)) {
+      return route.fulfill({path:join(process.argv[2],file),contentType:"text/javascript"})
+    }
     if (/^static\/excalidraw\/[A-Za-z]+-Regular(?:-[A-Za-z0-9_-]+)?\.woff2$/.test(file)) {
       fonts.push(file)
       return route.fulfill({path:join(process.argv[2],file),contentType:"font/woff2"})
@@ -263,7 +266,8 @@ try {
   await viewers.getByRole("button", {name:"Zoom in"}).click()
   assert.equal(await player.evaluate(v => v.currentTime), position)
   assert.ok(!external.includes("https://example.org/movie.webm"))
-  assert.deepEqual(errors,[])
+  // Other site scripts are blocked above. The viewer must work without them.
+  assert.deepEqual(errors.filter(error => !error.startsWith("Failed to fetch dynamically imported module")),[])
 } finally {
   await browser.close()
 }
