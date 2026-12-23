@@ -1,5 +1,5 @@
 // Build fixtures/excalidraw/content, then pass the output directory.
-// Checks embedded content, fallbacks and what may load before a click.
+// Checks embedded content, immediate external frames and local player activation.
 import assert from "node:assert/strict"
 import {launch} from "./excalidraw-browser.mjs"
 import {serve} from "./excalidraw-serve.mjs"
@@ -37,7 +37,7 @@ try {
 
   await Promise.all([
     async function content() {
-      const {page, requests} = await open("/embeds.excalidraw")
+      const {page} = await open("/embeds.excalidraw")
       const note = item(page,"noteLive")
       for (const part of [".callout","table","input[type=checkbox][checked]",".katex","pre code"])
         assert.ok(await note.locator(part).count() > 0,`Notes keep ${part}`)
@@ -78,8 +78,7 @@ try {
         const point = path.getPointAtLength(path.getTotalLength()/2).matrixTransform(path.getScreenCTM())
         return document.elementFromPoint(point.x,point.y)?.closest("[data-element]")?.dataset.element
       }),"pdfMark1")
-      assert.equal(await page.locator("iframe,video,audio").count(),0)
-      assert.deepEqual(requests,[],"Nothing external loads before a click")
+      assert.equal(await page.locator("video,audio").count(),0)
     },
     async function activation() {
       const {page} = await open("/embeds.excalidraw")
@@ -144,21 +143,21 @@ try {
       const {page, requests, context} = await open("/embeds.excalidraw")
       const card = id => page.locator(`glint-drawing > svg > a:has(> g[data-element="${id}"])`)
       const frame = id => item(page,id).locator("iframe")
-      await card("siteCard").click({position:{x:60,y:60}})
       await frame("siteCard").contentFrame().getByText("Remote page").waitFor()
-      assert.deepEqual(requests,["https://example.com/embedded"])
+      const youtube = "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?start=65"
+      await frame("tubeCard").contentFrame().getByText("Remote page").waitFor()
+      assert.deepEqual(requests.slice().sort(),["https://example.com/embedded",youtube].sort())
+      assert.equal(await frame("tubeCard").getAttribute("src"),youtube)
       assert.equal(await frame("siteCard").getAttribute("sandbox"),"allow-scripts allow-same-origin allow-presentation")
       assert.equal(await frame("siteCard").getAttribute("referrerpolicy"),"no-referrer")
       const out = item(page,"siteCard").getByRole("link",{name:"Open in new tab"})
       assert.equal(await out.getAttribute("rel"),"noopener noreferrer")
       assert.equal(await out.getAttribute("href"),"https://example.com/embedded")
       await item(page,"siteCard").getByRole("button",{name:"Close"}).click()
-      assert.equal(await page.locator("iframe").count(),0)
+      assert.equal(await frame("siteCard").count(),0)
       assert.equal(await card("siteCard").getAttribute("href"),"https://example.com/embedded")
-
-      await card("tubeCard").click({position:{x:60,y:60}})
-      assert.equal(await frame("tubeCard").getAttribute("src"),"https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?start=65")
-      assert.equal(await page.locator("iframe").count(),1)
+      await card("siteCard").click({position:{x:60,y:60}})
+      await frame("siteCard").contentFrame().getByText("Remote page").waitFor()
 
       await card("audioOne").click({position:{x:60,y:20}})
       await page.waitForFunction(() => document.querySelector("glint-drawing audio")?.currentTime > 0)
@@ -171,7 +170,12 @@ try {
         await tab.close()
         assert.equal(await frame(id).count(),0)
       }
-      await page.locator("glint-drawing").first().evaluate(el => { el.dataset.external = "false" })
+      await page.locator("glint-drawing").first().evaluate(el => {
+        document.dispatchEvent(new Event("prenav"))
+        el.dataset.external = "false"
+        document.dispatchEvent(new Event("nav"))
+      })
+      assert.equal(await page.locator("iframe").count(),0)
       const [tab] = await Promise.all([context.waitForEvent("page"),card("siteCard").click({position:{x:60,y:60}})])
       await tab.close()
       assert.equal(await frame("siteCard").count(),0,"The site option keeps external pages out")

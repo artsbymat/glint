@@ -331,9 +331,8 @@ const checks = {
       await page.keyboard.press("+")
       zoomed.push(await view(inner))
       await go("/embeds.excalidraw")
-      const card = page.locator('glint-drawing > svg > a:has(> g[data-element="siteCard"])')
-      await card.click({position:{x:30,y:30}})
-      assert.equal(await page.locator("glint-drawing iframe").count(),1)
+      await page.locator('glint-drawing [data-element="siteCard"] iframe').waitFor()
+      assert.equal(await page.locator("glint-drawing iframe").count(),2)
       await go("/viewer")
       assert.equal(await page.locator("iframe,[data-active],.drawing-menu").count(),0)
     }
@@ -341,8 +340,7 @@ const checks = {
     assert.equal(new Set(outside).size,1,`Listeners stay constant: ${outside}`)
     assert.equal(new Set(zoomed).size,2,"Each key press counts once after every visit")
     await page.goBack()
-    await page.waitForFunction(() => location.pathname === "/embeds.excalidraw" && document.querySelectorAll('[data-element="siteCard"]').length === 1)
-    assert.equal(await page.locator("glint-drawing iframe").count(),0)
+    await page.waitForFunction(() => location.pathname === "/embeds.excalidraw" && document.querySelectorAll("glint-drawing iframe").length === 2)
     assert.equal(await page.evaluate(() => window.sameDocument),true)
   },
 
