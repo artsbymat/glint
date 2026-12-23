@@ -228,11 +228,14 @@ glint-drawing :is([data-nested], .drawing-note) { outline: none; }
 glint-drawing :is([data-nested], .drawing-note):is([data-active], :focus-visible) { outline: 2px solid #38a; }
 .drawing-math { display: grid; place-content: center; }
 .drawing-math :is(.katex, .katex-display) { margin: 0; font-size: 1em; }
+.drawing-math :is(.katex, .math) { color: inherit; }
 .drawing-mermaid > .mermaid { width: 100%; height: 100%; overflow: hidden; }
 .drawing-mermaid svg { width: 100% !important; height: 100% !important; max-width: none !important; }
 .drawing-frame {
   display: flex;
   flex-direction: column;
+  border-radius: var(--drawing-embed-radius, 0px);
+  overflow: hidden;
   width: 100%;
   height: 100%;
   background: var(--light, white);

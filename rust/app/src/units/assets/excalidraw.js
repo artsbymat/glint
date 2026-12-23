@@ -194,6 +194,10 @@ if (!customElements.get("glint-drawing")) {
         const scale = Number(card.dataset.scale) || 1
         for (const side of ["width", "height"]) box.setAttribute(side, card.getAttribute(side) / scale)
         box.setAttribute("transform", `scale(${scale})`)
+        if (card.dataset.embed) {
+          const radius = Number(card.getAttribute("rx")) / scale
+          box.style.setProperty("--drawing-embed-radius", `${radius}px`)
+        }
         const close = () => {
           if (!opened.delete(close)) return
           group.classList.toggle("drawing-vector", vector)
