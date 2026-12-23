@@ -563,6 +563,11 @@ impl Catalog {
         Some(page.into())
     }
 
+    /// Notes inside drawings follow the same link rules as drawing elements.
+    pub(super) fn safe_html(&self, html: &str) -> String {
+        port::safe_html(html, |url| self.href("", url, &mut Vec::new()))
+    }
+
     /// Canvas shows notes before their embeds resolve. Queue the drawings in them.
     pub(super) fn queue(&self, html: &str) -> String {
         const OPEN: &str = r#"<div class="transclude "#;
@@ -678,6 +683,24 @@ impl Catalog {
             match url.scheme() {
                 "http" | "https" if url.username().is_empty() && url.password().is_none() => {
                     return Some(url.into());
+                }
+                "mailto" | "tel" => return Some(url.into()),
+                "obsidian" if matches!(url.host_str(), Some("advanced-uri" | "adv-uri")) => {
+                    // Only addresses that open a document. Any other key could run
+                    // a command or write to a note.
+                    let mut path = None;
+                    let mut fragment = String::new();
+                    for (key, value) in url.query_pairs() {
+                        match &*key {
+                            "vault" | "viewmode" | "openmode" => {}
+                            "filepath" => path = Some(value.into_owned()),
+                            "heading" => fragment = format!("#{value}"),
+                            "block" => fragment = format!("#^{value}"),
+                            _ => return None,
+                        }
+                    }
+                    converted = path? + &fragment;
+                    name = &converted;
                 }
                 "obsidian" if url.host_str() == Some("open") => {
                     converted = url.query_pairs().find(|(k, _)| k == "file")?.1.into_owned();
