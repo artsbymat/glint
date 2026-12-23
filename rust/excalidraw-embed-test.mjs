@@ -55,7 +55,12 @@ try {
         assert.equal((await item(page,id).textContent()).trim(),"Unavailable")
         assert.equal(await item(page,id).locator("a,iframe,image").count(),0)
       }
-      assert.ok(await item(page,"boardLiv").getByText("Load website").count())
+      const board = item(page,"boardLiv").locator("svg[data-drawing-canvas]")
+      assert.equal(await board.locator("pattern .drawing-canvas-dot").count(),1)
+      assert.equal(await board.locator(".drawing-canvas-text strong").textContent(),"canvas")
+      assert.match(await board.locator(".drawing-canvas-edge").getAttribute("d"),/ C /)
+      assert.ok(await board.locator(".drawing-canvas-group").count())
+      await board.locator("iframe").contentFrame().getByText("Remote page").waitFor()
       assert.equal(await page.getByText("Absent note").count(),0)
       const ids = await page.locator("[id]").evaluateAll(all => all.map(el => el.id).filter(id => !id.startsWith("glint-")))
       const links = await page.locator('glint-drawing a[href^="#"]').evaluateAll(all => all.map(el => el.getAttribute("href").slice(1)))
@@ -146,7 +151,8 @@ try {
       await frame("siteCard").contentFrame().getByText("Remote page").waitFor()
       const youtube = "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?start=65"
       await frame("tubeCard").contentFrame().getByText("Remote page").waitFor()
-      assert.deepEqual(requests.slice().sort(),["https://example.com/embedded",youtube].sort())
+      await item(page,"boardLiv").locator("iframe").contentFrame().getByText("Remote page").waitFor()
+      assert.deepEqual(requests.slice().sort(),["https://example.com/canvas","https://example.com/embedded",youtube].sort())
       assert.equal(await frame("tubeCard").getAttribute("src"),youtube)
       assert.equal(await frame("siteCard").getAttribute("sandbox"),"allow-scripts allow-same-origin allow-presentation")
       assert.equal(await frame("siteCard").getAttribute("referrerpolicy"),"no-referrer")
@@ -219,6 +225,10 @@ try {
       assert.equal(await partial.locator("[data-element=siteCard]").count(),0)
       assert.equal(await partial.locator("iframe").count(),0)
       assert.ok(requests.every(url => url === "https://example.com/canvas"))
+      const group = page.locator(".canvas-node-group").first()
+      assert.equal(await group.evaluate(el => getComputedStyle(el).borderTopStyle),"solid")
+      assert.equal(await page.locator(".canvas-node-text strong").first().textContent(),"canvas")
+      assert.match(await page.locator(".canvas-edge > path").first().getAttribute("d"),/ C /)
     },
     async function noscript() {
       const {page, requests} = await open("/embeds.excalidraw",{javaScriptEnabled:false})

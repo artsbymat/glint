@@ -787,6 +787,12 @@ pub fn emit_component_resources_portable(
             .ok_or(io::ErrorKind::InvalidData)?
             .extend_from_slice(include_bytes!("assets/mobile-toc.js"));
     }
+    if dynamic::plugin_enabled(&config, "canvas-page") {
+        files
+            .get_mut(&res.component_css)
+            .ok_or(io::ErrorKind::InvalidData)?
+            .extend_from_slice(include_bytes!("assets/canvas-appearance.css"));
+    }
     if dynamic::plugin_enabled(&config, "obsidian-plugin-excalidraw") {
         dynamic::drawing_search(&mut files, &res)?;
         for (name, bytes) in super::embedded::DRAWING_FONTS {
