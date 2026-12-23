@@ -6,5 +6,5 @@ glint-excalidraw-interaction: false
 HIDDEN_SENTINEL
 %%
 # Drawing
-{"elements":[{"type":"text","text":"Legacy","id":"label","width":90,"height":25}]}
+{"appState":{},"elements":[{"type":"text","text":"Legacy","id":"label","width":90,"height":25}]}
 %%

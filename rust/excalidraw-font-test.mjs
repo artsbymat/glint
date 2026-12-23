@@ -15,7 +15,7 @@ const site = join(work, "site")
 let browser
 try {
   await mkdir(join(content,"faces"), {recursive:true})
-  await copyFile(join(fixture,"Type.excalidraw"), join(content,"Type.excalidraw"))
+  await copyFile(join(fixture,"Type.excalidraw.md"), join(content,"Type.excalidraw.md"))
   await copyFile(join(bundle,"Virgil-Regular.woff2"), join(content,"faces/Hand.woff2"))
   await copyFile(join(bundle,"Assistant-Regular.woff2"), join(content,"faces/Print.woff2"))
   execFileSync(process.argv[2] || "rust/app/target/debug/glint", [
