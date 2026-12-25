@@ -5802,6 +5802,12 @@ async function zr() {
     (u.addEventListener("keydown", tn),
       be(() => u.removeEventListener("keydown", tn)));
     let nn = (E) => {
+      if (E.key === "/" && !E.ctrlKey && !E.metaKey && !E.altKey) {
+        if (E.target.isContentEditable || E.target.closest?.("input, textarea, select")) return;
+        E.preventDefault();
+        if (!n.classList.contains("active")) M("basic");
+        return;
+      }
       E.key === "k" && (E.ctrlKey || E.metaKey) && !E.shiftKey
         ? (E.preventDefault(),
           n.classList.contains("active") ? N() : M("basic"))

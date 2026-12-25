@@ -59,6 +59,13 @@ async function check(label) {
     assert.deepEqual(await results("#garden"), ["Open note"], `${label}: search finds tags`);
     assert.equal(indexes.filter((path) => path.endsWith("/contentIndex.json")).length, 1);
 
+    await page.keyboard.press("/");
+    await page.locator(".search-container.active").waitFor();
+    await page.locator(".search-bar").fill("");
+    await page.keyboard.type("a/b");
+    assert.equal(await page.locator(".search-bar").inputValue(), "a/b", `${label}: slash opens search and stays typeable`);
+    await page.keyboard.press("Escape");
+
     await page.goto(`${origin}/area/nested/locked`);
     await page.locator(".encrypted-page-input").fill("synthetic-pass");
     await page.locator(".encrypted-page-submit").click();
