@@ -3804,7 +3804,7 @@ pub fn render_bases_page(
 ) -> String {
     let mut seen = std::collections::HashSet::new();
     render_views(data, ctx, None, false, None, |entry| {
-        if seen.insert(entry.slug.clone()) {
+        if !ctx.glint && seen.insert(entry.slug.clone()) {
             links.push(entry.slug.clone());
         }
     })
@@ -4448,6 +4448,7 @@ views:
 
         let mut links = Vec::new();
         let page_html = render_bases_page(&data, &glint_ctx, &mut links);
+        assert!(links.is_empty());
         assert!(page_html.contains(r#"data-view-type="map""#));
         assert!(page_html.contains(r#"data-map-inline="false""#));
         assert!(page_html.contains(r#"--bases-map-height:500px;"#));
