@@ -3225,6 +3225,10 @@ pub(crate) fn build_with_phases(
             )
         })
         .transpose()?;
+    let had_drawings = session
+        .as_deref_mut()
+        .is_some_and(|state| std::mem::replace(&mut state.drawings, drawings.is_some()));
+    let reuse = drawings.is_none() && !had_drawings;
     let transformed = parallel::map(
         kept_metas,
         if cfg.build_hooks.is_empty() { jobs } else { 1 },
@@ -3232,7 +3236,7 @@ pub(crate) fn build_with_phases(
         |_, _, mut meta| {
             let redirect = (meta.path_slug.clone(), meta.alias_slugs.clone());
             if let Some(state) = session.as_deref()
-                && drawing_opts.is_none()
+                && reuse
                 && !state.dirty.contains(&meta.slug)
                 && let Some(doc) = state.summaries.get(&meta.slug)
             {
