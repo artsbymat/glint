@@ -5903,13 +5903,23 @@ function searchEntry(entry) {
     : entry;
 }
 
+async function loadNoteText() {
+  try {
+    const response = await fetch(new URL("contentIndex.json", window.glintStaticUrl));
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    return await response.json();
+  } catch (error) {
+    console.warn("[Search] Could not load note text, searching titles and tags only", error);
+    return {};
+  }
+}
 async function buildSearchIndex() {
-  const entries = await fetchData;
+  const [entries, notes] = [await fetchData, await loadNoteText()];
   le = Object.create(null);
   const tags = new Set();
   let deadline = performance.now() + 8;
   for (const slug of Object.keys(entries)) {
-    const entry = searchEntry(entries[slug]);
+    const entry = searchEntry({ content: notes[slug]?.content, ...entries[slug] });
     if (!entry) continue;
     const id = Ge.length;
     Ge[id] = slug;

@@ -41,7 +41,8 @@ configuration:
 
 - `enableSiteMap: true` generates `sitemap.xml` for search engines.
 - `enableRSS: true` generates `index.xml` so readers can subscribe to updates in any RSS reader.
-- `contentIndex.json` powers client-side search, popovers, and graph data.
+- `pageIndex.json` lists titles, tags, and links for the Explorer and Graph view. Every page loads it.
+- `contentIndex.json` adds the text of every note. Search downloads it on first use.
 
 ## Comments (`comments`)
 

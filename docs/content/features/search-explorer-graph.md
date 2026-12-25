@@ -9,7 +9,7 @@ tags:
 
 ## Full-text search (`search`)
 
-Search uses the static `contentIndex.json` index to find note titles, content, and tags. Open it with `/`, `Ctrl+K`, `Cmd+K`, or the search button.
+Search finds note titles, content, and tags. The first search downloads the static `contentIndex.json` file, which holds the text of every note. Open it with `/`, `Ctrl+K`, `Cmd+K`, or the search button.
 
 Type `#` to browse tag suggestions, or open Search in tag mode with `Ctrl+Shift+K` or `Cmd+Shift+K`. Enter a tag such as `#navigation` to find notes with that tag. Combine a tag with text, such as `explorer #navigation`, to narrow the results.
 

@@ -3906,6 +3906,21 @@ pub(crate) fn build_with_phases(
         )?;
         emitted_count += 1;
     }
+    for row in &mut index_rows {
+        if let Some(entry) = row[0].as_object_mut() {
+            entry.shift_remove("content");
+            entry.shift_remove("richContent");
+        }
+    }
+    let page_index = call_json(publish(
+        json!(["json", {"baseUrl": cfg.base_url, "rows": index_rows}]).to_string(),
+    ))?;
+    write_slug_file(
+        output_dir,
+        "static/pageIndex.json",
+        page_index.as_str().unwrap_or("{}").as_bytes(),
+    )?;
+    emitted_count += 1;
     drop((index_rows, content_idx_json));
     if let Some((template, font_bank, icon_png)) = og_assets {
         phase("Generating OG images");

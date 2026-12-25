@@ -611,7 +611,7 @@ impl PipelineConfig {
         let icon_href = join_segments(vec![base_dir.clone(), "static/icon.png".into()])
             .map_err(io::Error::other)?;
         let content_index_href =
-            join_segments(vec![base_dir.clone(), "static/contentIndex.json".into()])
+            join_segments(vec![base_dir.clone(), "static/pageIndex.json".into()])
                 .map_err(io::Error::other)?;
         let static_url_prefix = format!(
             "{}/",

@@ -172,6 +172,12 @@ fn docs_pages() {
     assert!(tag.contains(r#"<a href="../tags/">tags</a>"#));
     let index = fs::read_to_string(out.join("static/contentIndex.json")).unwrap();
     let sitemap = fs::read_to_string(out.join("sitemap.xml")).unwrap();
+    let mut full: Value = serde_json::from_str(&index).unwrap();
+    for entry in full.as_object_mut().unwrap().values_mut() {
+        assert!(entry.as_object_mut().unwrap().remove("content").is_some());
+    }
+    let pages = fs::read(out.join("static/pageIndex.json")).unwrap();
+    assert_eq!(serde_json::from_slice::<Value>(&pages).unwrap(), full);
     for slug in ["canvas.canvas", "base.base"] {
         assert!(out.join(format!("{slug}.html")).exists(), "{slug}");
         assert!(!out.join(format!("hidden{slug}.html")).exists());
@@ -384,6 +390,7 @@ fn shadow_index() {
     assert_eq!(entry["entry"]["content"], "");
     for file in [
         "static/contentIndex.json",
+        "static/pageIndex.json",
         "sitemap.xml",
         "index.xml",
         "index.html",

@@ -34,7 +34,7 @@ Enable `explicit-publish: true` in `glint.config.yaml` to publish only notes wit
 Add `unlisted: true` to a note's frontmatter when you want a page to exist at its URL (so you can share the link directly), while keeping it hidden from:
 
 - Folder Explorer and Graph view
-- Search results (`contentIndex.json`)
+- Search results (`contentIndex.json` and `pageIndex.json`)
 - Folder pages, tag pages, and recent notes
 - `sitemap.xml` and RSS `index.xml`
 

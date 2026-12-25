@@ -1169,7 +1169,7 @@ fn build_uses_the_selected_public_url_for_subpaths_and_metadata() {
     assert!(topic.contains(r#"href="..""#) || topic.contains(r#"href="../""#));
     let missing = project.read("public/404.html");
     assert!(missing.contains(r#"href="/group/notes""#));
-    assert!(missing.contains(r#"fetch("/group/notes/static/contentIndex.json")"#));
+    assert!(missing.contains(r#"fetch("/group/notes/static/pageIndex.json")"#));
     for file in ["sitemap.xml", "index.xml"] {
         assert!(
             project
@@ -1187,7 +1187,7 @@ fn build_uses_the_selected_public_url_for_subpaths_and_metadata() {
     assert!(
         project
             .read("public/404.html")
-            .contains(r#"fetch("/static/contentIndex.json")"#)
+            .contains(r#"fetch("/static/pageIndex.json")"#)
     );
     assert!(
         project

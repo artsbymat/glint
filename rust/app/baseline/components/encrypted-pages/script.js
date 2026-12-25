@@ -105,23 +105,10 @@ function w(t, e) {
 }
 function x() {
   let t =
-      typeof window < "u" &&
-      typeof window.__encryptedPagesShadowIndexPath == "string"
-        ? window.__encryptedPagesShadowIndexPath
-        : "static/encryptedContentIndex.json",
-    e = document.querySelectorAll("script");
-  for (let n of e) {
-    let o = (n.textContent ?? "").match(
-      /fetch\(["']([^"']+contentIndex\.json)["']\)/,
-    );
-    if (o) {
-      let c = o[1].match(/^(.*?)static\/contentIndex\.json$/);
-      return c
-        ? c[1] + t
-        : o[1].replace(/contentIndex\.json$/, "encryptedContentIndex.json");
-    }
-  }
-  return new URL(t, document.baseURI).toString();
+    typeof window.__encryptedPagesShadowIndexPath == "string"
+      ? window.__encryptedPagesShadowIndexPath
+      : "static/encryptedContentIndex.json";
+  return new URL("../" + t, window.glintStaticUrl).href;
 }
 var p = null;
 async function H() {
