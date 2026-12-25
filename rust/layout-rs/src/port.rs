@@ -287,7 +287,7 @@ pub fn render_fragment(node: &V) -> Option<String> {
     Some(out)
 }
 
-fn page(d: &V) -> Option<V> {
+pub fn render_page(d: &V) -> Option<String> {
     for key in [
         "header",
         "left",
@@ -317,7 +317,7 @@ fn page(d: &V) -> Option<V> {
     out.push_str("</body>");
     render(&mut out, &d["scripts"], false)?;
     out.push_str("</html>");
-    Some(V::String(out))
+    Some(out)
 }
 
 pub fn render_frame(d: &V) -> Option<String> {
@@ -734,7 +734,7 @@ fn apply(raw: &str) -> Option<V> {
         "widget" => widget(d),
         "folders" => virtual_pages(d, true),
         "tags" => virtual_pages(d, false),
-        "page" => page(d),
+        "page" => render_page(d).map(V::String),
         _ => None,
     }
 }

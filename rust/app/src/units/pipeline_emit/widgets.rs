@@ -4,10 +4,10 @@ fn href(slug: &str, target: &str) -> String {
     resolve_relative(slug.into(), target.into()).unwrap_or_else(|_| target.into())
 }
 
-pub(super) fn tag_list(doc: &SiteDoc, pages: &[DocSummary<'_>], prefix: &str) -> Value {
+pub(super) fn tag_list(doc: &SiteDoc, index: &RenderIndex<'_>, prefix: &str) -> Value {
     let mut items = Vec::with_capacity(doc.tags.len());
     for tag in &doc.tags {
-        let label = match tag_page_for(pages, tag, prefix) {
+        let label = match tag_page_for(index, tag, prefix) {
             Some(target) => json!({
                 "t": "a", "p": {"href": href(&doc.slug, target), "className": "internal tag-link"}, "c": tag
             }),

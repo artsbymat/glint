@@ -304,7 +304,8 @@ pub fn parse_doc_metadata(
     git_cache: &mut GitRepoCache,
 ) -> io::Result<ParsedDocMeta> {
     let full_path = content_dir.join(relative_path);
-    let source = std::fs::read_to_string(&full_path)?;
+    let source = std::fs::read_to_string(&full_path)
+        .map_err(|err| io::Error::new(err.kind(), format!("{relative_path}: {err}")))?;
     metadata_from_source(
         &full_path,
         relative_path,
@@ -327,7 +328,12 @@ pub(super) fn metadata_from_source(
 ) -> io::Result<ParsedDocMeta> {
     let (fm_source, body) = split_frontmatter(source);
 
-    let props_json = read_properties(fm_source.to_string()).unwrap_or_else(|_| "{}".into());
+    let props_json = read_properties(fm_source.to_string()).unwrap_or_else(|_| {
+        crate::terminal::warning(format_args!(
+            "{relative_path}: invalid frontmatter, ignoring its properties"
+        ));
+        "{}".into()
+    });
     let raw_frontmatter: Map<String, Value> = serde_json::from_str(&props_json).unwrap_or_default();
     let (bases_file_tags, bases_note_tags) = extract_bases_tags(&raw_frontmatter, body);
     let fields_json = metadata_fields(props_json).map_err(io::Error::other)?;
