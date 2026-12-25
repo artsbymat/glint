@@ -168,6 +168,38 @@ try {
     await page.close()
   }
 
+  // Slides ease in and out, and arrive exactly.
+  {
+    const moving = await browser.newContext({viewport:{width:1280,height:800},reducedMotion:"no-preference"})
+    await moving.route(url => url.origin !== origin, route => route.abort())
+    const page = await moving.newPage()
+    page.on("pageerror",error => errors.push(error.message))
+    await page.clock.install()
+    await page.goto(origin+"/slides.excalidraw")
+    await page.getByRole("button",{name:"Present"}).click()
+    await page.waitForFunction(() => document.fullscreenElement?.dataset.slide === "1")
+    await page.clock.runFor(4000)
+    const svg = page.locator("glint-drawing > svg").first()
+    assert.deepEqual(await box(svg),[0,0,320,180])
+    await page.clock.pauseAt(await page.evaluate(() => Date.now()+1000))
+    await page.keyboard.press("ArrowRight")
+    const centers = [160]
+    let widest = 0
+    for (let i = 0; i < 100; i++) {
+      await page.clock.runFor(16)
+      const [x,,w] = await box(svg)
+      centers.push(x+w/2)
+      widest = Math.max(widest,w)
+    }
+    const steps = centers.slice(1).map((x,i) => x-centers[i])
+    const travel = steps.filter(step => step > 0)
+    assert.ok(steps.every(step => step > -1e-6),"slides never move backwards")
+    assert.ok(travel[0] < 4 && travel.at(-1) < 4 && Math.max(...travel) < 40,`uneven motion: ${travel}`)
+    assert.ok(widest > 330,"distant slides zoom out on the way")
+    assert.deepEqual(await box(svg),[400,0,320,180])
+    await moving.close()
+  }
+
   // Presentation: upstream order, exclusions, keys and restoration.
   {
     const page = await open("/viewer")

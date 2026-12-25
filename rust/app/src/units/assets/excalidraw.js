@@ -17,6 +17,24 @@ if (!customElements.get("glint-drawing")) {
     const lang = document.documentElement.lang
     return (DRAWING_LABELS[lang] ?? DRAWING_LABELS[lang.split("-")[0]])?.[text] ?? text
   }
+  // Zoom out, pan and zoom in as one motion: van Wijk and Nuij, "Smooth and
+  // efficient zooming and panning" (2003), with their rho squared set to 2.
+  const flight = (from, to, ratio) => {
+    const pose = ([x,y,w,h]) => [x+w/2, y+h/2, Math.max(w,h*ratio)]
+    const [x0,y0,w0] = pose(from), [x1,y1,w1] = pose(to)
+    const distance = Math.hypot(x1-x0,y1-y0)
+    const frame = (part,w) => [x0+(x1-x0)*part-w/2, y0+(y1-y0)*part-w/ratio/2, w, w/ratio]
+    if (distance < w0*1e-3) return {
+      length: Math.abs(Math.log(w1/w0)) / Math.SQRT2,
+      at: t => frame(t,w0*(w1/w0)**t),
+    }
+    const bend = (w,sign) => -Math.asinh((w1*w1-w0*w0+sign*4*distance*distance) / (4*w*distance))
+    const r0 = bend(w0,1), r1 = bend(w1,-1)
+    return {length: (r1-r0) / Math.SQRT2, at: t => {
+      const r = r0+(r1-r0)*t
+      return frame(w0*(Math.cosh(r0)*Math.tanh(r)-Math.sinh(r0)) / (2*distance), w0*Math.cosh(r0)/Math.cosh(r))
+    }}
+  }
   document.addEventListener("prenav", () => {
     moving = true
     for (const viewer of viewers()) viewer.stop?.()
@@ -312,14 +330,21 @@ if (!customElements.get("glint-drawing")) {
         cancelAnimationFrame(frame)
         setView(next)
       }
+      const aspect = () => svg.clientWidth / svg.clientHeight || 1
       const glide = target => {
         cancelAnimationFrame(frame)
         if (motion.matches) return setView(target)
-        const from = view, start = performance.now()
+        const ratio = aspect()
+        const {length, at} = flight(view, target, ratio)
+        const duration = Math.min(1600, 300 + 220 * length)
+        let start
         const step = now => {
-          const t = Math.min(1, Math.max(0, (now - start) / 350))
-          setView(t < 1 ? from.map((v, i) => v + (target[i] - v) * t * (2 - t)) : target)
-          if (t < 1) frame = requestAnimationFrame(step)
+          if (aspect() !== ratio) return glide(target)
+          start ??= now
+          const t = (now - start) / duration
+          if (t >= 1) return setView(target)
+          setView(at((1 - Math.cos(Math.PI * t)) / 2))
+          frame = requestAnimationFrame(step)
         }
         frame = requestAnimationFrame(step)
       }
