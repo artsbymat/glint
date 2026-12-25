@@ -810,6 +810,7 @@ dependencies = [
  "layout-rs",
  "markdown-rs",
  "metadata-rs",
+ "mimalloc",
  "miniz_oxide 0.8.9",
  "navigation-rs",
  "obsidian-plugin-excalidraw-rs",

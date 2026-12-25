@@ -173,6 +173,40 @@ def main():
         build(next_project, clean)
         same(output, clean)
 
+        project = run / "drawings"
+        content = project / "content"
+        content.mkdir(parents=True)
+        (project / "glint.config.yaml").write_text(
+            "configuration:\n  pageTitle: Test\nplugins:\n  obsidian-plugin-excalidraw: true\n"
+        )
+        for name in ("index", "Other", "Host"):
+            (content / f"{name}.md").write_text(f"{name} note.\n")
+        drawing = content / "Sketch.excalidraw.md"
+        scene = json.dumps({"type": "excalidraw", "elements": [
+            {"id": "a", "type": "text", "x": 0, "y": 0, "width": 90, "height": 25,
+             "text": "Drawn text", "fontSize": 20, "fontFamily": 5},
+        ]})
+        output, clean, cache = project / "public", project / "clean", project / "cache"
+
+        def check(transformed):
+            log = build(project, output, cache)
+            assert f"transformed {transformed}," in log, log
+            build(project, clean)
+            same(output, clean)
+
+        check(3)
+        (content / "Other.md").write_text("Edited note.\n")
+        check(1)
+        (content / "Host.md").write_text("![[Sketch.excalidraw]]\n")
+        drawing.write_text(
+            f"---\nexcalidraw-plugin: parsed\n---\n## Drawing\n```json\n{scene}\n```\n"
+        )
+        check(4)
+        assert "Drawn text" in (output / "host.html").read_text()
+        drawing.unlink()
+        check(3)
+        assert "Drawn text" not in (output / "host.html").read_text()
+
 
 if __name__ == "__main__":
     main()

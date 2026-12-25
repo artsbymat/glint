@@ -41,6 +41,7 @@ pub(crate) struct Preview {
     pub(super) persistent: bool,
     #[serde(skip)]
     pub(super) refresh_bases: bool,
+    pub(super) drawings: bool,
     #[serde(skip)]
     pub root: PathBuf,
     #[serde(skip)]
