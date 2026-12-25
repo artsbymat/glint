@@ -60,6 +60,9 @@ try {
   async function checkLanguage(lang, searchTitle, ownTopic, otherTopic) {
     assert.equal(await page.locator("html").getAttribute("lang"), lang);
     const explorer = page.locator(".explorer-content").first();
+    await explorer.locator(".folder-container").first().waitFor();
+    const closed = explorer.locator("li:has(> .folder-outer:not(.open)) > .folder-container .folder-icon");
+    while (await closed.count()) await closed.first().click();
     await explorer.getByRole("link", { name: ownTopic, exact: true, includeHidden: true }).waitFor({ state: "attached" });
     assert.equal(await explorer.getByRole("link", { name: otherTopic, exact: true, includeHidden: true }).count(), 0);
     await page.locator(".search-button").first().click();

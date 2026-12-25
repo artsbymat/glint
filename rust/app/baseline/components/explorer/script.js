@@ -547,6 +547,9 @@ function De(e, u, t = He) {
   }
 }
 var We = (e) => e.slugSegment !== "tags";
+const explorerTrees = new Map();
+const closedFolders = new WeakMap();
+document.addEventListener("content-index-updated", () => explorerTrees.clear());
 async function qe(e, u, t) {
   try {
     let n = await fetchData;
@@ -556,7 +559,10 @@ async function qe(e, u, t) {
     if (o.length === 0)
       return (console.warn("[Explorer] No content entries found"), null);
     let i = ue(o, t),
-      l = Y(v.fromEntries(o), u);
+      treeKey = JSON.stringify([e, u]);
+    if (explorerTrees.has(treeKey))
+      return { trie: explorerTrees.get(treeKey), fallbackSlug: i };
+    let l = Y(v.fromEntries(o), u);
     if (!l)
       return (
         console.warn(`[Explorer] rootFolder "${u}": no such folder`),
@@ -579,10 +585,9 @@ async function qe(e, u, t) {
       } catch (F) {
         console.error("Error parsing data functions:", F);
       }
-    return {
-      trie: K(l, { sortFn: D, filterFn: s, mapFn: f }, c),
-      fallbackSlug: i,
-    };
+    let trie = K(l, { sortFn: D, filterFn: s, mapFn: f }, c);
+    explorerTrees.set(treeKey, trie);
+    return { trie, fallbackSlug: i };
   } catch (n) {
     return (console.error("Error building file trie:", n), null);
   }
@@ -598,6 +603,7 @@ function ce(e) {
 function j(e) {
   let u = e?.nextElementSibling;
   if (!u) return;
+  closedFolders.get(e)?.();
   (u.classList.toggle("open"), ce(e));
   let t = !u.classList.contains("open"),
     n = e.dataset.folderpath,
@@ -660,8 +666,18 @@ function ae(e, u, t, n, r, o = "", i, l = new Set()) {
         y.classList.add("open"),
       ce(F),
       e.children && e.children.length > 0 && h)
-    )
-      for (let g of e.children) ae(g, h, t, n, r, f, i, l);
+    ) {
+      let renderChildren = () => {
+        for (let g of e.children) ae(g, h, t, n, r, f, i, l);
+      };
+      if (!F || !y || y.classList.contains("open")) renderChildren();
+      else
+        closedFolders.set(F, () => {
+          closedFolders.delete(F);
+          renderChildren();
+          i.bindFolders(h);
+        });
+    }
     u.appendChild(c);
   } else if (e.data) {
     let c = s.content.cloneNode(!0),
@@ -734,39 +750,42 @@ async function de(e) {
         (d.addEventListener("click", E),
           S.push(() => d.removeEventListener("click", E)));
       }
-      let T = l.getElementsByClassName("folder-icon");
-      for (let d of T) {
-        let E = function (a) {
-          (a.stopPropagation(),
-            a.preventDefault(),
-            j(this.closest(".folder-container")));
-        };
-        (d.addEventListener("click", E),
-          S.push(() => d.removeEventListener("click", E)));
-      }
-      let fe = l.getElementsByClassName("folder-button");
-      for (let d of fe) {
-        let E = function (a) {
-          let m = this.closest(".folder-container");
-          !m ||
-            (l.dataset.behavior || "collapse") === "link" ||
-            (a.stopPropagation(), j(m));
-        };
-        (d.addEventListener("click", E),
-          S.push(() => d.removeEventListener("click", E)));
-      }
-      let Ee = l.getElementsByClassName("folder-container");
-      for (let d of Ee) {
-        let E = function (a) {
-          (a.target.closest?.("a.folder-button") && !Ie(this)) ||
-            a.ctrlKey ||
-            a.metaKey ||
-            a.shiftKey ||
-            (a.preventDefault(), a.stopPropagation(), j(this));
-        };
-        (d.addEventListener("click", E),
-          S.push(() => d.removeEventListener("click", E)));
-      }
+      A.bindFolders = (root) => {
+        let T = root.getElementsByClassName("folder-icon");
+        for (let d of T) {
+          let E = function (a) {
+            (a.stopPropagation(),
+              a.preventDefault(),
+              j(this.closest(".folder-container")));
+          };
+          (d.addEventListener("click", E),
+            S.push(() => d.removeEventListener("click", E)));
+        }
+        let fe = root.getElementsByClassName("folder-button");
+        for (let d of fe) {
+          let E = function (a) {
+            let m = this.closest(".folder-container");
+            !m ||
+              (l.dataset.behavior || "collapse") === "link" ||
+              (a.stopPropagation(), j(m));
+          };
+          (d.addEventListener("click", E),
+            S.push(() => d.removeEventListener("click", E)));
+        }
+        let Ee = root.getElementsByClassName("folder-container");
+        for (let d of Ee) {
+          let E = function (a) {
+            (a.target.closest?.("a.folder-button") && !Ie(this)) ||
+              a.ctrlKey ||
+              a.metaKey ||
+              a.shiftKey ||
+              (a.preventDefault(), a.stopPropagation(), j(this));
+          };
+          (d.addEventListener("click", E),
+            S.push(() => d.removeEventListener("click", E)));
+        }
+      };
+      A.bindFolders(l);
       typeof window < "u" &&
         window.addCleanup &&
         window.addCleanup(() => S.forEach((d) => d()));

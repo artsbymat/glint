@@ -32,7 +32,7 @@ function markCurrentFolder() {
 function followExplorerRender() {
   explorerObserver.disconnect();
   for (const list of document.querySelectorAll(".explorer-ul")) {
-    explorerObserver.observe(list, { childList: true });
+    explorerObserver.observe(list, { childList: true, subtree: true });
   }
   updateExplorerItems();
 }
