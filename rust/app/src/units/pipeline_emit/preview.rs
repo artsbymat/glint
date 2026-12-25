@@ -439,7 +439,7 @@ impl Preview {
         let tags: Vec<_> = doc
             .tags
             .iter()
-            .map(|t| tag_page_for(&index.pages, t, ""))
+            .map(|t| tag_page_for(index, t, ""))
             .collect();
         let dates_enabled = cfg.plugin_options("created-modified-date").is_some();
         let modified = (dates_enabled && !doc.is_folder_or_tag_virtual)

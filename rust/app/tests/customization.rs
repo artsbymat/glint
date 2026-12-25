@@ -1817,6 +1817,31 @@ fn runs_versioned_markdown_hooks_in_order_and_bypasses_stale_artifacts() {
 }
 
 #[test]
+fn reports_source_files_that_cannot_publish_as_written() {
+    let p = Project::new("source-warnings");
+    p.write(
+        "glint.config.yaml",
+        "configuration:\n  pageTitle: Test\nplugins:\n  obsidian-plugin-excalidraw: false\n",
+    );
+    p.write("content/index.md", "Home");
+    p.write("content/A b.md", "First");
+    p.write("content/a-b.md", "Second");
+    p.write("content/Broken.md", "---\ntitle: [open\n---\nBody");
+    let output = p.output("build --no-og", "");
+    assert!(output.status.success());
+    let log = String::from_utf8(output.stderr).unwrap();
+    assert!(log.contains("Broken.md: invalid frontmatter"), "{log}");
+    assert!(
+        log.contains("A b.md and a-b.md share the route /a-b. Only a-b.md is published"),
+        "{log}"
+    );
+    assert!(p.read("public/a-b.html").contains("Second"));
+
+    fs::write(p.0.join("content/Bytes.md"), b"bad \xff").unwrap();
+    assert!(p.fails("build --no-og").contains("Bytes.md: "));
+}
+
+#[test]
 fn drawing_viewer_is_opt_in_and_filters_scene_data() {
     let p = Project::new("excalidraw");
     let config = "configuration:\n  pageTitle: Test\nplugins:\n  obsidian-plugin-excalidraw: ";

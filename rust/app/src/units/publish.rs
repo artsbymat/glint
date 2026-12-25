@@ -23,6 +23,22 @@ mod tests {
         );
     }
     #[test]
+    fn rss_descriptions_cannot_close_their_cdata_section() {
+        let row = json!([{"slug":"a","title":"A","description":"x ]]> y","date":"2025-01-01T00:00:00Z"},false,false,0]);
+        let xml = call(
+            json!(["rss",{"baseUrl":"example.com","pageTitle":"T","locale":"Recent","rows":[row]}]),
+        );
+        let doc = roxmltree::Document::parse(xml.as_str().unwrap()).unwrap();
+        let item = doc.descendants().find(|n| n.has_tag_name("item")).unwrap();
+        let description = item.children().find(|n| n.has_tag_name("description"));
+        let text: String = description
+            .unwrap()
+            .children()
+            .filter_map(|n| n.text())
+            .collect();
+        assert_eq!(text.trim(), "x ]]> y");
+    }
+    #[test]
     fn private_index_fields() {
         assert_eq!(call(json!(["entry",{"unlisted":true},{}])), Value::Null);
         let masked = call(json!(["encrypted",{"stealth":true,"unlisted":false},false]));

@@ -1048,8 +1048,9 @@ fn resolve_bases_blocks_in_docs(
     }
 
     let mut content_slugs: Vec<String> = docs.iter().map(|d| d.slug.clone()).collect();
+    let mut seen: HashSet<&str> = docs.iter().map(|d| d.slug.as_str()).collect();
     for s in graph_all_slugs {
-        if !s.ends_with(".base") && !content_slugs.contains(s) {
+        if !s.ends_with(".base") && seen.insert(s) {
             content_slugs.push(s.clone());
         }
     }
@@ -1253,14 +1254,17 @@ struct DocSummary<'a> {
 
 mod widgets;
 
-fn tag_page_for<'a>(pages: &[DocSummary<'a>], tag: &str, prefix: &str) -> Option<&'a str> {
+fn tag_page_for<'a>(index: &RenderIndex<'a>, tag: &str, prefix: &str) -> Option<&'a str> {
     let slug = route(prefix, &format!("tags/{tag}"));
-    let nested = format!("{slug}/index");
-    pages
-        .iter()
-        .find(|p| p.slug == slug)
-        .or_else(|| pages.iter().find(|p| p.slug == nested))
+    index
+        .page(&slug)
+        .or_else(|| index.page(&format!("{slug}/index")))
         .map(|p| p.slug)
+}
+
+fn tag_covers(parent: &str, tag: &str) -> bool {
+    tag.strip_prefix(parent)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 struct RenderIndex<'a> {
@@ -1268,19 +1272,23 @@ struct RenderIndex<'a> {
     listings: HashMap<&'a str, String>,
     recent: Option<widgets::Recent<'a>>,
     pages: Vec<DocSummary<'a>>,
+    by_slug: HashMap<&'a str, usize>,
     backlinks: HashMap<&'a str, Vec<usize>>,
 }
 
 impl<'a> RenderIndex<'a> {
+    fn page(&self, slug: &str) -> Option<&DocSummary<'a>> {
+        self.by_slug.get(slug).map(|&idx| &self.pages[idx])
+    }
+
     fn breadcrumb_title(&self, slug: &str) -> Option<&'a str> {
-        self.pages
-            .iter()
-            .find(|p| p.slug == slug && !p.is_virtual_listing)
+        self.page(slug)
+            .filter(|p| !p.is_virtual_listing)
             .and_then(|p| p.title)
     }
 
     fn has_page(&self, slug: &str) -> bool {
-        self.pages.iter().any(|page| page.slug == slug)
+        self.by_slug.contains_key(slug)
     }
 
     // Quartz's navigation trie only contains a tags folder for authored pages.
@@ -1297,6 +1305,7 @@ impl<'a> RenderIndex<'a> {
         let recent = config.and_then(|c| c.plugin_options("recent-notes"));
         let mut listings = HashMap::new();
         let mut pages = Vec::with_capacity(docs.len());
+        let mut by_slug = HashMap::with_capacity(docs.len());
         let mut backlinks: HashMap<&str, Vec<usize>> = HashMap::new();
         for (idx, d) in docs.iter().enumerate() {
             if !d.is_folder_or_tag_virtual
@@ -1322,6 +1331,7 @@ impl<'a> RenderIndex<'a> {
                     );
                 }
             }
+            by_slug.entry(d.slug.as_str()).or_insert(idx);
             pages.push(DocSummary {
                 slug: &d.slug,
                 title: d.frontmatter.get("title").and_then(Value::as_str),
@@ -1339,6 +1349,7 @@ impl<'a> RenderIndex<'a> {
         Self {
             translations: Translations::default(),
             pages,
+            by_slug,
             backlinks,
             listings,
             recent: recent.map(|opts| widgets::Recent::new(docs, opts)),
@@ -1348,7 +1359,7 @@ impl<'a> RenderIndex<'a> {
 
 fn note_properties_vnode(
     doc: &SiteDoc,
-    all_docs: &[DocSummary<'_>],
+    index: &RenderIndex<'_>,
     glint_design: bool,
     prefix: &str,
     heading_label: &str,
@@ -1433,7 +1444,7 @@ fn note_properties_vnode(
             let mut pills =
                 String::from(r#"<div class="multi-select-container note-properties-list">"#);
             for tag in items {
-                let page_slug = tag_page_for(all_docs, &tag, prefix);
+                let page_slug = tag_page_for(index, &tag, prefix);
                 let esc = html_escape(&tag);
                 if let Some(target) = page_slug {
                     let href = resolve_relative(
@@ -1677,14 +1688,10 @@ fn tag_page_list_html(
             let mut pages: Vec<&SiteDoc> = docs
                 .iter()
                 .filter(|d| !d.unlisted && !d.is_folder_or_tag_virtual && scope.includes(&d.slug))
-                .filter(|d| {
-                    d.tags
-                        .iter()
-                        .any(|x| x == t || x.starts_with(&format!("{t}/")))
-                })
+                .filter(|d| d.tags.iter().any(|x| tag_covers(t, x)))
                 .collect();
             sort_docs_folder_first(&mut pages);
-            let has_child = tags.iter().any(|other| other.starts_with(&format!("{t}/")));
+            let has_child = tags.iter().any(|other| other != t && tag_covers(t, other));
             let target_slug = if has_child {
                 format!("tags/{t}/index")
             } else {
@@ -1760,11 +1767,7 @@ fn tag_page_list_html(
     let mut matched: Vec<&SiteDoc> = docs
         .iter()
         .filter(|d| !d.unlisted && !d.is_folder_or_tag_virtual && scope.includes(&d.slug))
-        .filter(|d| {
-            d.tags
-                .iter()
-                .any(|t| t == tag_name || t.starts_with(&format!("{tag_name}/")))
-        })
+        .filter(|d| d.tags.iter().any(|t| tag_covers(tag_name, t)))
         .collect();
     sort_docs_folder_first(&mut matched);
 
@@ -2408,7 +2411,7 @@ fn render_site_doc_html(
         && cfg.plugin_options("note-properties").is_some()
         && let Some(props_node) = note_properties_vnode(
             doc,
-            &index.pages,
+            index,
             super::pipeline::glint_design(&cfg.raw_config),
             scope.prefix,
             cfg.markup.labels["properties"]
@@ -2449,10 +2452,7 @@ fn render_site_doc_html(
         ));
     }
     if cfg.plugin_options("tag-list").is_some() && !doc.tags.is_empty() {
-        nodes.push((
-            "tag-list",
-            widgets::tag_list(doc, &index.pages, scope.prefix),
-        ));
+        nodes.push(("tag-list", widgets::tag_list(doc, index, scope.prefix)));
     }
     if let Some(comment_opts) = cfg.plugin_options("comments") {
         let giscus = &comment_opts["options"];
@@ -3629,6 +3629,22 @@ pub(crate) fn build_with_phases(
         return Err(io::Error::other(cache::CleanBuildRequired(
             "overlapping output paths require a clean build",
         )));
+    }
+    if !unique_slugs {
+        let mut published: HashMap<&str, &str> = HashMap::new();
+        for doc in docs.iter().rev() {
+            let Some(path) = doc.relative_path.as_deref() else {
+                continue;
+            };
+            if let Some(winner) = published.get(doc.slug.as_str()) {
+                crate::terminal::warning(format_args!(
+                    "{path} and {winner} share the route /{}. Only {winner} is published",
+                    doc.slug
+                ));
+            } else {
+                published.insert(&doc.slug, path);
+            }
+        }
     }
     let content_enabled = cfg.plugin_options("content-page").is_some();
     let pages = parallel::map(
