@@ -2538,7 +2538,10 @@ function kt(e, t, n, r, u, i, l, o) {
     n && (s = e.bidirectional && t > n) && ((s = n), (n = t), (t = s)),
     e.db
       ? e.db.get(t, n, r, u, i, l, o)
-      : ((e = n ? (e = e.ctx.get(n)) && e.get(t) : e.map.get(t)), e)
+      : ((e = n ? (e = e.ctx.get(n)) && e.get(t) : e.tokenize === "prefix"
+            ? prefixPostings(e, t)
+            : e.map.get(t)),
+        e)
   );
 }
 function ie(e, t) {
@@ -5244,20 +5247,40 @@ function jr(e) {
 }
 var Pr = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,
   Ir = /[^\p{L}\p{N}]+/u;
-function Et(e) {
-  let t = [],
-    n = new Set(),
-    r = (u) => {
-      u && !n.has(u) && (n.add(u), t.push(u));
-    };
-  for (let u of jr(e)) {
-    r(u);
-    let i = u.replace(Pr, "");
-    r(i);
-    let l = i.split(Ir);
-    if (l.length > 1) for (let o of l) r(o);
+const wordTokens = new Map();
+function tokenizeWord(word) {
+  const tokens = [];
+  for (const token of jr(word)) {
+    const trimmed = token.replace(Pr, "");
+    const parts = trimmed.split(Ir);
+    tokens.push(token, trimmed, ...(parts.length > 1 ? parts : []));
   }
-  return t;
+  return tokens.filter(Boolean);
+}
+function Et(e) {
+  const unique = new Set();
+  for (const word of e.split(/[ \t\n\r]+/)) {
+    let tokens = wordTokens.get(word);
+    if (!tokens) {
+      tokens = tokenizeWord(word);
+      if (word.length <= 32) wordTokens.set(word, tokens);
+    }
+    for (const token of tokens) unique.add(token);
+  }
+  return [...unique];
+}
+// Matches what "forward" indexing stores for this prefix: each note once, at its best score.
+function prefixPostings(index, prefix) {
+  const best = [];
+  for (const [term, slots] of index.map) {
+    if (!term.startsWith(prefix)) continue;
+    slots.forEach((ids, slot) => {
+      for (const id of ids) if (!(best[id] <= slot)) best[id] = slot;
+    });
+  }
+  const postings = [];
+  best.forEach((slot, id) => (postings[slot] ??= []).push(id));
+  return postings.length ? postings : undefined;
 }
 function Gt(e) {
   return Du(e).toLowerCase();
@@ -5388,7 +5411,7 @@ var Zt = "basic",
       tag: "tags",
       index: [
         { field: "title", tokenize: "forward" },
-        { field: "content", tokenize: "forward" },
+        { field: "content", tokenize: "prefix" },
         { field: "tags", tokenize: "forward" },
       ],
     },
@@ -5943,6 +5966,7 @@ async function buildSearchIndex() {
       deadline = performance.now() + 8;
     }
   }
+  wordTokens.clear();
   qe = [...tags].sort();
   Ze = true;
 }

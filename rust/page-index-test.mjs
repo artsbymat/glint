@@ -56,6 +56,10 @@ async function check(label) {
     await page.locator('.explorer-ul a[href="/garden/area/nested/open"]').waitFor();
     assert.deepEqual(indexes, ["/garden/static/pageIndex.json"], `${label}: opening a page skips note text`);
     assert.deepEqual(await results("needleword"), ["Open note"], `${label}: search finds note text`);
+    for (const query of ["needlew", "NEEDLE", "cafe", "réad", "part", "two-part", "生", "last"]) {
+      assert.deepEqual(await results(query), ["Open note"], `${label}: ${query} finds note text`);
+    }
+    assert.notDeepEqual(await results("eedleword"), ["Open note"], `${label}: search matches word starts`);
     assert.deepEqual(await results("#garden"), ["Open note"], `${label}: search finds tags`);
     assert.equal(indexes.filter((path) => path.endsWith("/contentIndex.json")).length, 1);
 
@@ -76,6 +80,7 @@ async function check(label) {
 
     blockText = true;
     await page.goto(origin);
+    await page.locator(".explorer-ul .folder-container").first().waitFor();
     assert.deepEqual(await results("Open note"), ["Open note"], `${label}: titles stay searchable without note text`);
     assert.deepEqual(errors, []);
   } finally {
@@ -102,7 +107,7 @@ plugins:
   encrypted-pages: { enabled: true, iterations: 1000, unlistWhenEncrypted: true }
 `,
     "content/index.md": "---\ntitle: Home\n---\nWelcome",
-    "content/area/nested/open.md": "---\ntitle: Open note\ntags: [garden]\n---\nneedleword",
+    "content/area/nested/open.md": "---\ntitle: Open note\ntags: [garden]\n---\nneedleword Café ready two-part 静的生成 lastword",
     "content/area/nested/locked.md": "---\ntitle: Locked note\npassword: synthetic-pass\n---\nSealed text",
   };
   for (const [path, text] of Object.entries(files)) {
