@@ -43,6 +43,6 @@ Enable `recent-notes: true` to list recently updated notes. Options include `lim
 
 - **`darkmode`**. Switches between the theme's `lightMode` and `darkMode` palettes and saves the visitor's preference.
 - **`reader-mode`**. Hides sidebars so readers can focus solely on the text.
-- **Hover popovers (`enablePopovers`)**. Hovering over an internal `[[wikilink]]` previews the target page in a floating card. Hover over a link inside the preview to open another card while keeping the parent preview open. Moving the pointer away from the previews closes them.
+- **Hover popovers (`enablePopovers`)**. Hovering over an internal `[[wikilink]]` previews the target page in a floating card. On Bases cards and galleries, hold Ctrl or Cmd while hovering. Hover over a link inside the preview to open another card while keeping the parent preview open. Moving the pointer away from the previews closes them.
 - **SPA navigation (`enableSPA`)**. Navigates without a full page reload and preserves scroll and Explorer state.
 - **Link prefetching (`prefetch`)**. Use `viewport` to preload visible links or `hover` to preload on hover. Use `off` or `false` to disable prefetching.

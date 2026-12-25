@@ -45,7 +45,18 @@ try {
       const original = await items(panel);
       const groups = await panel.locator(".bases-table-group-header").allTextContents();
       const score = panel.getByRole("button", { name: "Score", exact: true });
+      const icon = () => score.locator("span").evaluate((node) => getComputedStyle(node).opacity);
+      await page.mouse.move(0, 0);
+      assert.equal(await icon(), "0");
+      const table = panel.locator(".glint-bases-table-scroll");
+      assert.equal(await table.getAttribute("data-overflow"), "right");
+      assert.match(await table.evaluate((area) => getComputedStyle(area).maskImage), /0px, .*100% - (?!0px)/);
+      await table.evaluate((area) => { area.scrollLeft = area.scrollWidth; });
+      await panel.locator('[data-overflow="left"]').waitFor();
+      await table.evaluate((area) => { area.scrollLeft = 0; });
+      await panel.locator('[data-overflow="right"]').waitFor();
       await score.focus();
+      assert.equal(await icon(), "1");
       await page.keyboard.press("Enter");
       assert.equal(await panel.locator("th[aria-sort=ascending]").count(), 1);
       assert.deepEqual(await items(panel), ["item-2", "item-1", "item-3", "item-4", "item-10"]);
@@ -76,7 +87,28 @@ try {
           await sort.selectOption({ label: "Original order" });
           assert.deepEqual(await items(panel), before);
         }
+        if (size === "desktop" && name === "cards") {
+          const preview = page.locator(".popover.active-popover");
+          await panel.locator(".bases-card").first().hover();
+          await page.waitForTimeout(500);
+          assert.equal(await preview.count(), 0, "plain hover keeps the card readable");
+          await page.keyboard.down("Control");
+          await preview.waitFor();
+          await page.keyboard.up("Control");
+          await page.mouse.move(0, 0);
+          await preview.waitFor({ state: "detached" });
+          await page.keyboard.down("Control");
+          await panel.locator(".bases-card").nth(1).hover();
+          await preview.waitFor();
+          await page.keyboard.up("Control");
+          await page.mouse.move(0, 0);
+          await preview.waitFor({ state: "detached" });
+        }
         await base.screenshot({ path: join(output, `${size}-${theme}-${name}.png`) });
+        if (name === "board") {
+          assert.equal(await panel.locator(".bases-board-card-label", { hasText: "file name" }).count(), 0);
+          assert(await panel.locator(".bases-board-card-label", { hasText: "Score" }).count());
+        }
         if (size === "mobile" && ["table", "board"].includes(name)) {
           const area = name === "table" ? ".glint-bases-table-scroll" : ".bases-board-wrapper";
           assert(await localScroll(panel.locator(area)), `${name} should scroll locally`);

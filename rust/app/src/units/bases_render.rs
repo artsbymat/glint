@@ -3643,6 +3643,14 @@ fn render_board_view(
             if !cols.is_empty() {
                 out.push_str(r#"<div class="bases-board-card-meta">"#);
                 for c in &cols {
+                    let repeats_title = match c.as_str() {
+                        "file.name" => e.file.name.trim_end_matches(".md") == e.title,
+                        "title" | "note.title" => true,
+                        _ => false,
+                    };
+                    if ctx.glint && repeats_title {
+                        continue;
+                    }
                     let v = resolve_entry_col(c, e);
                     if !is_empty_val(&v) {
                         let _ = write!(

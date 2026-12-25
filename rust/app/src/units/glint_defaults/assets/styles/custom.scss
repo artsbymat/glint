@@ -630,6 +630,12 @@ pre > .clipboard-button:hover {
     overflow-x: auto;
   }
 
+  [data-overflow]:not(:focus-visible) {
+    mask-image: linear-gradient(to right, transparent, #000 var(--fade-start, 0px), #000 calc(100% - var(--fade-end, 0px)), transparent);
+  }
+  [data-overflow~="left"] { --fade-start: 2.5rem; }
+  [data-overflow~="right"] { --fade-end: 2.5rem; }
+
   .bases-table-wrapper { overflow: visible; }
   .bases-table {
     min-width: 100%;
@@ -657,11 +663,19 @@ pre > .clipboard-button:hover {
     }
     [data-base-column] span { color: var(--gray); }
     [aria-sort] [data-base-column] span { color: var(--secondary); }
+
+    @media (hover: hover) {
+      th:not([aria-sort]):not(:hover):not(:focus-within) [data-base-column] span { opacity: 0; }
+    }
   }
 
   .bases-list-item {
     padding: 0.35rem 0;
     border-bottom: 1px solid var(--lightgray);
+  }
+
+  .bases-table [data-base-item]:hover, .bases-list-item:hover {
+    background: color-mix(in srgb, var(--gray) 10%, transparent);
   }
 
   .bases-list-item-properties {
@@ -699,6 +713,14 @@ pre > .clipboard-button:hover {
   }
 
   .bases-card { overflow: hidden; }
+  .bases-card, .bases-board-card { transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease; }
+  .bases-card:hover, .bases-board-card:hover { border-color: color-mix(in srgb, var(--secondary) 60%, var(--lightgray)); }
+  .bases-card:hover { transform: translateY(-2px); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .bases-card:hover { transform: none; }
+  }
+
   .bases-card-cover { background-position: center; background-repeat: no-repeat; }
   .bases-card-body, .bases-board-card { padding: 0.55rem 0.65rem; }
   .bases-card-title, .bases-board-card > a { font-weight: 600; }

@@ -504,6 +504,49 @@ function initActiveMaps(root = document) {
   }
 }
 
+// The link covers its whole card, so a preview on plain hover would hide the content.
+let hoveredCard;
+document.addEventListener("mouseenter", (event) => {
+  if (!(event.target instanceof Element) || !event.target.matches(".glint-bases a.bases-card-link")) return;
+  hoveredCard = { link: event.target, clientX: event.clientX, clientY: event.clientY };
+  event.target.dataset.noPopover = String(!event.ctrlKey && !event.metaKey);
+}, true);
+document.addEventListener("keydown", (event) => {
+  if (event.repeat || !["Control", "Meta"].includes(event.key) || !hoveredCard?.link.matches(":hover")) return;
+  const { link, clientX, clientY } = hoveredCard;
+  link.dispatchEvent(new MouseEvent("mouseenter", { clientX, clientY, ctrlKey: true }));
+});
+
+const scrollAreas = ".glint-bases-table-scroll, .bases-board-wrapper";
+
+function markOverflow(area) {
+  const left = Math.abs(area.scrollLeft);
+  const right = area.scrollWidth - area.clientWidth - left;
+  const [before, after] = getComputedStyle(area).direction === "rtl" ? ["right", "left"] : ["left", "right"];
+  const sides = [left > 1 && before, right > 1 && after].filter(Boolean).join(" ");
+  if (sides) area.dataset.overflow = sides;
+  else delete area.dataset.overflow;
+}
+
+const overflowObserver = new ResizeObserver((entries) => {
+  for (const { target } of entries) markOverflow(target.matches(scrollAreas) ? target : target.parentElement);
+});
+
+function watchOverflow() {
+  overflowObserver.disconnect();
+  for (const area of document.querySelectorAll(scrollAreas)) {
+    overflowObserver.observe(area);
+    if (area.firstElementChild) overflowObserver.observe(area.firstElementChild);
+  }
+}
+
+document.addEventListener("scroll", (event) => {
+  if (event.target instanceof Element && event.target.matches(scrollAreas)) markOverflow(event.target);
+}, true);
+document.addEventListener("nav", watchOverflow);
+document.addEventListener("render", watchOverflow);
+watchOverflow();
+
 document.addEventListener("change", (event) => {
   const control = event.target;
   const base = control.closest(".glint-bases");
