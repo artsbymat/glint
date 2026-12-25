@@ -1,5 +1,3 @@
-// The gated addon is loaded in the single-worker staged Quartz process.
-
 #[cfg(test)]
 mod tests {
     use ast_rs::port::*;
