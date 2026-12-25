@@ -430,6 +430,7 @@ fn canvas(
     let (x, y, r, b) = bounds.unwrap_or((0., 0., 100., 100.));
     let (w, h) = (r - x + 100., b - y + 100.);
     let mut edges = String::new();
+    let mut labels = String::new();
     for edge in board["edges"].as_array().into_iter().flatten() {
         let endpoint = |key: &str| nodes.get(edge[key].as_str()?).copied();
         let (Some(from), Some(to)) = (endpoint("fromNode"), endpoint("toNode")) else {
@@ -476,14 +477,11 @@ fn canvas(
             r#"</defs><path d="{path}" fill="none" stroke="{stroke}" stroke-width="2"{markers}/>"#
         );
         if let Some(label) = edge["label"].as_str().filter(|s| !s.is_empty()) {
-            let width = label.encode_utf16().count() as f64 * 7. + 8.;
             let mx = geo["mid"]["x"].as_f64().ok_or(io::ErrorKind::InvalidData)?;
             let my = geo["mid"]["y"].as_f64().ok_or(io::ErrorKind::InvalidData)?;
             let _ = write!(
-                edges,
-                r#"<g class="canvas-edge-label-group"><rect x="{}" y="{}" width="{width}" height="16" rx="3" class="canvas-edge-label-bg"/><text x="{mx}" y="{my}" class="canvas-edge-label" text-anchor="middle" dy="-8">{}</text></g>"#,
-                mx - width / 2.,
-                my - 20.,
+                labels,
+                r#"<div class="canvas-edge-label" data-edge-id="{id}" style="left:{mx}px;top:{my}px">{}</div>"#,
                 html_escape(label)
             );
         }
@@ -505,10 +503,12 @@ fn canvas(
         ""
     };
     Ok(format!(
-        r#"<div class="canvas-container"{move_attribute} data-enable-interaction="true" data-initial-zoom="1" data-min-zoom="0.1" data-max-zoom="5" data-wheel-behavior="pan">{controls}<div class="canvas-viewport" style="width:{w}px;height:{h}px"><div class="canvas-nodes" style="transform:translate({}px,{}px)">{html}</div><svg class="canvas-edges" width="{w}" height="{h}" viewBox="{} {} {w} {h}">{edges}</svg></div></div>"#,
+        r#"<div class="canvas-container"{move_attribute} data-enable-interaction="true" data-initial-zoom="1" data-min-zoom="0.1" data-max-zoom="5" data-wheel-behavior="pan">{controls}<div class="canvas-viewport" style="width:{w}px;height:{h}px"><div class="canvas-nodes" style="transform:translate({}px,{}px)">{html}</div><svg class="canvas-edges" width="{w}" height="{h}" viewBox="{} {} {w} {h}">{edges}</svg><div class="canvas-edge-labels" style="transform:translate({}px,{}px)">{labels}</div></div></div>"#,
         50. - x,
         50. - y,
         x - 50.,
-        y - 50.
+        y - 50.,
+        50. - x,
+        50. - y
     ))
 }

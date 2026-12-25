@@ -3459,7 +3459,7 @@ pub fn render_with_fonts(
                 edge["mid"]["x"].as_f64(),
                 edge["mid"]["y"].as_f64(),
             ) {
-                write!(svg, r#"<text class="drawing-canvas-label" x="{x}" y="{}" text-anchor="middle">{}</text>"#, y - 8., esc(label)).unwrap();
+                write!(svg, r#"<text class="drawing-canvas-label drawing-canvas-edge-label" x="{x}" y="{y}" text-anchor="middle" dominant-baseline="central">{}</text>"#, esc(label)).unwrap();
             }
         }
     }

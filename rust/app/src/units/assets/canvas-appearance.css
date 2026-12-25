@@ -35,3 +35,23 @@
 .canvas-node-file .canvas-embed-content:has(> glint-drawing) {
   width: 100%;
 }
+.canvas-container .canvas-edge-labels {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+.canvas-container .canvas-edge-label {
+  position: absolute;
+  width: max-content;
+  max-width: 300px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--light);
+  color: var(--dark);
+  font-size: 1.4rem;
+  line-height: 1.5;
+  text-align: center;
+  white-space: pre-wrap;
+  transform: translate(-50%, -50%);
+}

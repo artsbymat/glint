@@ -11,7 +11,16 @@ const card = (canvas, id) => canvas.locator(`[data-node-id="${id}"]`);
 const position = (canvas, id) => canvas.locator(`[data-node-id="${id}"]`).evaluate((node) =>
   [parseFloat(node.style.left), parseFloat(node.style.top)]);
 const path = (canvas) => canvas.locator("[data-edge-id=connected] > path").getAttribute("d");
-const label = (canvas) => canvas.locator("[data-edge-id=connected] text").getAttribute("x");
+const label = (canvas) => canvas.locator(".canvas-edge-label").evaluate((element) => element.style.left);
+async function assertLabelOnLine(canvas) {
+  const [x, y] = await canvas.evaluate((element) => {
+    const line = element.querySelector("[data-edge-id=connected] > path");
+    const middle = line.getPointAtLength(line.getTotalLength() / 2).matrixTransform(line.getScreenCTM());
+    const box = element.querySelector(".canvas-edge-label").getBoundingClientRect();
+    return [box.x + box.width / 2 - middle.x, box.y + box.height / 2 - middle.y];
+  });
+  assert.ok(Math.hypot(x, y) < 2, `label is ${x}, ${y} away from the middle of the line`);
+}
 
 async function startDrag(page, grip) {
   const bounds = await grip.boundingBox();
@@ -36,6 +45,7 @@ try {
   const original = await position(canvas, "inside");
   const originalPath = await path(canvas);
   const originalLabel = await label(canvas);
+  await assertLabelOnLine(canvas);
   const first = await startDrag(page, inside);
   await page.mouse.move(first.x + 45, first.y + 20);
   await page.mouse.up();
@@ -49,6 +59,7 @@ try {
   ]);
   assert.notEqual(await path(canvas), originalPath);
   assert.notEqual(await label(canvas), originalLabel);
+  await assertLabelOnLine(canvas);
   assert.equal(await viewport.evaluate((element) => element.style.transform), transform);
   await page.keyboard.press("Escape");
   await page.mouse.up();

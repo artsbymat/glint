@@ -280,6 +280,14 @@ glint-drawing svg .drawing-canvas-label {
   fill: var(--darkgray, #444);
   stroke: none;
 }
+glint-drawing svg .drawing-canvas-edge-label {
+  fill: var(--dark, #222);
+  stroke: var(--light, #fff);
+  stroke-width: 12px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  font-size: 22px;
+}
 .drawing-canvas-text {
   box-sizing: border-box;
   padding: 12px;

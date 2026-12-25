@@ -28,7 +28,7 @@ const shift = (point, direction, distance) => point.map((value, i) => value + di
 const round = (value) => Math.round(value * 100) / 100;
 const point = (values) => values.map(round).join(" ");
 
-function updateEdge({ element, from, to }) {
+function updateEdge({ element, label, from, to }) {
   // Match the curve used by navigation-rs for the initial SVG.
   const [a, da] = anchor(from, to, element.dataset.fromSide);
   const [b, db] = anchor(to, from, element.dataset.toSide);
@@ -40,14 +40,10 @@ function updateEdge({ element, from, to }) {
   element.querySelector(":scope > path").setAttribute(
     "d", `M ${point(a)} L ${point(start)} C ${point(c)}, ${point(d)}, ${point(end)} L ${point(b)}`,
   );
-  const label = element.querySelector(".canvas-edge-label");
   if (label) {
     const [x, y] = start.map((value, i) => round((value + 3 * c[i] + 3 * d[i] + end[i]) / 8));
-    const background = element.querySelector(".canvas-edge-label-bg");
-    label.setAttribute("x", x);
-    label.setAttribute("y", y);
-    background.setAttribute("x", x - Number(background.getAttribute("width")) / 2);
-    background.setAttribute("y", y - 20);
+    label.style.left = `${x}px`;
+    label.style.top = `${y}px`;
   }
 }
 
@@ -61,11 +57,15 @@ function stateFor(board) {
   });
   const byId = new Map(nodes.map((node) => [node.element.dataset.nodeId, node]));
   const byElement = new Map(nodes.map((node) => [node.element, node]));
+  const labels = new Map(Array.from(
+    viewport.querySelectorAll(":scope > .canvas-edge-labels > .canvas-edge-label"),
+    (label) => [label.dataset.edgeId, label],
+  ));
   for (const element of viewport.querySelectorAll(":scope > .canvas-edges > .canvas-edge")) {
     const from = byId.get(element.dataset.from);
     const to = byId.get(element.dataset.to);
     if (!from || !to) continue;
-    const edge = { element, from, to };
+    const edge = { element, label: labels.get(element.dataset.edgeId), from, to };
     from.edges.push(edge);
     if (to !== from) to.edges.push(edge);
   }
