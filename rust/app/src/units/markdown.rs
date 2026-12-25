@@ -1,5 +1,3 @@
-//! Markdown hooks run in the staged parser through the markdown-rs N-API addon.
-
 #[cfg(test)]
 mod tests {
     use markdown_rs::port::*;
