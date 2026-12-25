@@ -1,5 +1,5 @@
 use super::assets::local::{component_names, load_plugin, merge, validate};
-use layout_rs::port::{layout, render_fragment, render_frame};
+use layout_rs::port::{render_fragment, render_frame, render_page};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -441,8 +441,7 @@ impl Markup {
 
     pub(super) fn page(&self, page: Value, state: &Value) -> io::Result<String> {
         let Some(template) = self.templates.get("page-shell") else {
-            let result = layout(json!(["page", page]).to_string()).map_err(io::Error::other)?;
-            return Ok(serde_json::from_str(&result)?);
+            return render_page(&page).ok_or_else(|| io::Error::other("cannot render page"));
         };
         let frame =
             render_frame(&page).ok_or_else(|| error(&template.path, "cannot render page frame"))?;

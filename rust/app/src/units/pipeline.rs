@@ -660,6 +660,11 @@ const glintLocalizedData = fetchData.then(index => {{
             ));
         }
 
+        let all_files = if frontmatter.is_some_and(|fm| fm["socialImage"].is_string()) {
+            all_files
+        } else {
+            &[]
+        };
         let og_meta: Value = serde_json::from_str(
             &og(json!([
                 "meta",

@@ -179,7 +179,8 @@ fn index(op: &str, d: &V) -> Option<V> {
         let desc = v["richContent"]
             .as_str()
             .or_else(|| v["description"].as_str())
-            .unwrap_or("undefined");
+            .unwrap_or("undefined")
+            .replace("]]>", "]]]]><![CDATA[>");
         let stamp = date.map_or("Invalid Date".to_owned(), |d| {
             d.format("%a, %d %b %Y %H:%M:%S GMT").to_string()
         });
