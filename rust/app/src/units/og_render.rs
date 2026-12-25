@@ -196,7 +196,8 @@ fn clamp_and_shape(
     }
     let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut candidate = normalized.clone();
-    let mut words: Vec<&str> = normalized.split(' ').collect();
+    let mut kept = normalized.as_str();
+    let mut by_char = false;
 
     loop {
         let mut buf = Buffer::new(font_system, Metrics::new(font_size, line_height));
@@ -211,10 +212,28 @@ fn clamp_and_shape(
 
         if let Some(limit) = max_lines
             && line_count > limit
-            && words.len() > 1
+            && !kept.is_empty()
         {
-            words.pop();
-            candidate = format!("{}...", words.join(" "));
+            if kept.len() == normalized.len() {
+                let glyphs = runs[limit - 1].glyphs;
+                let start = glyphs.iter().map(|g| g.start).min().unwrap_or(0);
+                let end = glyphs.iter().map(|g| g.end).max().unwrap_or(0);
+                let word = normalized[..end].rfind(' ').map_or(0, |i| i + 1);
+                by_char = word <= start && !normalized[end..].starts_with(' ');
+                if by_char {
+                    kept = &normalized[..end];
+                }
+            }
+            kept = match kept.rfind(' ') {
+                Some(space) if !by_char => &kept[..space],
+                _ => {
+                    by_char = true;
+                    kept.char_indices()
+                        .next_back()
+                        .map_or("", |(i, _)| &kept[..i])
+                }
+            };
+            candidate = format!("{}...", kept.trim_end());
             continue;
         }
         return (buf, line_count, max_line_w);
@@ -415,7 +434,7 @@ impl OgCache {
         worker: &mut Option<OgWorker>,
     ) -> io::Result<(Vec<u8>, Option<Fingerprint>)> {
         let mut digest = Sha256::new();
-        digest.update(b"og-v4");
+        digest.update(b"og-v5");
         digest.update(bank.font_hash);
         if let Some(icon) = &card.icon_png {
             digest.update(Sha256::digest(icon));
@@ -786,6 +805,25 @@ fn encode_image(rgba: &[u8], card: &OgCardInput) -> io::Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_titles_stay_within_their_line_limit() {
+        let mut fonts = OgFontBank::from_embedded().worker().font_system;
+        let cjk = "静的サイト生成器の設計".repeat(12);
+        for (text, least) in [
+            (cjk.clone(), 20),
+            (format!("Glint {cjk}"), 20),
+            ("several ordinary words ".repeat(12), 20),
+            ("unbroken".repeat(40), 1),
+        ] {
+            let (buffer, lines, _) =
+                clamp_and_shape(&mut fonts, &text, 64.0, 76.8, 1080.0, Weight::BOLD, Some(2));
+            let shown = buffer.lines[0].text();
+            assert!(lines <= 2, "{lines} lines: {shown}");
+            assert!(shown.chars().count() >= least, "{shown}");
+            assert!(lines == 1 || shown.ends_with("..."), "{shown}");
+        }
+    }
 
     #[test]
     fn renders_og_webp_and_jpeg_cards_at_exact_dimensions() {
