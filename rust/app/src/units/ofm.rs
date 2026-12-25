@@ -1,5 +1,3 @@
-// The CLI runs the OFM addon inside the same single-worker staged build.
-
 #[cfg(test)]
 mod tests {
     use ofm_rs::port::{parse_ofm, visits};

@@ -35,21 +35,21 @@ resvg = { version = "0.45", default-features = false, features = ["raster-images
 wuff = { version = "0.2", default-features = false, features = ["brotli"] }
 cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
 image = { version = "0.25", default-features = false, features = ["webp", "jpeg", "png"] }
-cname-rs = { path = "../cname-rs", default-features = false }
-build-plan-rs = { path = "../build-plan-rs", default-features = false }
-paths-rs = { path = "../paths-rs", default-features = false }
-metadata-rs = { path = "../metadata-rs", default-features = false }
-markdown-rs = { path = "../markdown-rs", default-features = false }
-ast-rs = { path = "../ast-rs", default-features = false }
-ofm-rs = { path = "../ofm-rs", default-features = false }
-hast-rs = { path = "../hast-rs", default-features = false }
-publish-rs = { path = "../publish-rs", default-features = false }
-layout-rs = { path = "../layout-rs", default-features = false }
-navigation-rs = { path = "../navigation-rs", default-features = false }
-latex-rs = { path = "../latex-rs", default-features = false }
-syntax-rs = { path = "../syntax-rs", default-features = false }
-og-rs = { path = "../og-rs", default-features = false }
-dates-rs = { path = "../dates-rs", default-features = false }
+cname-rs = { path = "../cname-rs" }
+build-plan-rs = { path = "../build-plan-rs" }
+paths-rs = { path = "../paths-rs" }
+metadata-rs = { path = "../metadata-rs" }
+markdown-rs = { path = "../markdown-rs" }
+ast-rs = { path = "../ast-rs" }
+ofm-rs = { path = "../ofm-rs" }
+hast-rs = { path = "../hast-rs" }
+publish-rs = { path = "../publish-rs" }
+layout-rs = { path = "../layout-rs" }
+navigation-rs = { path = "../navigation-rs" }
+latex-rs = { path = "../latex-rs" }
+syntax-rs = { path = "../syntax-rs" }
+og-rs = { path = "../og-rs" }
+dates-rs = { path = "../dates-rs" }
 irosashi = { version = "=0.4.0", default-features = false }
 miniz_oxide = "0.8"
 mimalloc = "0.1"
