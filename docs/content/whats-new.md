@@ -4,6 +4,21 @@ description: Recent Glint changes and live examples from the documentation.
 publish: true
 ---
 
+## v0.1.12 · Large vaults and polished Bases
+
+This release makes sites with thousands of notes lighter to browse.
+
+- **Search and Explorer.** Pages load a small index, and the full note text downloads when a reader first searches. Press `/` to open [[search-explorer-graph|Search]]. Explorer renders folders as readers open them.
+- **Bases.** Tables, cards, boards, and maps have a cleaner look. Click a map pin to open its card, then follow the card to the note. Hold `Ctrl` or `Cmd` over a card to preview its note.
+- **Graph and backlinks.** Notes that appear in a Base no longer count as links from that Base, as in Obsidian.
+- **Canvas and Excalidraw.** Canvas edge labels sit on their lines. Highlighter strokes fade evenly, and presentations move smoothly between frames.
+
+If you customized your site, check these changes:
+
+- Eject `search` and `encrypted-pages` again if you ejected them before.
+- `fetchData` no longer includes note text. Custom scripts that need it must fetch `static/contentIndex.json`.
+- Style `.canvas-edge-label` with `color` instead of `fill`.
+
 ## v0.1.11 · Publish Excalidraw drawings
 
 Enable `obsidian-plugin-excalidraw` to publish local drawings as interactive SVG views. Readers can pan, zoom, follow links to individual elements, and present frames. Glint builds the drawing offline. The browser loads eligible YouTube and website embeds when readers open the drawing. See [[excalidraw|Excalidraw viewer preview]].
