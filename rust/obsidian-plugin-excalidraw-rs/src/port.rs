@@ -3733,10 +3733,12 @@ pub fn render_with_fonts(
             " class=\"drawing-vector\""
         };
         // Overlapping strokes and fills fade separately, as in upstream exports.
+        // An outlined pen stroke, such as the highlighter, fades as one shape.
         // Frames never fade themselves, only their children.
+        let outlined = kind == "freedraw" && custom["strokeOptions"]["hasOutline"] == true;
         let fade = if opacity == 1. || matches!(kind, "frame" | "magicframe") {
             String::new()
-        } else if drawn {
+        } else if drawn && !outlined {
             format!(r#" stroke-opacity="{opacity}" fill-opacity="{opacity}""#)
         } else {
             format!(r#" opacity="{opacity}""#)
@@ -4043,7 +4045,7 @@ pub fn render_with_fonts(
                 paint_fill(&mut svg, &behind, base, paint.style, sw)?;
                 let path = sketch::ink(el, points)?;
                 let mut inside = String::new();
-                if custom["strokeOptions"]["hasOutline"] == true {
+                if outlined {
                     let width =
                         sw * num(&custom["strokeOptions"]["outlineWidth"], 1.).clamp(0., 100.);
                     write!(svg,r#"<path d="{path}" fill="none" stroke-width="{width}" stroke-dasharray="none" stroke-linecap="butt"/>"#).unwrap();
@@ -5231,6 +5233,23 @@ mod tests {
         // The label follows its container and the frame fades its own child.
         assert!(svg.find("\"caption\"") > svg.find("\"triangle\""));
         assert!(svg.contains(r#"stroke-opacity="0.3" fill-opacity="0.3""#));
+    }
+
+    #[test]
+    fn outlined_pen_strokes_fade_as_one_shape() {
+        let svg = |outlined: bool| {
+            let scene = serde_json::json!({"elements":[{
+                "id":"pen","type":"freedraw","x":0,"y":0,"width":40,"height":20,
+                "strokeColor":"#a5d8ff","backgroundColor":"#a5d8ff","strokeWidth":2,"opacity":60,
+                "points":[[0,0],[20,10],[40,20]],"pressures":[],"simulatePressure":true,
+                "customData":{"strokeOptions":{"hasOutline":outlined,"outlineWidth":4}}
+            }]});
+            render(&scene, |_| None).unwrap().svg
+        };
+        let highlighter = svg(true);
+        assert!(highlighter.contains(r#" opacity="0.6""#));
+        assert!(!highlighter.contains("stroke-opacity"));
+        assert!(svg(false).contains(r#"stroke-opacity="0.6" fill-opacity="0.6""#));
     }
 
     #[test]
