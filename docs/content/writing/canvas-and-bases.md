@@ -117,7 +117,7 @@ views:
 
 ### Map views and coordinates
 
-In Glint themes, a `map` view plots notes with valid latitude and longitude pairs (`latitude` between `-90` and `90`, `longitude` between `-180` and `180`). Hovering a pin opens the page preview popover (when `enablePopovers` is enabled) and clicking a pin opens the note.
+In Glint themes, a `map` view plots notes with valid latitude and longitude pairs (`latitude` between `-90` and `90`, `longitude` between `-180` and `180`). Hovering a pin opens the page preview popover (when `enablePopovers` is enabled). Clicking a pin opens a card with a link to the note and the properties listed in the view's `order`, or the note's `description` when the view has no `order`. Hold Ctrl or Cmd while clicking to open the note in a new tab.
 
 The live example below combines four notes stored in `writing/places/` that each use a different coordinate format (`"lat, lng"` text, a YAML string list, a numeric array, and the fallback `location` property) into one Base, or [[writing/places.base|open Places as a standalone Base]]:
 

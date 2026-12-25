@@ -3675,6 +3675,7 @@ fn render_map_view(
     entries: &[ResolvedEntry],
     total: usize,
     view: &BasesView,
+    data: &BasesData,
     ctx: &BasesRenderContext<'_>,
     inline: bool,
 ) -> String {
@@ -3716,6 +3717,17 @@ fn render_map_view(
         .filter(|s| !s.trim().is_empty())
         .unwrap_or("note.color");
 
+    let card_cols: Vec<&str> = match view.order.as_deref() {
+        Some(order) if !order.is_empty() => order
+            .iter()
+            .map(String::as_str)
+            .filter(|col| {
+                !["file.name", "note.title", "title", icon_prop, color_prop].contains(col)
+            })
+            .collect(),
+        _ => vec!["note.description"],
+    };
+
     let mut links_html = String::new();
     let mut pin_count = 0usize;
     for e in entries {
@@ -3737,9 +3749,24 @@ fn render_map_view(
             .unwrap_or_default();
         let esc_label = html_escape(label);
         let esc_slug = html_escape(&e.slug);
+        let mut rows = String::new();
+        for col in &card_cols {
+            let value = resolve_entry_col(col, e);
+            if !is_empty_val(&value) {
+                let _ = write!(
+                    rows,
+                    r#"<div><dt>{}</dt><dd>{}</dd></div>"#,
+                    html_escape(&get_column_label(col, data)),
+                    render_cell_value(value, ctx, Some(col))
+                );
+            }
+        }
+        if !rows.is_empty() {
+            rows = format!("<dl>{rows}</dl>");
+        }
         let _ = write!(
             links_html,
-            r#"<li data-base-item="{esc_slug}"><a href="{}" class="internal bases-map-pin-link" data-slug="{esc_slug}" data-lat="{lat}" data-lng="{lng}"{icon_attr}{color_attr} aria-label="{esc_label}" title="{esc_label}">{esc_label}</a></li>"#,
+            r#"<li data-base-item="{esc_slug}"><a href="{}" class="internal bases-map-pin-link" data-slug="{esc_slug}" data-lat="{lat}" data-lng="{lng}"{icon_attr}{color_attr} aria-label="{esc_label}" title="{esc_label}">{esc_label}</a><div class="bases-map-card" hidden><a href="{0}" class="internal bases-map-card-title" data-slug="{esc_slug}">{esc_label}</a>{rows}</div></li>"#,
             html_escape(&href),
         );
     }
@@ -3843,7 +3870,17 @@ fn render_bases_toolbar(
     data: &BasesData,
 ) -> String {
     let shown = entries.len();
-    let count = if shown == total {
+    let pins = if view.view_type == "map" {
+        entries
+            .iter()
+            .filter(|entry| resolve_map_coordinates(view, entry).is_some())
+            .count()
+    } else {
+        total
+    };
+    let count = if pins < total {
+        format!("{pins} of {total} on the map")
+    } else if shown == total {
         format!("{shown} {}", if shown == 1 { "result" } else { "results" })
     } else {
         format!("{shown} of {total} results")
@@ -4004,7 +4041,7 @@ fn render_views(
                 "gallery" => render_gallery_view(&entries, total, v, ctx),
                 "board" | "kanban" => render_board_view(&entries, total, v, data, ctx),
                 "map" if ctx.glint => {
-                    render_map_view(&entries, total, v, ctx, inline_prefix.is_some())
+                    render_map_view(&entries, total, v, data, ctx, inline_prefix.is_some())
                 }
                 other => format!(
                     r#"<div class="bases-empty">Unknown view type: {}</div>"#,
@@ -4415,6 +4452,8 @@ views:
         assert!(page_html.contains(r#"data-icon="coffee""#));
         assert!(page_html.contains(r#"data-color="var(--color-blue)""#));
         assert!(!page_html.contains(r#"data-slug="places/invalid""#));
+        assert!(page_html.contains(" on the map</span>"));
+        assert!(page_html.contains(r#"<div class="bases-map-card" hidden>"#));
         assert!(page_html.contains(r#"data-slug="places/unsafe-attrs""#));
         assert!(!page_html.contains("bad icon!"));
         assert!(!page_html.contains("url(x)"));

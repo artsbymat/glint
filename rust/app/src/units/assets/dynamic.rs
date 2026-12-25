@@ -467,6 +467,13 @@ fn minify_css(css: &str) -> String {
             continue;
         }
         if matches!(b[i], b'{' | b'}' | b':' | b';' | b',' | b')') {
+            // `a :is(b)` selects descendants of `a`, unlike `a:is(b)`.
+            if pending_space
+                && b[i] == b':'
+                && css[i..].find(['{', '}', ';']).map(|n| b[i + n]) == Some(b'{')
+            {
+                out.push(' ');
+            }
             pending_space = false;
             if b[i] == b'}' && out.ends_with(';') {
                 out.pop();
@@ -1532,6 +1539,14 @@ mod tests {
             std::str::from_utf8(embedded::lookup(embedded::PACKED_ASSETS, index_css_key).unwrap())
                 .unwrap();
         (packed_css, manifest)
+    }
+
+    #[test]
+    fn minify_keeps_the_descendant_space_before_a_pseudo_class() {
+        assert_eq!(
+            minify_css(".a :is(.b, .c) td { color : red; }\n.a:hover { top : 0 }"),
+            ".a :is(.b,.c) td{color:red}.a:hover{top:0}"
+        );
     }
 
     #[test]

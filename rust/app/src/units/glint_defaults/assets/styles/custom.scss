@@ -845,7 +845,66 @@ pre > .clipboard-button:hover {
     align-items: center;
     justify-content: center;
     padding: 0;
-    color: #1f2937;
+    color: var(--dark);
+  }
+
+  .bases-map .maplibregl-ctrl-group {
+    overflow: hidden;
+    background: var(--light);
+    border: 1px solid var(--lightgray);
+    border-radius: 8px;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 14%);
+
+    button { background-color: transparent; }
+    button + button { border-top: 1px solid var(--lightgray); }
+    button:not(:disabled):hover { background-color: var(--lightgray); }
+  }
+
+  .bases-map .maplibregl-ctrl.maplibregl-ctrl-attrib {
+    color: var(--darkgray);
+    background: color-mix(in srgb, var(--light) 85%, transparent);
+
+    a { color: inherit; font-weight: 400; }
+  }
+
+  .bases-map .maplibregl-popup-content {
+    padding: 0.7rem 0.85rem;
+    color: var(--darkgray);
+    background: var(--light);
+    border: 1px solid var(--lightgray);
+    border-radius: 10px;
+    box-shadow: 0 6px 20px rgb(0 0 0 / 22%);
+    font: 0.875rem/1.45 var(--bodyFont);
+  }
+
+  .bases-map .maplibregl-popup-tip { display: none; }
+
+  .bases-map .maplibregl-popup-close-button {
+    top: 4px;
+    right: 4px;
+    width: 24px;
+    height: 24px;
+    color: var(--gray);
+    border-radius: 6px;
+    font-size: 1.1rem;
+    line-height: 1;
+
+    &:hover { color: var(--dark); background: var(--lightgray); }
+  }
+
+  .bases-map-card {
+    overflow-wrap: anywhere;
+
+    dl { display: grid; gap: 0.35rem; margin: 0.4rem 0 0; }
+    dt { color: var(--gray); font-size: 0.75rem; font-weight: 400; }
+    dd { margin: 0; }
+  }
+
+  .bases-map-card-title {
+    display: inline-block;
+    padding-inline-end: 1.25rem;
+    font-size: 1rem;
+    font-weight: 600;
   }
 
   @media (max-width: 600px) {
@@ -853,6 +912,10 @@ pre > .clipboard-button:hover {
       grid-template-columns: repeat(min(var(--gallery-columns, 3), 2), minmax(0, 1fr));
     }
   }
+}
+
+:root[saved-theme="dark"] .bases-map :is(.maplibregl-ctrl-icon, .maplibregl-ctrl-attrib-button) {
+  filter: invert(1);
 }
 
 /* A standalone map shares the Canvas frame but keeps the Bases view controls. */

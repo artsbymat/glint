@@ -150,7 +150,53 @@ function buildRasterStyle(tiles) {
   };
 }
 
-function resolveMapStyle(cfg, theme) {
+function readColor(name) {
+  const context = document.createElement("canvas").getContext("2d");
+  context.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  context.fillRect(0, 0, 1, 1);
+  return Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3));
+}
+
+function tintDarkStyle(style) {
+  const [paper, accent, gray, ink] = ["--light", "--secondary", "--gray", "--darkgray"].map(readColor);
+  const blend = (color, amount) =>
+    `rgb(${paper.map((value, i) => Math.round(value + (color[i] - value) * amount)).join(",")})`;
+  const fills = { water: blend(accent, 0.16), landcover: blend(gray, 0.08), landuse: blend(gray, 0.05), building: blend(gray, 0.1) };
+  const lines = { water: fills.water, waterway: fills.water, boundary: blend(gray, 0.55) };
+  const layers = style.layers.map((layer) => {
+    const source = layer["source-layer"];
+    const paint = { ...layer.paint };
+    if (layer.type === "background") paint["background-color"] = blend(paper, 0);
+    if (layer.type === "fill") {
+      paint["fill-color"] = fills[source] ?? blend(paper, 0);
+      if (paint["fill-outline-color"]) paint["fill-outline-color"] = blend(gray, 0.2);
+    }
+    if (layer.type === "line") {
+      const road = /motorway|major/.test(layer.id) ? 0.42 : 0.24;
+      paint["line-color"] = lines[source] ?? blend(gray, /dashline|pier/.test(layer.id) ? 0 : road);
+    }
+    if (layer.type === "symbol") {
+      paint["text-color"] = blend(ink, source === "place" ? 0.85 : 0.6);
+      paint["text-halo-color"] = blend(paper, 0);
+    }
+    return { ...layer, paint };
+  });
+  return { ...style, layers };
+}
+
+let darkStyle;
+function loadDarkStyle() {
+  darkStyle ??= fetch(OPENFREEMAP_DARK).then((response) => {
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+  });
+  return darkStyle.then(tintDarkStyle).catch(() => {
+    darkStyle = undefined;
+    return OPENFREEMAP_DARK;
+  });
+}
+
+async function resolveMapStyle(cfg, theme) {
   const custom = theme === "dark" ? cfg.mapTilesDark || cfg.mapTiles : cfg.mapTiles;
   if (Array.isArray(custom) && custom.length > 0) {
     if (custom.some((url) => url.includes("{z}") && url.includes("{x}") && url.includes("{y}"))) {
@@ -158,7 +204,7 @@ function resolveMapStyle(cfg, theme) {
     }
     return custom[0];
   }
-  return theme === "dark" ? OPENFREEMAP_DARK : OPENFREEMAP_LIGHT;
+  return theme === "dark" ? loadDarkStyle() : OPENFREEMAP_LIGHT;
 }
 
 function computePinOffsets(pins) {
@@ -187,7 +233,7 @@ function computePinOffsets(pins) {
   return offsets;
 }
 
-function upgradePinElement(linkEl) {
+function upgradePinElement(linkEl, onOpen) {
   const text = linkEl.textContent || "";
   linkEl.textContent = "";
   const sr = document.createElement("span");
@@ -216,10 +262,12 @@ function upgradePinElement(linkEl) {
     }
   });
   linkEl.addEventListener("click", (e) => {
-    if (dragged) {
+    const newTab = e.ctrlKey || e.metaKey || e.shiftKey;
+    if (dragged || !newTab) {
       e.preventDefault();
       e.stopPropagation();
     }
+    if (!dragged && !newTab) onOpen();
     dragged = false;
     downPos = null;
   });
@@ -266,6 +314,34 @@ function applyInitialCamera(map, maplibregl, cfg, pins, animate) {
     center: [0, 20],
     zoom: typeof cfg.defaultZoom === "number" ? cfg.defaultZoom : 1.5,
   });
+}
+
+function fitPins(map, maplibregl, cfg, pins) {
+  if (pins.length === 0) {
+    applyInitialCamera(map, maplibregl, cfg, pins, true);
+    return;
+  }
+  const bounds = new maplibregl.LngLatBounds();
+  for (const pin of pins) bounds.extend([pin.lng, pin.lat]);
+  map.fitBounds(bounds, { padding: 48, maxZoom: 15, duration: 600 });
+}
+
+function openPinCard(map, maplibregl, pin) {
+  closeActivePopovers();
+  map._glintCard?.remove();
+  pin.card.hidden = false;
+  const card = new maplibregl.Popup({ offset: 22, maxWidth: "280px", focusAfterOpen: false })
+    .setLngLat([pin.lng, pin.lat])
+    .setDOMContent(pin.card)
+    .addTo(map);
+  map._glintCard = card;
+  card.getElement().addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    e.stopPropagation();
+    card.remove();
+    pin.el.focus({ preventScroll: true });
+  });
+  pin.card.querySelector("a").focus({ preventScroll: true });
 }
 
 function makeFitControl(onFit) {
@@ -324,14 +400,16 @@ async function initMapElement(mapEl) {
   const pins = Array.from(mapEl.querySelectorAll(".bases-map-pin-link"))
     .map((el) => ({
       el,
+      card: el.nextElementSibling,
       lat: Number(el.dataset.lat),
       lng: Number(el.dataset.lng),
     }))
     .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
 
   let maplibregl;
+  let style;
   try {
-    maplibregl = await loadMaplibre();
+    [maplibregl, style] = await Promise.all([loadMaplibre(), resolveMapStyle(cfg, currentTheme())]);
   } catch {
     if (mapEl.isConnected) activateFallback(mapEl);
     return;
@@ -342,7 +420,7 @@ async function initMapElement(mapEl) {
   try {
     const options = {
       container: canvasEl,
-      style: resolveMapStyle(cfg, currentTheme()),
+      style,
       center: [0, 20],
       zoom: 1.5,
       attributionControl: true,
@@ -361,7 +439,7 @@ async function initMapElement(mapEl) {
 
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
   map.addControl(
-    makeFitControl(() => applyInitialCamera(map, maplibregl, cfg, pins, true)),
+    makeFitControl(() => fitPins(map, maplibregl, cfg, pins)),
     "top-right",
   );
 
@@ -369,7 +447,8 @@ async function initMapElement(mapEl) {
 
   const offsets = computePinOffsets(pins);
   for (const pin of pins) {
-    upgradePinElement(pin.el);
+    const label = pin.el.getAttribute("aria-label");
+    upgradePinElement(pin.el, () => openPinCard(map, maplibregl, pin));
     new maplibregl.Marker({
       element: pin.el,
       anchor: "center",
@@ -377,15 +456,19 @@ async function initMapElement(mapEl) {
     })
       .setLngLat([pin.lng, pin.lat])
       .addTo(map);
+    // MapLibre replaces the label with a generic "Map marker".
+    pin.el.setAttribute("aria-label", label);
   }
 
   map.on("movestart", closeActivePopovers);
   map.on("zoomstart", closeActivePopovers);
 
-  const onThemeChange = (e) => {
-    const nextTheme = e?.detail?.theme || currentTheme();
+  const onThemeChange = async () => {
+    const theme = currentTheme();
+    const nextStyle = await resolveMapStyle(cfg, theme);
+    if (mapEl._glintMap !== map || theme !== currentTheme()) return;
     try {
-      map.setStyle(resolveMapStyle(cfg, nextTheme));
+      map.setStyle(nextStyle);
     } catch {
       // Ignore style swap errors on detached maps.
     }
