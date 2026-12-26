@@ -4,6 +4,17 @@ description: Recent Glint changes and live examples from the documentation.
 publish: true
 ---
 
+## v0.1.13 · Windows fixes
+
+This release fixes sites built on Windows.
+
+- **Links and pages.** Links to notes inside folders resolve. Notes with capital letters in their path keep their page instead of redirecting to themselves.
+- **Incremental builds.** `--cache-dir` works for sites that emit a `CNAME` file. See [[incremental-builds|Incremental builds]].
+- **Git dates.** Modified dates come from Git history instead of the file on disk.
+- **Code blocks.** Notes with Windows line endings get the same syntax colors as other notes. This fix applies on every platform.
+
+A site built on Windows or macOS no longer includes redirects that differ from a page only in capital letters. Build on Linux if you rely on those URLs.
+
 ## v0.1.12 · Large vaults and polished Bases
 
 This release makes sites with thousands of notes lighter to browse.
