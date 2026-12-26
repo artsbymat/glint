@@ -4,6 +4,19 @@ description: Recent Glint changes and live examples from the documentation.
 publish: true
 ---
 
+## v0.1.14 · Note properties
+
+The properties panel now follows its options in `glint.config.yaml`. See [[navigation-and-reading|Navigation and reading]].
+
+- **Show every property.** Set `includeAll: true` under `plugins.note-properties`. Use `includedProperties` and `excludedProperties` to choose fields.
+- **Formatted values.** Dates, numbers, checkboxes, web addresses, and `[[wikilinks]]` are formatted by type.
+- **Passwords.** The panel never shows the password field. A protected page lists only its tags and aliases.
+
+Sites that do not set these options keep the same fields. Before you upgrade, check these changes:
+
+- `hidePropertiesView: true` now hides the panel. Earlier versions ignored it.
+- A `note-properties` option with the wrong type stops the build with an error.
+
 ## v0.1.13 · Windows fixes
 
 This release fixes sites built on Windows.
