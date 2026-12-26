@@ -19,9 +19,9 @@ Folder and tag pages can also show an outline alongside their note listings. See
 
 ## Note properties panel (`note-properties`)
 
-`note-properties` displays custom frontmatter fields above the note. It supports links, tags, dates, lists, booleans, and numbers.
+`note-properties` shows frontmatter fields above the note. By default it lists `description`, `tags`, and `aliases`.
 
-Useful options in `glint.config.yaml`:
+To show every field, set `includeAll` in `glint.config.yaml`:
 
 ```yaml
 plugins:
@@ -29,11 +29,19 @@ plugins:
     includeAll: true
     excludedProperties:
       - publish
-      - draft
-    hidePropertiesView: false
+      - permalink
 ```
 
-Readers or authors can also hide or collapse the panel on a single note via `quartz-properties: false` or `quartz-properties-collapse: true`.
+| Option | Default | What it does |
+| :----- | :------ | :----------- |
+| `includeAll` | `false` | Shows every field in the note, after the ones in `includedProperties`. |
+| `includedProperties` | `[description, tags, aliases]` | Fields to show, in this order. |
+| `excludedProperties` | `[]` | Fields to hide. This wins over the other two options. |
+| `hidePropertiesView` | `false` | Hides the panel on every note unless the note sets `quartz-properties: true`. |
+
+Dates, numbers, checkboxes, lists, web addresses, and `[[wikilinks]]` are formatted by type. The panel never shows `password` or the `passwordField` set for `encrypted-pages`. A protected page lists only its tags and aliases.
+
+Authors can also hide or collapse the panel on a single note via `quartz-properties: false` or `quartz-properties-collapse: true`.
 
 ## Recent notes (`recent-notes`)
 

@@ -2853,3 +2853,116 @@ fn drawing_alias_listings_and_social_override() {
     );
     assert!(index.get("atlas").is_none());
 }
+
+#[test]
+fn note_properties_follow_their_options() {
+    let p = Project::new("note-properties");
+    let config = |options: &str| {
+        p.write(
+            "glint.config.yaml",
+            &format!(
+                "configuration:\n  pageTitle: Properties\n  baseUrl: example.com\nplugins:\n  encrypted-pages: true\n  og-image: false\n  note-properties:\n    enabled: true\n{options}"
+            ),
+        );
+    };
+    let keys = |page: &str| -> Vec<String> {
+        p.read(page)
+            .split(r#"data-property-key=""#)
+            .skip(1)
+            .map(|part| part.split('"').next().unwrap().to_owned())
+            .collect()
+    };
+    p.write(
+        "content/index.md",
+        concat!(
+            "---\nrating: 5\ndescription: Hello\ntrip_date: 2025-04-03\nstart: 2025-04-03T09:30:00\nfeatured: true\n",
+            "related:\n  - \"[[Other|A <b>note</b>]]\"\n  - \"[[Absent]]\"\nsite: https://example.org/a?b=1&c=2\n",
+            "cover: x.png\nempty:\ntext: \"<script>\"\nquartz-properties-collapse: false\n---\nBody\n",
+        ),
+    );
+    p.write("content/Other.md", "Other note\n");
+    p.write(
+        "content/Locked.md",
+        "---\npassword: secret-word\nbudget: 900\ntags: [trip]\n---\nHidden\n",
+    );
+
+    config("");
+    p.run("build");
+    assert_eq!(keys("public/index.html"), ["description"]);
+
+    config("    includeAll: true\n    excludedProperties: [cover]\n");
+    p.run("build");
+    assert_eq!(
+        keys("public/index.html"),
+        [
+            "description",
+            "rating",
+            "trip_date",
+            "start",
+            "featured",
+            "related",
+            "site",
+            "empty",
+            "text"
+        ]
+    );
+    let html = p.read("public/index.html");
+    for expected in [
+        r#"<span class="note-properties-number">5</span>"#,
+        r#"<time datetime="2025-04-03">"#,
+        r#"<time datetime="2025-04-03T09:30:00">"#,
+        r#"aria-label="featured" disabled checked>"#,
+        r#"class="internal internal-link note-properties-link" data-slug="other">A &lt;b&gt;note&lt;/b&gt;</a>"#,
+        r#"note-properties-link broken" data-slug="absent">Absent</a>"#,
+        r#"<a href="https://example.org/a?b=1&amp;c=2" class="external"#,
+        r#"<span class="note-properties-text">&lt;script&gt;</span>"#,
+    ] {
+        assert!(html.contains(expected), "missing {expected}");
+    }
+    // A protected page shows only its tags, and never the password.
+    assert_eq!(keys("public/locked.html"), ["tags"]);
+    assert!(!p.read("public/locked.html").contains("secret-word"));
+
+    // The same page comes out of a restored cache after another note changes.
+    p.run("build --cache-dir .cache");
+    p.write("content/Other.md", "Changed note\n");
+    p.run("build --cache-dir .cache");
+    assert_eq!(p.read("public/index.html"), html);
+
+    config("    includedProperties: [rating, password]\n");
+    p.run("build");
+    assert_eq!(keys("public/index.html"), ["rating"]);
+    assert!(keys("public/locked.html").is_empty());
+
+    config("    includeAll: true\n    hidePropertiesView: true\n");
+    p.run("build");
+    assert!(keys("public/index.html").is_empty());
+
+    config("    includeAll: 'yes'\n");
+    assert!(
+        p.fails("build")
+            .contains("plugins.note-properties.includeAll must be true or false")
+    );
+    config("    excludedProperties: cover\n");
+    assert!(
+        p.fails("build")
+            .contains("plugins.note-properties.excludedProperties must be a list")
+    );
+}
+
+#[test]
+fn passwords_stay_out_of_properties_when_encryption_is_off() {
+    let p = Project::new("note-properties-password");
+    p.write(
+        "glint.config.yaml",
+        "configuration:\n  pageTitle: Properties\n  baseUrl: example.com\nplugins:\n  encrypted-pages:\n    enabled: false\n    passwordField: passcode\n  og-image: false\n  note-properties:\n    includeAll: true\n",
+    );
+    p.write(
+        "content/index.md",
+        "---\npassword: secret-word\npasscode: secret-word\nrating: 5\n---\nBody\n",
+    );
+    p.run("build");
+    let html = p.read("public/index.html");
+    assert!(html.contains(r#"data-property-key="rating""#));
+    assert!(!html.contains("secret-word"));
+}

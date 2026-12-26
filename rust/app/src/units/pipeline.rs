@@ -27,6 +27,7 @@ pub struct PipelineConfig {
     pub raw_config: Value,
     pub(super) build_hooks: super::build_hooks::BuildHooks,
     pub(super) markup: super::markup::Markup,
+    pub(super) note_properties: super::pipeline_emit::properties::PropertyOptions,
     pub hide_drafts: bool,
     pub reload_script: Option<String>,
     pub(crate) encrypted_toc: bool,
@@ -405,6 +406,14 @@ impl PipelineConfig {
                     .and_then(|p| p["options"]["publish"].as_bool())
             }) != Some(true);
 
+        // Read before disabled plugins are dropped, to learn a custom password field.
+        let note_properties = super::pipeline_emit::properties::PropertyOptions::load(&config)
+            .map_err(|err| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("{}: {err}", config_path.display()),
+                )
+            })?;
         if let Some(entries) = config["plugins"].as_array_mut() {
             entries.retain(|entry| entry["enabled"] == true);
         }
@@ -459,6 +468,7 @@ impl PipelineConfig {
         };
 
         Ok(Self {
+            note_properties,
             hide_drafts,
             base_url,
             url_scheme: url.scheme().to_string(),

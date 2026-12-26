@@ -4,6 +4,7 @@ mod excalidraw;
 mod image_assets;
 mod parallel;
 mod preview;
+pub(super) mod properties;
 pub(crate) use preview::Preview;
 pub(crate) mod cache;
 mod short;
@@ -25,7 +26,9 @@ use super::multilingual::{Multilingual, route};
 pub(crate) use super::og_render::OgCache;
 use super::og_render::{OgCardInput, OgFontBank, OgImageFormat, Template};
 use super::pipeline::PipelineConfig;
-use super::pipeline_md::{TocEntry, hast_to_html, transform_markdown_document_with_options};
+use super::pipeline_md::{
+    PropertyLink, TocEntry, hast_to_html, transform_markdown_document_with_options,
+};
 use super::pipeline_meta::{
     LanguageLinks, ParsedDocMeta, SlugGraph, build_slug_graph_with_languages, parse_doc_metadata,
 };
@@ -92,6 +95,8 @@ pub struct SiteDoc {
     pub is_folder_or_tag_virtual: bool,
     pub bases_blocks: Vec<String>,
     pub bases_raw_props: Map<String, Value>,
+    #[serde(default)]
+    property_links: HashMap<String, PropertyLink>,
     pub bases_file_tags: Vec<String>,
     pub bases_embeds: Vec<String>,
     pub size_bytes: Option<u64>,
@@ -1037,7 +1042,12 @@ fn resolve_bases_blocks_in_docs(
             created_ms: Some(doc.created_ms),
             modified_ms: Some(doc.modified_ms),
             size: doc.size_bytes,
-            raw_properties: std::mem::take(&mut doc.bases_raw_props),
+            // The properties panel reads them again while rendering.
+            raw_properties: if cfg.note_properties.needs_source() {
+                doc.bases_raw_props.clone()
+            } else {
+                std::mem::take(&mut doc.bases_raw_props)
+            },
             unlisted: doc.unlisted,
             is_base_file: base.is_some(),
             is_attachment: false,
@@ -1355,197 +1365,6 @@ impl<'a> RenderIndex<'a> {
             recent: recent.map(|opts| widgets::Recent::new(docs, opts)),
         }
     }
-}
-
-fn note_properties_vnode(
-    doc: &SiteDoc,
-    index: &RenderIndex<'_>,
-    glint_design: bool,
-    prefix: &str,
-    heading_label: &str,
-) -> Option<Value> {
-    if doc.is_folder_or_tag_virtual || doc.relative_path.is_none() {
-        return None;
-    }
-    let show_override = doc
-        .frontmatter
-        .get("quartz-properties")
-        .or_else(|| doc.frontmatter.get("quartzProperties"))
-        .and_then(|v| match v {
-            Value::Bool(b) => Some(*b),
-            Value::String(s) if s.eq_ignore_ascii_case("true") => Some(true),
-            Value::String(s) if s.eq_ignore_ascii_case("false") => Some(false),
-            _ => None,
-        });
-    if show_override == Some(false) {
-        return None;
-    }
-    let collapsed = doc
-        .frontmatter
-        .get("quartz-properties-collapse")
-        .or_else(|| doc.frontmatter.get("quartzPropertiesCollapse"))
-        .and_then(|v| match v {
-            Value::Bool(b) => Some(*b),
-            Value::String(s) if s.eq_ignore_ascii_case("true") => Some(true),
-            Value::String(s) if s.eq_ignore_ascii_case("false") => Some(false),
-            _ => None,
-        })
-        .unwrap_or(false);
-
-    let included = ["description", "tags", "aliases"];
-    let entries: Vec<(&str, &Value)> = included
-        .iter()
-        .filter_map(|&k| doc.frontmatter.get(k).map(|v| (k, v)))
-        .collect();
-    if entries.is_empty() {
-        return None;
-    }
-
-    let mut rows_html = String::new();
-    for (key, value) in &entries {
-        let ptype = match *key {
-            "tags" => "tags",
-            "aliases" => "aliases",
-            _ if value.is_array() => "multitext",
-            _ if value.is_boolean() => "checkbox",
-            _ if value.is_number() => "number",
-            _ => "text",
-        };
-        let (icon_name, icon_svg) = match ptype {
-            "tags" => (
-                "tags",
-                r#"<path d='M13.172 2a2 2 0 0 1 1.414.586l6.71 6.71a2.4 2.4 0 0 1 0 3.408l-4.592 4.592a2.4 2.4 0 0 1-3.408 0l-6.71-6.71A2 2 0 0 1 6 9.172V3a1 1 0 0 1 1-1z'/><path d='M2 7v6.172a2 2 0 0 0 .586 1.414l6.71 6.71a2.4 2.4 0 0 0 3.191.193'/><circle cx='10.5' cy='6.5' r='.5' fill='currentColor'/>"#,
-            ),
-            "aliases" => (
-                "forward",
-                r#"<path d='m15 17 5-5-5-5'/><path d='M4 18v-2a4 4 0 0 1 4-4h12'/>"#,
-            ),
-            _ => (
-                "text",
-                r#"<path d='M21 5H3'/><path d='M15 12H3'/><path d='M17 19H3'/>"#,
-            ),
-        };
-
-        let val_html = if value.is_null() || value.as_array().is_some_and(Vec::is_empty) {
-            r#"<div class="metadata-input-longtext"><span class="note-properties-empty">—</span></div>"#.to_string()
-        } else if ptype == "tags" {
-            let items: Vec<String> = match value {
-                Value::Array(arr) => arr
-                    .iter()
-                    .map(|v| {
-                        v.as_str()
-                            .map(str::to_string)
-                            .unwrap_or_else(|| v.to_string())
-                    })
-                    .collect(),
-                Value::String(s) => vec![s.clone()],
-                other => vec![other.to_string()],
-            };
-            let mut pills =
-                String::from(r#"<div class="multi-select-container note-properties-list">"#);
-            for tag in items {
-                let page_slug = tag_page_for(index, &tag, prefix);
-                let esc = html_escape(&tag);
-                if let Some(target) = page_slug {
-                    let href = resolve_relative(
-                        doc.slug.clone(),
-                        simplify_slug(target.to_string()).unwrap_or_else(|_| target.to_string()),
-                    )
-                    .unwrap_or_else(|_| target.to_string());
-                    let _ = write!(
-                        pills,
-                        r#"<div class="multi-select-pill"><div class="multi-select-pill-content"><a href="{href}" class="internal tag-link note-properties-tag">{esc}</a></div></div>"#
-                    );
-                } else {
-                    let _ = write!(
-                        pills,
-                        r#"<div class="multi-select-pill"><div class="multi-select-pill-content"><span class="tag-link note-properties-tag">{esc}</span></div></div>"#
-                    );
-                }
-            }
-            pills.push_str("</div>");
-            pills
-        } else if ptype == "aliases" || ptype == "multitext" {
-            let items: Vec<&Value> = match value {
-                Value::Array(arr) => arr.iter().collect(),
-                other => vec![other],
-            };
-            let mut pills =
-                String::from(r#"<div class="multi-select-container note-properties-list">"#);
-            for item in items {
-                let inner = match item {
-                    Value::String(s) => format!(
-                        r#"<span class="note-properties-text">{}</span>"#,
-                        html_escape(s)
-                    ),
-                    Value::Number(n) => {
-                        format!(r#"<span class="note-properties-number">{n}</span>"#)
-                    }
-                    Value::Bool(b) => format!(r#"<span class="note-properties-text">{b}</span>"#),
-                    _ => format!(
-                        r#"<span class="note-properties-text">{}</span>"#,
-                        html_escape(&item.to_string())
-                    ),
-                };
-                let _ = write!(
-                    pills,
-                    r#"<div class="multi-select-pill"><div class="multi-select-pill-content">{inner}</div></div>"#
-                );
-            }
-            pills.push_str("</div>");
-            pills
-        } else {
-            let s = value
-                .as_str()
-                .map(str::to_string)
-                .unwrap_or_else(|| value.to_string());
-            format!(
-                r#"<div class="metadata-input-longtext"><span class="note-properties-text">{}</span></div>"#,
-                html_escape(&s)
-            )
-        };
-
-        let _ = write!(
-            rows_html,
-            r#"<div class="note-properties-row metadata-property" data-property-key="{key}"><div class="note-properties-key metadata-property-key"><span class="metadata-property-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="svg-icon lucide-{icon_name}">{icon_svg}</svg></span><span class="metadata-property-key-input">{key}</span></div><div class="note-properties-value metadata-property-value" data-property-type="{ptype}">{val_html}</div></div>"#
-        );
-    }
-
-    let cls = if collapsed {
-        "note-properties metadata-container is-collapsed"
-    } else {
-        "note-properties metadata-container"
-    };
-    let count = entries.len();
-    let heading_label = html_escape(heading_label);
-    let heading = if glint_design {
-        format!(
-            r#"<div class="note-properties-title metadata-properties-title">{heading_label} <span class="note-properties-count">({count})</span></div>"#
-        )
-    } else {
-        format!(
-            r#"<div class="note-properties-title metadata-properties-title">{heading_label}</div><span class="note-properties-count">{count}</span>"#
-        )
-    };
-    let inner = format!(
-        r#"<summary class="note-properties-header metadata-properties-heading"><div class="collapse-indicator collapse-icon"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="0" stroke-linecap="round" stroke-linejoin="round" class="svg-icon right-triangle" aria-hidden="true"><path d="M3 8L12 17L21 8"></path></svg></div>{heading}</summary><div class="metadata-content"><div class="metadata-properties">{rows_html}</div></div>"#
-    );
-    let mut props = Map::new();
-    props.insert("className".into(), json!(cls));
-    if !collapsed {
-        props.insert("open".into(), json!(true));
-    }
-    props.insert(
-        "data-collapsed".into(),
-        json!(if collapsed { "true" } else { "false" }),
-    );
-    props.insert("data-property-count".into(), json!(count.to_string()));
-    props.insert("dangerouslySetInnerHTML".into(), json!({"__html": inner}));
-    Some(with_attr(
-        json!({"t": "details", "p": Value::Object(props)}),
-        "note-properties",
-        "NotePropertiesComponent",
-    ))
 }
 
 fn doc_title(doc: &SiteDoc) -> &str {
@@ -1870,6 +1689,7 @@ fn generate_lists(
                 short_link: None,
                 bases_blocks: Vec::new(),
                 bases_raw_props: Map::new(),
+                property_links: HashMap::new(),
                 bases_file_tags: Vec::new(),
                 bases_embeds: Vec::new(),
                 size_bytes: None,
@@ -1985,6 +1805,7 @@ fn generate_tag_lists(
                 short_link: None,
                 bases_blocks: Vec::new(),
                 bases_raw_props: Map::new(),
+                property_links: HashMap::new(),
                 bases_file_tags: Vec::new(),
                 bases_embeds: Vec::new(),
                 size_bytes: None,
@@ -2409,15 +2230,7 @@ fn render_site_doc_html(
         && !bases
         && !canvas
         && cfg.plugin_options("note-properties").is_some()
-        && let Some(props_node) = note_properties_vnode(
-            doc,
-            index,
-            super::pipeline::glint_design(&cfg.raw_config),
-            scope.prefix,
-            cfg.markup.labels["properties"]
-                .as_str()
-                .unwrap_or("Properties"),
-        )
+        && let Some(props_node) = properties::vnode(cfg, doc, index, &scope)
     {
         nodes.push(("note-properties", props_node));
     }
@@ -3326,6 +3139,7 @@ pub(crate) fn build_with_phases(
                 is_folder_or_tag_virtual: false,
                 bases_blocks: tr.bases_blocks,
                 bases_raw_props: raw_props,
+                property_links: tr.property_links,
                 bases_file_tags: meta.bases_file_tags,
                 bases_embeds: meta.bases_embeds,
                 size_bytes,

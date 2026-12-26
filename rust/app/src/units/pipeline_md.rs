@@ -12,7 +12,7 @@ use ast_rs::port::{
 use hast_rs::port::{
     ResolveCtx, SlugIndex, external_value, text_value, text_value_with_raw, toc_value,
 };
-use markdown_rs::port::{callout, heading_ids, outline, wiki_display, wiki_parts};
+use markdown_rs::port::{callout, front_links, heading_ids, outline, wiki_display, wiki_parts};
 use metadata_rs::port::describe;
 use ofm_rs::port::parse_markdown_value_with_line_breaks;
 use paths_rs::port::{path_to_root, resolve_relative, slugify_file_path, slugify_path};
@@ -26,6 +26,53 @@ pub struct TocEntry {
     pub depth: u64,
     pub text: String,
     pub slug: String,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub(super) struct PropertyLink {
+    pub href: String,
+    pub slug: String,
+    pub missing: bool,
+}
+
+/// Resolve the wikilinks in property values, keyed by the target as written.
+fn property_links(
+    props: &Map<String, Value>,
+    ctx: &ResolveCtx<'_>,
+    graph: &SlugGraph,
+) -> HashMap<String, PropertyLink> {
+    fn collect<'a>(value: &'a Value, targets: &mut Vec<&'a str>) {
+        match value {
+            Value::String(text) => targets.extend(
+                text.split("[[")
+                    .skip(1)
+                    .filter_map(|part| part.split_once("]]"))
+                    .map(|(inner, _)| inner.split('|').next().unwrap_or(inner)),
+            ),
+            Value::Array(items) => items.iter().for_each(|item| collect(item, targets)),
+            _ => {}
+        }
+    }
+    let mut targets = Vec::new();
+    props
+        .values()
+        .for_each(|value| collect(value, &mut targets));
+    targets
+        .into_iter()
+        .filter_map(|target| {
+            let slug = front_links(format!("[[{target}]]")).ok()?.pop()?;
+            let (href, slug, _) = resolve_wikilink(ctx, graph, &slug)?;
+            let missing = !graph.slugs.contains(&slug);
+            Some((
+                target.to_owned(),
+                PropertyLink {
+                    href,
+                    slug,
+                    missing,
+                },
+            ))
+        })
+        .collect()
 }
 
 #[derive(Clone, Debug)]
@@ -43,6 +90,7 @@ pub struct TransformedDoc {
     pub outgoing_links: Vec<String>,
     pub tags: Vec<String>,
     pub bases_blocks: Vec<String>,
+    pub(super) property_links: HashMap<String, PropertyLink>,
 }
 
 fn mdast_text(node: &Value) -> String {
@@ -2911,6 +2959,7 @@ pub fn transform_markdown_document_with_options(
         outgoing_links,
         tags: collected_tags,
         bases_blocks,
+        property_links: property_links(&doc.frontmatter, &resolve_ctx, slug_graph),
     })
 }
 
