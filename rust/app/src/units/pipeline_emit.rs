@@ -3754,6 +3754,14 @@ pub(crate) fn build_with_phases(
             alias_targets.insert(alias.clone(), meta.slug.clone());
         }
     }
+    // On case-insensitive filesystems a redirect may name the same file as a page.
+    let ignores_case = output_dir.join("404.HTML").exists();
+    let mut occupied: HashSet<String> = if ignores_case {
+        docs.iter().map(|d| d.slug.to_lowercase()).collect()
+    } else {
+        HashSet::new()
+    };
+    let mut collides = |slug: &str| ignores_case && !occupied.insert(slug.to_lowercase());
     let old_redirects = session
         .as_deref_mut()
         .map(|s| std::mem::take(&mut s.redirects))
@@ -3775,7 +3783,7 @@ pub(crate) fn build_with_phases(
         let check = call_json(layout(
             json!(["alias", {"slug": target_slug, "alias": alias_slug}]).to_string(),
         ))?;
-        if check[1] == true || check[2] == true {
+        if check[1] == true || check[2] == true || collides(alias_slug) {
             continue;
         }
         if reuse_redirect(alias_slug, target_slug) {
@@ -3803,6 +3811,7 @@ pub(crate) fn build_with_phases(
         ))?;
         if let Some(cap_slug) = preserved.as_str()
             && cap_slug != path_slug
+            && !collides(cap_slug)
         {
             if reuse_redirect(cap_slug, &meta.slug) {
                 emitted_count += 1;

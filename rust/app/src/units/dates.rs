@@ -126,18 +126,12 @@ impl GitRepoCache {
             let indexed = index_git_modified_ms(&workdir);
             self.modified_by_workdir.insert(workdir.clone(), indexed);
         }
-        let rel_out = dates(
-            json!(["gitRel", {
-                "workdir": workdir.to_string_lossy(),
-                "filePath": real_fp.to_string_lossy()
-            }])
-            .to_string(),
-        )
-        .ok()?;
-        let rel: String = serde_json::from_str(&rel_out).ok()?;
-        if rel.is_empty() || rel.starts_with("../") || rel == ".." {
-            return None;
-        }
+        // Git prints paths with `/` on every platform.
+        let rel = real_fp
+            .strip_prefix(&workdir)
+            .ok()?
+            .to_str()?
+            .replace(std::path::MAIN_SEPARATOR, "/");
         self.modified_by_workdir
             .get(&workdir)
             .and_then(|map| map.get(&rel).copied())
@@ -254,13 +248,6 @@ mod tests {
             call("parseDate", json!({"value": "+002026-11-25T10:00:00Z"})),
             json!({"ms": 1795600800000_i64})
         );
-        assert_eq!(
-            call(
-                "gitRel",
-                json!({"workdir": "/repo", "filePath": "/repo/content/a.md"})
-            ),
-            json!("content/a.md")
-        );
     }
 
     #[test]
@@ -298,11 +285,12 @@ mod tests {
             .unwrap_or(false);
         assert!(git_ok);
 
-        let tracked = dir.join("note.md");
+        std::fs::create_dir(dir.join("sub")).unwrap();
+        let tracked = dir.join("sub/note.md");
         std::fs::write(&tracked, "# Tracked").unwrap();
         assert!(
             Command::new("git")
-                .args(["-C", dir.to_str().unwrap(), "add", "note.md"])
+                .args(["-C", dir.to_str().unwrap(), "add", "sub/note.md"])
                 .status()
                 .unwrap()
                 .success()

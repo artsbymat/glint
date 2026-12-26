@@ -690,6 +690,40 @@ fn no_og_skips_cards_but_builds_site_indexes() {
 }
 
 #[test]
+fn nested_mixed_case_notes_keep_their_page_and_links() {
+    let temp = Temp::new("mixed-case");
+    let mut spec = publication_spec(&repo(), &temp.0, true);
+    spec.no_og = true;
+    let mut cfg: Value =
+        serde_yaml::from_str(&fs::read_to_string(&spec.config_path).unwrap()).unwrap();
+    cfg["plugins"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"source": "@quartz-community/alias-redirects", "enabled": true}));
+    fs::write(&spec.config_path, serde_yaml::to_string(&cfg).unwrap()).unwrap();
+    fs::create_dir(spec.content_dir.join("Some Folder")).unwrap();
+    fs::write(
+        spec.content_dir.join("Some Folder/New Note.md"),
+        "---\npublish: true\naliases: [some-folder/NEW-NOTE]\n---\nNested body\n",
+    )
+    .unwrap();
+    fs::write(
+        spec.content_dir.join("Home.md"),
+        "---\npublish: true\n---\n[[New Note]]\n",
+    )
+    .unwrap();
+    let out = temp.0.join("public");
+    build_project_end_to_end(&spec, &out, None).unwrap();
+
+    let home = fs::read_to_string(out.join("home.html")).unwrap();
+    assert!(home.contains("href=\"./some-folder/new-note\""));
+    let page = fs::read_to_string(out.join("some-folder/new-note.html")).unwrap();
+    assert!(page.contains("Nested body"));
+    // The original spelling resolves to the page itself or to a redirect.
+    assert!(out.join("Some-Folder/New-Note.html").is_file());
+}
+
+#[test]
 fn jobs_one_and_four_emit_identical_files() {
     use sha2::{Digest, Sha256};
 

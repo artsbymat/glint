@@ -1260,6 +1260,8 @@ pub fn render_code_block_html_with_options(
     meta: &str,
     cfg: &SyntaxHighlightConfig,
 ) -> String {
+    // A trailing `\r` changes tokens and makes the TextMate result unusable.
+    let code = &code.replace("\r\n", "\n");
     let parsed = parse_fence_meta(lang, meta);
     let (light_pal, dark_pal) = cfg.resolve_palettes();
     let pre_style = cfg.theme_style_attr(light_pal, dark_pal);
@@ -1575,6 +1577,19 @@ mod tests {
         let html = render_code_block_html_with_options(code, "js", "{1}", &cfg);
         assert!(!html.contains("data-token-type"));
         assert!(html.contains("data-highlighted-line") && html.contains("--shiki-dark:"));
+    }
+
+    #[test]
+    fn crlf_code_renders_like_lf_code() {
+        let code = "let a = 1;\n// note\nlet b;\n";
+        let lf = render_code_block_html(code, "js", "{1} showLineNumbers", true);
+        let crlf = render_code_block_html(
+            &code.replace('\n', "\r\n"),
+            "js",
+            "{1} showLineNumbers",
+            true,
+        );
+        assert_eq!(lf, crlf);
     }
 
     #[test]

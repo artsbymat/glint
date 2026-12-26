@@ -115,26 +115,6 @@ fn parse_date_value(v: Option<&V>) -> V {
     }
 }
 
-fn git_relative_path(wd: &str, fp: &str) -> String {
-    fn norm(p: &str) -> Vec<&str> {
-        p.split('/').fold(Vec::new(), |mut a, s| {
-            if s == ".." {
-                a.pop();
-            } else if !s.is_empty() && s != "." {
-                a.push(s);
-            }
-            a
-        })
-    }
-    let (from, to) = (norm(wd), norm(fp));
-    let c = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
-    vec![".."; from.len() - c]
-        .into_iter()
-        .chain(to[c..].iter().copied())
-        .collect::<Vec<_>>()
-        .join("/")
-}
-
 /// Port of `dates` (`dates.ts`).
 pub fn dates(raw: String) -> Result<String, String> {
     let Ok(V::Array(items)) = serde_json::from_str::<V>(&raw) else {
@@ -148,15 +128,6 @@ pub fn dates(raw: String) -> Result<String, String> {
     };
     let out = match op {
         "parseDate" => parse_date_value(d.get("value")),
-        "gitRel" => match (
-            d.get("workdir").and_then(V::as_str),
-            d.get("filePath").and_then(V::as_str),
-        ) {
-            (Some(w), Some(f)) if w.starts_with('/') && f.starts_with('/') => {
-                json!(git_relative_path(w, f))
-            }
-            _ => return Ok("null".into()),
-        },
         _ => V::Null,
     };
     serde_json::to_string(&out).map_err(|e| e.to_string())

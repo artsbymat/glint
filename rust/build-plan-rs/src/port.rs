@@ -64,10 +64,3 @@ pub fn resolve_path(root: String, name: String) -> Result<String, String> {
         Ok(normalize(&format!("/{root}/{name}")))
     }
 }
-
-pub fn cname_path(output: String) -> Result<String, String> {
-    if output.is_empty() {
-        return Ok("CNAME".into());
-    }
-    Ok(normalize(&format!("{output}/CNAME")))
-}

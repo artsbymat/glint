@@ -26,12 +26,12 @@ fn take_emitter(config: &mut Value) -> io::Result<Option<String>> {
 }
 
 pub fn write(output: &str, host: &str) -> io::Result<()> {
-    let path = build_plan_rs::port::cname_path(output.into()).map_err(io::Error::other)?;
-    fs::create_dir_all(Path::new(output))?;
+    let output = Path::new(output);
+    fs::create_dir_all(output)?;
     fs::OpenOptions::new()
         .create_new(true)
         .write(true)
-        .open(path)
+        .open(output.join("CNAME"))
         .and_then(|mut file| std::io::Write::write_all(&mut file, host.as_bytes()))
 }
 
@@ -44,6 +44,8 @@ fn emits_exact_bytes_only_for_active_plugin() {
     assert!(config["plugins"].as_array().unwrap().is_empty());
     let dir = std::env::temp_dir().join(format!("quartz-cname-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
+    // Canonical Windows paths use the `\\?\` prefix, which rejects `/` separators.
+    let dir = dir.canonicalize().unwrap();
     write(dir.to_str().unwrap(), &host).unwrap();
     assert_eq!(fs::read(dir.join("CNAME")).unwrap(), b"example.org");
     fs::remove_file(dir.join("CNAME")).unwrap();

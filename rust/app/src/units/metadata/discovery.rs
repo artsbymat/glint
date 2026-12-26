@@ -64,7 +64,7 @@ pub(crate) fn discover_with_dirs(
             .map_err(io::Error::other)?
             .to_str()
             .ok_or(io::ErrorKind::InvalidData)?
-            .to_string();
+            .replace(std::path::MAIN_SEPARATOR, "/");
         // Match the file and its directory prefixes relative to the content root.
         // Later rules override earlier ones, without bypassing .gitignore or hidden files.
         let matched = Path::new(&path)
