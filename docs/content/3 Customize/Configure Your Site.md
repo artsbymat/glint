@@ -1,0 +1,104 @@
+---
+description: Change the title, address, footer and homepage in glint.config.yaml, one edit at a time.
+aliases:
+  - customize/index
+  - customize/configuration
+  - features/index
+  - features/navigation-and-reading
+  - features/social-and-comments
+tags:
+  - customize
+---
+
+The site is online, but it still says "Created with Glint" at the bottom and shows nothing new on the homepage. All of that is in one file, `glint.config.yaml`.
+
+Keep `glint build --serve --watch` running while you read. Each time you save the file, the preview updates. If you started with Glint Publish, clone your repository first. The file is at the top level.
+
+The file has three parts:
+
+```yaml title="glint.config.yaml"
+configuration:   # the site: title, address, language, theme
+plugins:         # the parts of a page: search, graph, footer
+layout:          # how those parts are arranged
+```
+
+Change only the lines shown below and keep the rest.
+
+## Name the site and set its address
+
+```yaml
+configuration:
+  pageTitle: Travel Notes
+  baseUrl: travel.example.com
+  locale: en-US
+```
+
+Glint uses `baseUrl` for link previews, the sitemap and the RSS feed. If the site is in a folder, include it: `<your-name>.github.io/travel-notes`.
+
+`locale` sets the language of buttons and labels. With `id-ID`, the search button is in Indonesian. Your notes stay as you wrote them.
+
+## Decide about visitor statistics
+
+A new project includes these lines:
+
+```yaml
+configuration:
+  analytics:
+    provider: plausible
+```
+
+They load a script from [Plausible](https://plausible.io), which counts visits if you have an account there. If you do not use it, delete the three `analytics` lines.
+
+## Write your own footer
+
+```yaml
+plugins:
+  footer:
+    message: Written on trains
+    links:
+      Email me: mailto:hello@example.com
+```
+
+If you want to change more than the words, see [[Customize a Component]].
+
+## Show recent notes on the homepage
+
+Readers who come back want to see what changed. Replace `recent-notes: false` with:
+
+```yaml
+plugins:
+  recent-notes:
+    title: Latest from the road
+    limit: 3
+    layout:
+      position: afterBody
+      condition: index
+```
+
+`condition: index` keeps the list on the homepage. Without it, the list is on every page.
+
+## Let readers reply
+
+Comments use [Giscus](https://giscus.app), which stores them as discussions in a public GitHub repository. Turn on **Discussions** in that repository and enter its name on the Giscus website. It gives you the two IDs:
+
+```yaml
+plugins:
+  comments:
+    options:
+      optIn: true
+      options:
+        provider: giscus
+        repo: your-name/travel-notes
+        repoId: R_kgDO...
+        category: Announcements
+        categoryId: DIC_kwDO...
+        mapping: pathname
+```
+
+With `optIn: true`, comments appear only on notes with `comments: true` at the top.
+
+## Something is off?
+
+A wrong indent is the usual cause. `glint info` reads the file and prints the active plugins and any warnings.
+
+Next: [[Change the Theme]].

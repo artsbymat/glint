@@ -7,7 +7,7 @@ It publishes complete static sites with navigation, search, and social previews.
 
 Download the archive for your OS and processor from [GitHub Releases](https://github.com/artsbymat/glint/releases).
 Extract it and run `./glint --version` on macOS or Linux, or `.\glint.exe --version` in PowerShell.
-See the [installation guide](docs/content/start/installation.md) for archive names.
+See the [terminal guide](docs/content/1%20Get%20Online/Set%20Up%20from%20the%20Terminal.md) for archive names.
 
 ## Build from source
 
@@ -41,8 +41,7 @@ third-party notices.
 
 Run `glint build --cache-dir .glint-cache` to reuse a prior build across CLI
 invocations. The output is a complete deploy directory. See the
-[incremental builds guide](docs/incremental-builds.md) for GitHub Actions,
-Vercel, Netlify, and Cloudflare Pages setup.
+[deploy guide](docs/content/1%20Get%20Online/Deploy%20Your%20Site.md) for a GitHub Actions setup.
 
 ## Publish translations
 

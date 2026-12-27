@@ -93,7 +93,8 @@ plugins:
   recent-notes: false
   spacer: true
   bases-page: true
-  note-properties: true
+  note-properties:
+    includedProperties: [tags]
 layout:
   groups:
     toolbar:
