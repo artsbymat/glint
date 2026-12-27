@@ -1,0 +1,14 @@
+{
+  "nodes": [
+    {"id": "asia", "type": "group", "x": -40, "y": -60, "width": 760, "height": 400, "label": "Asia", "color": "4"},
+    {"id": "kyoto", "type": "file", "file": "Example Vault/Places/Kyoto.md", "x": 0, "y": 0, "width": 320, "height": 300},
+    {"id": "yogya", "type": "file", "file": "Example Vault/Places/Yogyakarta.md", "x": 360, "y": 0, "width": 320, "height": 300},
+    {"id": "paris", "type": "file", "file": "Example Vault/Places/Paris.md", "x": 900, "y": 0, "width": 320, "height": 300, "color": "5"},
+    {"id": "pack", "type": "text", "text": "**Pack once**\n\nOne bag for the whole trip. See [[Packing List]].", "x": 360, "y": 440, "width": 320, "height": 140, "color": "3"}
+  ],
+  "edges": [
+    {"id": "e1", "fromNode": "kyoto", "fromSide": "right", "toNode": "yogya", "toSide": "left"},
+    {"id": "e2", "fromNode": "yogya", "fromSide": "right", "toNode": "paris", "toSide": "left", "label": "long flight"},
+    {"id": "e3", "fromNode": "pack", "fromSide": "top", "toNode": "yogya", "toSide": "bottom"}
+  ]
+}
