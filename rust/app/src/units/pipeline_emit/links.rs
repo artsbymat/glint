@@ -1,5 +1,5 @@
 use super::super::pipeline_md::{media_tag, percent_decode_str};
-use super::{BrokenLink, TranscludeSource, extract_attr, lookup_md_page};
+use super::{BrokenLink, PrivateLink, TranscludeSource, extract_attr, lookup_md_page};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
@@ -91,9 +91,12 @@ impl LinkCheck {
         removed: &HashMap<String, String>,
         files: &HashSet<String>,
         md_pages: &HashMap<String, TranscludeSource>,
-    ) -> Vec<BrokenLink> {
+        private: &HashMap<&str, &'static str>,
+    ) -> (Vec<BrokenLink>, Vec<PrivateLink>) {
         let mut broken = Vec::new();
+        let mut exposed = Vec::new();
         let mut seen = HashSet::new();
+        let mut seen_private = HashSet::new();
         for link in self.references {
             let mut target = link.target;
             if link.kind == Kind::Embed
@@ -106,6 +109,17 @@ impl LinkCheck {
             let page = [&target, &index]
                 .into_iter()
                 .find(|slug| live.contains(*slug));
+            if let Some(page) = page
+                && let Some(reason) = private.get(page.as_str())
+                && !private.contains_key(link.source.as_str())
+                && seen_private.insert((link.source.clone(), page.clone()))
+            {
+                exposed.push(PrivateLink {
+                    source_slug: link.source.clone(),
+                    target_slug: page.clone(),
+                    reason,
+                });
+            }
             let reason = removed.get(&target).cloned();
             let ok = if let Some(page) = page {
                 let known = self.anchors.get(page).is_none_or(|ids| {
@@ -138,7 +152,7 @@ impl LinkCheck {
                 });
             }
         }
-        broken
+        (broken, exposed)
     }
 }
 

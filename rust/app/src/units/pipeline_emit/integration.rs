@@ -904,7 +904,7 @@ fn write_notes(content: &Path, notes: &[(&str, &str)]) {
     }
 }
 
-fn broken_links(root: &Path, config: &str) -> Vec<String> {
+fn check_links(root: &Path, config: &str) -> BuildStats {
     let mut spec = fixture_spec(&repo(), &root.join("content"));
     spec.config_path = root.join("glint.config.yaml");
     fs::write(&spec.config_path, config).unwrap();
@@ -914,6 +914,10 @@ fn broken_links(root: &Path, config: &str) -> Vec<String> {
     let stats = build_project_end_to_end(&spec, &out, None).unwrap();
     assert!(out.join("index.html").is_file());
     stats
+}
+
+fn broken_links(root: &Path, config: &str) -> Vec<String> {
+    check_links(root, config)
         .broken_links
         .into_iter()
         .map(|link| {
@@ -1034,4 +1038,49 @@ fn check_links_skips_drawing_anchors_and_accepts_webp_variants() {
         !found.iter().any(|link| link.starts_with("index ->")),
         "{found:?}"
     );
+}
+
+#[test]
+fn check_links_lists_public_links_to_private_notes() {
+    let temp = Temp::new("links-private");
+    write_notes(
+        &temp.0.join("content"),
+        &[
+            (
+                "index.md",
+                "[[Trip]] [[Trip#Plan]] [[Public]] [[Draft]]\n\n![[Journal]]\n",
+            ),
+            ("Public.md", "![[Trip]]\n"),
+            (
+                "Trip.md",
+                "---\nunlisted: true\n---\n## Plan\n[[Journal]] [[index]]\n",
+            ),
+            ("Journal.md", "---\npassword: demo\n---\n[[Trip]]\n"),
+            ("Draft.md", "---\ndraft: true\n---\nHidden.\n"),
+        ],
+    );
+    let stats = check_links(
+        &temp.0,
+        "configuration: {}\nplugins:\n  unlisted-pages: true\n  encrypted-pages: true\n",
+    );
+    let found: Vec<_> = stats
+        .private_links
+        .iter()
+        .map(|link| {
+            format!(
+                "{} -> {} ({})",
+                link.source_slug, link.target_slug, link.reason
+            )
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            "public -> trip (unlisted)",
+            "index -> trip (unlisted)",
+            "index -> journal (password)",
+        ]
+    );
+    assert_eq!(stats.broken_links.len(), 1);
+    assert_eq!(stats.broken_links[0].target_slug, "draft");
 }

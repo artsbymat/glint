@@ -396,6 +396,18 @@ pub fn run_build(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
             println!("Emitted {count} files");
         }
         if spec.check_links {
+            if !stats.private_links.is_empty() {
+                ui::warning(format_args!(
+                    "{} links from public notes to private notes.",
+                    stats.private_links.len()
+                ));
+                for item in &stats.private_links {
+                    eprintln!(
+                        "  {} -> {} ({})",
+                        item.source_slug, item.target_slug, item.reason
+                    );
+                }
+            }
             if stats.broken_links.is_empty() {
                 eprintln!("Broken links: 0");
             } else {

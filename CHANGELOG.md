@@ -10,6 +10,8 @@
 
 A build with `--strict-links` can fail on links that earlier versions did not check. Run `glint build --check-links` first to see them.
 
+Both options also list links and embeds from public notes to unlisted or password-protected notes. These are warnings and never fail the build.
+
 ## v0.1.14 · Note properties
 
 The properties panel now follows its options in `glint.config.yaml`. See Navigation and reading.

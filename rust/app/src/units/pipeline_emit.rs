@@ -110,12 +110,20 @@ pub struct BrokenLink {
     pub reason: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrivateLink {
+    pub source_slug: String,
+    pub target_slug: String,
+    pub reason: &'static str,
+}
+
 #[derive(Clone, Debug)]
 pub struct BuildStats {
     pub parsed_markdown: usize,
     pub filtered_out: usize,
     pub emitted_files: usize,
     pub broken_links: Vec<BrokenLink>,
+    pub private_links: Vec<PrivateLink>,
 }
 
 fn format_short_date(ms: i64, locale: &str) -> (String, String) {
@@ -3317,7 +3325,7 @@ pub(crate) fn build_with_phases(
     if let Some(state) = session.as_deref_mut() {
         state.prune(&live);
     }
-    let broken_links = match link_check {
+    let (broken_links, private_links) = match link_check {
         Some(check) => {
             let mut files: HashSet<String> = graph.image_variants.values().cloned().collect();
             for rel in all_files.iter().filter(|rel| {
@@ -3327,9 +3335,20 @@ pub(crate) fn build_with_phases(
             }) {
                 files.insert(slugify_file_path(rel.clone(), false).map_err(io::Error::other)?);
             }
-            check.finish(&live, &removed, &files, &md_pages)
+            let private = docs
+                .iter()
+                .filter_map(|doc| {
+                    let reason = match (doc.encrypted, doc.unlisted) {
+                        (true, _) => "password",
+                        (_, true) => "unlisted",
+                        _ => return None,
+                    };
+                    Some((doc.slug.as_str(), reason))
+                })
+                .collect();
+            check.finish(&live, &removed, &files, &md_pages, &private)
         }
-        None => Vec::new(),
+        None => Default::default(),
     };
     drop((live, removed, targets, known_tags));
     resolve_bases_blocks_in_docs(
@@ -3845,6 +3864,7 @@ pub(crate) fn build_with_phases(
         filtered_out,
         emitted_files: emitted_count,
         broken_links,
+        private_links,
     })
 }
 

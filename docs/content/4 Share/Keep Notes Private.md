@@ -71,4 +71,18 @@ Now a note goes online only with `publish: true` at the top. With Glint Publish 
 
 Build the site and look in the `public/` folder. If a page is not in there, it is not on your website.
 
+A link in a public note can lead readers to a page that you meant to share with a few people. Ask Glint to list those links:
+
+```sh
+glint build --check-links
+```
+
+```text
+Warning: 2 links from public notes to private notes.
+  welcome -> unlisted-trip (unlisted)
+  welcome -> locked-journal (password)
+```
+
+The build still finishes, because you may want such a link. Remove the ones you did not intend.
+
 You now have everything the trip vault uses. Go back to the homepage to pick a step again.
