@@ -1084,3 +1084,151 @@ fn check_links_lists_public_links_to_private_notes() {
     assert_eq!(stats.broken_links.len(), 1);
     assert_eq!(stats.broken_links[0].target_slug, "draft");
 }
+
+fn feed_site(name: &str, configuration: &str) -> (Temp, io::Result<BuildStats>) {
+    let temp = Temp::new(name);
+    write_notes(
+        &temp.0.join("content"),
+        &[
+            (
+                "index.md",
+                "---\ntitle: Home\ndate: 2020-01-01\n---\nHome\n",
+            ),
+            (
+                "places/Kyoto.md",
+                "---\ntags: [travel/asia, food]\ndate: 2025-03-01\n---\nKyoto\n",
+            ),
+            (
+                "places/europe/Paris.md",
+                "---\ntags: [travel]\ndate: 2025-02-01\n---\nParis\n",
+            ),
+            (
+                "places/Secret.md",
+                "---\nunlisted: true\ntags: [travel]\ndate: 2025-04-01\n---\nSecret\n",
+            ),
+            (
+                "en/index.md",
+                "---\ntitle: English home\ndate: 2020-01-01\n---\nHome\n",
+            ),
+            (
+                "en/places/Rome.md",
+                "---\ntags: [travel]\ndate: 2025-01-01\n---\nRome\n",
+            ),
+        ],
+    );
+    let mut spec = fixture_spec(&repo(), &temp.0.join("content"));
+    spec.config_path = temp.0.join("glint.config.yaml");
+    fs::write(
+        &spec.config_path,
+        format!(
+            "configuration:\n  pageTitle: Trips\n  baseUrl: example.com/garden\n{configuration}\
+             plugins:\n  created-modified-date: true\n  content-page: true\n  folder-page: true\n  tag-page: true\n  unlisted-pages: true\n"
+        ),
+    )
+    .unwrap();
+    spec.no_og = true;
+    let stats = build_project_end_to_end(&spec, &temp.0.join("public"), None);
+    (temp, stats)
+}
+
+fn feed_links(site: &Temp, path: &str) -> Vec<String> {
+    let xml = fs::read_to_string(site.0.join("public").join(path)).unwrap();
+    xml.split("<guid>https://example.com/garden/")
+        .skip(1)
+        .map(|part| part.split_once('<').unwrap().0.to_owned())
+        .collect()
+}
+
+const LANGUAGES: &str = "  multilingual:\n    defaultLanguage: id\n    languages:\n      - { code: id, locale: id-ID, label: Indonesia }\n      - { code: en, locale: en-US, label: English }\n";
+
+#[test]
+fn rss_keeps_one_feed_until_more_are_requested() {
+    let (site, stats) = feed_site("feeds-default", "");
+    stats.unwrap();
+    assert!(feed_links(&site, "index.xml").len() > 5);
+    for path in ["tags/travel/index.xml", "places/index.xml", "en/index.xml"] {
+        assert!(!site.0.join("public").join(path).exists(), "{path}");
+    }
+    let html = fs::read_to_string(site.0.join("public/places/index.html")).unwrap();
+    assert!(!html.contains("application/rss+xml"));
+}
+
+#[test]
+fn rss_limit_applies_to_every_feed() {
+    let (site, stats) = feed_site(
+        "feeds-limit",
+        "  contentIndex: { rssLimit: 1, rssFeeds: [folders] }\n",
+    );
+    stats.unwrap();
+    assert_eq!(feed_links(&site, "index.xml"), ["places/kyoto"]);
+    assert_eq!(feed_links(&site, "places/index.xml"), ["places/kyoto"]);
+    let xml = fs::read_to_string(site.0.join("public/index.xml")).unwrap();
+    assert!(xml.contains("<description>Last 1 notes on Trips</description>"));
+}
+
+#[test]
+fn rss_feeds_split_by_tag_folder_and_language() {
+    let (site, stats) = feed_site(
+        "feeds-split",
+        &format!("  contentIndex: {{ rssFeeds: [tags, folders, languages] }}\n{LANGUAGES}"),
+    );
+    stats.unwrap();
+    let links = |path| feed_links(&site, path);
+    assert_eq!(
+        links("index.xml"),
+        ["places/kyoto", "places/europe/paris", ""]
+    );
+    assert_eq!(links("en/index.xml"), ["en/places/rome", "en/"]);
+    assert_eq!(
+        links("places/index.xml"),
+        ["places/kyoto", "places/europe/paris"]
+    );
+    assert_eq!(links("places/europe/index.xml"), ["places/europe/paris"]);
+    assert_eq!(links("en/places/index.xml"), ["en/places/rome"]);
+    assert_eq!(
+        links("tags/travel/index.xml"),
+        ["places/kyoto", "places/europe/paris"]
+    );
+    assert_eq!(links("tags/travel/asia/index.xml"), ["places/kyoto"]);
+    assert_eq!(links("tags/food/index.xml"), ["places/kyoto"]);
+    assert_eq!(links("en/tags/travel/index.xml"), ["en/places/rome"]);
+    let read = |path| fs::read_to_string(site.0.join("public").join(path)).unwrap();
+    assert!(read("en/index.xml").contains("<link>https://example.com/garden/en/</link>"));
+    assert!(read("en/index.xml").contains("<title>Trips - English</title>"));
+    assert!(read("index.xml").contains("10 catatan terakhir"));
+    for (page, feed) in [
+        ("index.html", "index.xml"),
+        ("en/index.html", "en/index.xml"),
+        ("places/index.html", "places/index.xml"),
+        ("tags/food.html", "tags/food/index.xml"),
+    ] {
+        assert!(
+            read(page).contains(&format!(r#"href="https://example.com/garden/{feed}""#)),
+            "{page}"
+        );
+    }
+    assert!(!read("places/kyoto.html").contains("application/rss+xml"));
+    assert!(!site.0.join("public/tags/index.xml").exists());
+}
+
+#[test]
+fn rss_options_reject_invalid_values() {
+    for (options, message) in [
+        ("rssLimit: 0", "rssLimit must be a positive whole number"),
+        ("rssLimit: many", "rssLimit must be a positive whole number"),
+        ("rssFeeds: tags", "rssFeeds must be a list"),
+        (
+            "rssFeeds: [tag]",
+            "expected 'tags', 'folders' or 'languages'",
+        ),
+        ("rssFeeds: [languages]", "needs configuration.multilingual"),
+    ] {
+        let (_site, stats) = feed_site(
+            "feeds-invalid",
+            &format!("  contentIndex: {{ {options} }}\n"),
+        );
+        let err = stats.unwrap_err().to_string();
+        assert!(err.contains(message), "{options}: {err}");
+        assert!(err.contains("glint.config.yaml"), "{err}");
+    }
+}

@@ -39,6 +39,7 @@ pub struct PipelineConfig {
     pub page_title_suffix: String,
     pub locale: String,
     pub(crate) multilingual: Option<super::multilingual::Multilingual>,
+    pub(super) feeds: super::pipeline_emit::feeds::FeedOptions,
     pub lang: String,
     pub dir: String,
     pub resources: HashedResources,
@@ -419,6 +420,9 @@ impl PipelineConfig {
         }
 
         let cfg = &config["configuration"];
+        let feeds = super::pipeline_emit::feeds::FeedOptions::load(cfg).map_err(|err| {
+            io::Error::new(err.kind(), format!("{}: {err}", config_path.display()))
+        })?;
         let multilingual =
             super::multilingual::Multilingual::load(&cfg["multilingual"]).map_err(|err| {
                 io::Error::new(err.kind(), format!("{}: {err}", config_path.display()))
@@ -479,6 +483,7 @@ impl PipelineConfig {
             dir: label(&locale, "dir").into(),
             locale,
             multilingual,
+            feeds,
             lang,
             generate_og: og_plugin.is_some(),
             og_webp_preset,

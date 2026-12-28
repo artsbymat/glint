@@ -196,13 +196,16 @@ fn index(op: &str, d: &V) -> Option<V> {
     }
     let title = html(string(&d["pageTitle"]));
     let label = d["locale"].as_str().unwrap_or("undefined");
-    let base = html(base);
+    let link = html(&match d["slug"].as_str() {
+        Some(slug) => url(base, slug)?,
+        None => base.to_owned(),
+    });
     Some(json!(format!(
         r#"<?xml version="1.0" encoding="UTF-8" ?>
 <rss version="2.0">
     <channel>
       <title>{title}</title>
-      <link>{scheme}://{base}</link>
+      <link>{scheme}://{link}</link>
       <description>{label} on {title}</description>
       <generator>Quartz -- quartz.jzhao.xyz</generator>
       {xml}

@@ -77,6 +77,28 @@ plugins:
 
 `condition: index` keeps the list on the homepage. Without it, the list is on every page.
 
+## Let readers follow by RSS
+
+Readers with a feed reader can subscribe to `https://travel.example.com/index.xml`. It holds the ten newest notes. To change the number and add smaller feeds:
+
+```yaml
+configuration:
+  contentIndex:
+    rssLimit: 20
+    rssFeeds: [tags, folders]
+```
+
+Each tag and folder now has its own feed:
+
+| Feed | Contains |
+| :--- | :--- |
+| `/tags/travel/index.xml` | Notes with the tag `travel` or a tag below it, such as `travel/asia` |
+| `/places/index.xml` | Notes in `Places` and its subfolders |
+
+Feed readers also find these addresses from the tag or folder page.
+
+A site in more than one language can add `languages` to the list. Then `/index.xml` holds only the default language, and each other language has its own feed, such as `/en/index.xml`.
+
 ## Let readers reply
 
 Comments use [Giscus](https://giscus.app), which stores them as discussions in a public GitHub repository. Turn on **Discussions** in that repository and enter its name on the Giscus website. It gives you the two IDs:

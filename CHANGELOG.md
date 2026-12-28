@@ -12,6 +12,13 @@ A build with `--strict-links` can fail on links that earlier versions did not ch
 
 Both options also list links and embeds from public notes to unlisted or password-protected notes. These are warnings and never fail the build.
 
+RSS has two new settings under `configuration.contentIndex`:
+
+- **Limit.** `rssLimit` sets how many notes each feed holds. The default is still 10.
+- **More feeds.** `rssFeeds: [tags, folders, languages]` adds a feed for each tag, folder, or language, such as `tags/travel/index.xml`. With `languages`, `index.xml` holds only the default language.
+
+Without these settings, `index.xml` stays the same.
+
 ## v0.1.14 · Note properties
 
 The properties panel now follows its options in `glint.config.yaml`. See Navigation and reading.

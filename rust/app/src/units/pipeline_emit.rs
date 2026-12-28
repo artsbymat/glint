@@ -1,6 +1,7 @@
 use super::locales::{counted, label};
 mod encrypted;
 mod excalidraw;
+pub(super) mod feeds;
 mod image_assets;
 mod links;
 mod parallel;
@@ -1940,6 +1941,7 @@ fn render_site_doc_html(
     )?;
     let scripts = cfg.build_after_scripts(&doc.slug)?;
     let switcher = index.translations.render(cfg, doc, &mut head)?;
+    feeds::add_link(cfg, doc, &title, &mut head)?;
 
     let dark_label = cfg.markup.label(locale, "dark");
     let light_label = cfg.markup.label(locale, "light");
@@ -3732,28 +3734,13 @@ pub(crate) fn build_with_phases(
         )?;
         emitted_count += 1;
     }
-    if options["enableRSS"] != false {
-        let rss_label = label(&cfg.locale, "rss");
-        let rss_xml = call_json(publish(
-            json!(["rss", {
-                "baseUrl": cfg.base_url, "scheme": cfg.url_scheme, "pageTitle": cfg.page_title,
-                "locale": rss_label, "limit": 10, "rows": index_rows
-            }])
-            .to_string(),
-        ))?;
-        write_slug_file(
-            output_dir,
-            "index.xml",
-            rss_xml.as_str().unwrap_or("").as_bytes(),
-        )?;
-        emitted_count += 1;
-    }
     for row in &mut index_rows {
         if let Some(entry) = row[0].as_object_mut() {
             entry.shift_remove("content");
             entry.shift_remove("richContent");
         }
     }
+    emitted_count += feeds::emit(&cfg, &docs, &index_rows, output_dir)?;
     let page_index = call_json(publish(
         json!(["json", {"baseUrl": cfg.base_url, "rows": index_rows}]).to_string(),
     ))?;
