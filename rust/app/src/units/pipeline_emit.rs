@@ -2,6 +2,7 @@ use super::locales::{counted, label};
 mod encrypted;
 mod excalidraw;
 mod image_assets;
+mod links;
 mod parallel;
 mod preview;
 pub(super) mod properties;
@@ -197,24 +198,15 @@ fn mark_links_recursive(
     node: &mut Value,
     live: &HashSet<String>,
     removed: &HashMap<String, String>,
-    mut broken: Option<&mut Vec<(String, Option<String>)>>,
 ) -> bool {
     let mut dirty = false;
     if node["type"] == "element" && node["tagName"] == "a" && node["properties"].is_object() {
         let slug = node["properties"]["data-slug"].as_str().map(str::to_string);
         if let Some(target) = slug {
-            let attachment = super::pipeline_md::media_tag(&target).is_some();
             let is_live = live.contains(&target) || live.contains(&format!("{target}/index"));
             let reason = removed.get(&target).cloned();
             let generated =
                 target == "tags" || target.starts_with("tags/") || target.ends_with("/index");
-            if !attachment
-                && !is_live
-                && !generated
-                && let Some(out) = broken.as_deref_mut()
-            {
-                out.push((target.clone(), reason.clone()));
-            }
             if let Some(true) = hast_rs::port::mark_value(
                 &mut node["properties"],
                 is_live,
@@ -227,7 +219,7 @@ fn mark_links_recursive(
     }
     if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
         for ch in children {
-            dirty |= mark_links_recursive(ch, live, removed, broken.as_deref_mut());
+            dirty |= mark_links_recursive(ch, live, removed);
         }
     }
     dirty
@@ -3260,7 +3252,7 @@ pub(crate) fn build_with_phases(
     }
     let markdown_count = trees.len();
     let has_protected = docs.iter().any(|doc| doc.encrypted);
-    let mut broken_links: Vec<BrokenLink> = Vec::new();
+    let mut link_check = spec.check_links.then(links::LinkCheck::default);
     for (doc, (bytes, embeds)) in docs.iter_mut().zip(trees) {
         let mut tree: Value = if bytes.is_empty() {
             if !targets.contains(&doc.slug) {
@@ -3284,7 +3276,7 @@ pub(crate) fn build_with_phases(
                 doc.body_html = state.article(&doc.slug)?;
             }
             let mut tree = tr.hast;
-            mark_links_recursive(&mut tree, &live, &removed, None);
+            mark_links_recursive(&mut tree, &live, &removed);
             if let Some(source) = md_pages.get_mut(&doc.slug) {
                 source.hast = tree;
             }
@@ -3292,24 +3284,18 @@ pub(crate) fn build_with_phases(
         } else {
             serde_json::from_slice(&bytes)?
         };
-        let mut page_broken = spec.check_links.then(Vec::new);
-        if mark_links_recursive(&mut tree, &live, &removed, page_broken.as_mut()) {
+        if let Some(check) = &mut link_check {
+            check.scan(
+                &doc.slug,
+                &tree,
+                doc.body_html.starts_with(excalidraw::START),
+            );
+        }
+        if mark_links_recursive(&mut tree, &live, &removed) {
             doc.body_html = format!(
                 r#"<div class="markdown-preview-view markdown-rendered">{}</div>"#,
                 hast_to_html(&tree)
             );
-        }
-        if let Some(list) = page_broken {
-            for (target_slug, reason) in list {
-                let entry = BrokenLink {
-                    source_slug: doc.slug.clone(),
-                    target_slug,
-                    reason,
-                };
-                if !broken_links.contains(&entry) {
-                    broken_links.push(entry);
-                }
-            }
         }
         if targets.contains(&doc.slug)
             && let Some(source) = md_pages.get_mut(&doc.slug)
@@ -3331,6 +3317,20 @@ pub(crate) fn build_with_phases(
     if let Some(state) = session.as_deref_mut() {
         state.prune(&live);
     }
+    let broken_links = match link_check {
+        Some(check) => {
+            let mut files: HashSet<String> = graph.image_variants.values().cloned().collect();
+            for rel in all_files.iter().filter(|rel| {
+                ![".md", ".canvas", ".base"]
+                    .iter()
+                    .any(|ext| rel.ends_with(ext))
+            }) {
+                files.insert(slugify_file_path(rel.clone(), false).map_err(io::Error::other)?);
+            }
+            check.finish(&live, &removed, &files, &md_pages)
+        }
+        None => Vec::new(),
+    };
     drop((live, removed, targets, known_tags));
     resolve_bases_blocks_in_docs(
         content_dir,

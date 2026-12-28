@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+`--check-links` and `--strict-links` now find more broken references in notes:
+
+- **Headings and blocks.** `[[Kyoto#Wrong heading]]` and `[[Kyoto#^wrong-block]]` are reported, also when the link points to the same page.
+- **Files.** Missing images, PDFs, audio, and video are reported. Links to other published files, such as ZIP archives, no longer count as broken.
+- **Embeds.** `![[Missing Note]]` and embeds of a missing heading or block are reported.
+
+A build with `--strict-links` can fail on links that earlier versions did not check. Run `glint build --check-links` first to see them.
+
 ## v0.1.14 · Note properties
 
 The properties panel now follows its options in `glint.config.yaml`. See Navigation and reading.

@@ -89,6 +89,8 @@ Broken links (1):
   places/kyoto -> kyoto-route.excalidraw
 ```
 
+Glint also checks headings, blocks and files. A link to a heading that you renamed shows the part after `#`, as in `places/kyoto#day-2`.
+
 Fix the link or add the missing file, then run the command again.
 
 ## 5. Build the site

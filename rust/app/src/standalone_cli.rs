@@ -164,7 +164,9 @@ pub fn command() -> Command {
                     Arg::new("check-links")
                         .long("check-links")
                         .action(ArgAction::SetTrue)
-                        .help("Report broken internal wikilinks and embeds"),
+                        .help(
+                            "Report links and embeds with a missing page, file, heading, or block",
+                        ),
                 )
                 .arg(
                     Arg::new("strict-links")

@@ -895,3 +895,143 @@ fn multilingual_fixture_emits_scoped_pages_and_translation_metadata() {
     assert!(read("guide/index.html").contains("Default topic"));
     assert!(!read("guide/index.html").contains("English topic"));
 }
+
+fn write_notes(content: &Path, notes: &[(&str, &str)]) {
+    for (path, body) in notes {
+        let path = content.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, body).unwrap();
+    }
+}
+
+fn broken_links(root: &Path, config: &str) -> Vec<String> {
+    let mut spec = fixture_spec(&repo(), &root.join("content"));
+    spec.config_path = root.join("glint.config.yaml");
+    fs::write(&spec.config_path, config).unwrap();
+    spec.no_og = true;
+    spec.check_links = true;
+    let out = root.join("public");
+    let stats = build_project_end_to_end(&spec, &out, None).unwrap();
+    assert!(out.join("index.html").is_file());
+    stats
+        .broken_links
+        .into_iter()
+        .map(|link| {
+            let reason = link.reason.map(|r| format!(" ({r})")).unwrap_or_default();
+            format!("{} -> {}{reason}", link.source_slug, link.target_slug)
+        })
+        .collect()
+}
+
+const LINK_TARGET: &str = "## Café & Más: Tea\n## Day 2\nBlock text ^Blk\n\n\
+    ![near](near.png) ![near](../trip/near.png) [[index#Local]] [[#Day 2]]\n\n\
+    <div id=\"raw-block\">Text</div>\n";
+
+#[test]
+fn check_links_accepts_existing_anchors_and_files() {
+    let index = "---\ntitle: Home\n---\n## Local\nText ^Mine\n\n\
+        [[#Local]] [[#^Mine]] [local](#local) [top](#top) [empty](#) note[^1]\n\n\
+        [[trip/Target#Café & Más: Tea]] [[Target#^Blk]] [m](trip/Target.md#day-2) [r](trip/Target.md#raw-block)\n\n\
+        [[Big Photo.PNG]] [[guide.pdf#page=2]] [[data.zip]] [p](My%20Files/Big%20Photo.PNG)\n\n\
+        ![[Big Photo.PNG]] ![[guide.pdf#page=2]] ![web](https://example.com/a.png)\n\n\
+        ![[Target#Day 2]]\n\n![[Target#^Blk]]\n\n![[Target.md]]\n\n\
+        [custom](#Custom) [named](#named) <a id=\"Custom\"></a> <a name='named'></a>\n\n\
+        `[[Not A Link#Nope]]`\n\n[[Board.canvas#any]] [[trip/]] [[Other Name#Day 2]]\n\n[^1]: Footnote\n";
+    let target = format!("---\naliases: [Other Name]\n---\n{LINK_TARGET}");
+    let temp = Temp::new("links-valid");
+    write_notes(
+        &temp.0.join("content"),
+        &[
+            ("index.md", index),
+            ("trip/Target.md", &target),
+            ("trip/near.png", "x"),
+            ("My Files/Big Photo.PNG", "x"),
+            ("guide.pdf", "x"),
+            ("data.zip", "x"),
+            ("Board.canvas", r#"{"nodes":[],"edges":[]}"#),
+        ],
+    );
+    assert_eq!(
+        broken_links(
+            &temp.0,
+            "configuration: {}\nplugins:\n  canvas-page: true\n"
+        ),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn check_links_reports_missing_anchors_files_and_embeds() {
+    let index = "---\ntitle: Home\n---\n## Local\n\n\
+        [[#Nope]] [[#^nope]] [case](#Local)\n\n\
+        [[Target#Wrong]] [[Target#Wrong]] [[Target#^wrong]]\n\n\
+        [[missing.pdf]] [[missing.zip]] ![[missing.png]] ![x](trip/gone.png) ![x](gone.pdf)\n\n\
+        ![[Target#Lost]]\n\n![[Target#^lost]]\n\n![[Missing Note]]\n\n![[Draft]]\n\n[[Draft#Any]]\n";
+    let temp = Temp::new("links-broken");
+    write_notes(
+        &temp.0.join("content"),
+        &[
+            ("index.md", index),
+            ("trip/Target.md", LINK_TARGET),
+            ("Draft.md", "---\ndraft: true\n---\nHidden.\n"),
+        ],
+    );
+    assert_eq!(
+        broken_links(
+            &temp.0,
+            "configuration: {}\nplugins:\n  canvas-page: true\n"
+        ),
+        [
+            "index -> index#nope",
+            "index -> index#^nope",
+            "index -> index#Local",
+            "index -> trip/target#wrong",
+            "index -> trip/target#^wrong",
+            "index -> missing.pdf",
+            "index -> missing.zip",
+            "index -> missing.png",
+            "index -> trip/gone.png",
+            "index -> gone.pdf",
+            "index -> trip/target#lost",
+            "index -> trip/target#^lost",
+            "index -> missing-note",
+            "index -> draft (RemoveDraft)",
+            "trip/target -> near.png",
+            "trip/target -> trip/near.png",
+        ]
+    );
+}
+
+#[test]
+fn check_links_skips_drawing_anchors_and_accepts_webp_variants() {
+    let temp = Temp::new("links-drawing");
+    let content = temp.0.join("content");
+    write_notes(
+        &content,
+        &[(
+            "index.md",
+            "![[photo.png]]\n\n[[Map.excalidraw#^frame=Day 1]]\n\n[[photo.png]]\n",
+        )],
+    );
+    let fixtures = repo().join("fixtures/excalidraw/content");
+    fs::copy(
+        fixtures.join("Boundary.excalidraw.md"),
+        content.join("Map.excalidraw.md"),
+    )
+    .unwrap();
+    fs::copy(
+        repo().join("rust/app/src/units/brand/og-image.png"),
+        content.join("photo.png"),
+    )
+    .unwrap();
+    let found = broken_links(
+        &temp.0,
+        "configuration:\n  assets:\n    webp: true\nplugins:\n  obsidian-plugin-excalidraw: true\n",
+    );
+    let html = fs::read_to_string(temp.0.join("public/index.html")).unwrap();
+    assert!(html.contains(".webp\""));
+    assert!(
+        !found.iter().any(|link| link.starts_with("index ->")),
+        "{found:?}"
+    );
+}
