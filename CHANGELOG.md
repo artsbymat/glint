@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.1.15 · Link checks, RSS feeds and a lightbox
+## v0.1.15 · Link checks, RSS feeds, reading order and a lightbox
 
 `--check-links` and `--strict-links` now find more broken references in notes:
 
@@ -22,6 +22,11 @@ Without these settings, `index.xml` stays the same.
 Set `configuration.assets.lightbox: true` to let readers click an image in a note to enlarge it. The option is off by default.
 
 Turn on the `reading-order` plugin to link notes in a fixed order. List them once in the `reading-order` property of any note, and each one gets links to the previous and the next note.
+
+Also fixed:
+
+- Map and Canvas buttons no longer show through the mobile menu, the mobile header, or the search box.
+- Icons in drawings, the lightbox, and Bases are now drawn as SVG, so they look the same on every device.
 
 ## v0.1.14 · Note properties
 
