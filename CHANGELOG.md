@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.15 · Link checks, RSS feeds and a lightbox
 
 `--check-links` and `--strict-links` now find more broken references in notes:
 
