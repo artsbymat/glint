@@ -45,6 +45,11 @@ body {
   margin: 0 auto;
 }
 
+.page > #glint-body .sidebar.left,
+.page[data-frame="canvas"] .canvas-sidebar:has(.search-container.active) {
+  z-index: 100;
+}
+
 @media (width > 1200px) {
   .page[data-frame="default"] > #glint-body {
     grid-template-columns: 280px minmax(0, 1fr) 270px;
