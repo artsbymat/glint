@@ -77,6 +77,30 @@ plugins:
 
 `condition: index` keeps the list on the homepage. Without it, the list is on every page.
 
+## Lead readers from one note to the next
+
+Some notes belong in a fixed order, like the pages of this guide. Turn on the links first:
+
+```yaml
+plugins:
+  reading-order: true
+```
+
+Then list the notes in one place. Any note can hold the list, for example the one that introduces the series:
+
+```yaml title="content/index.md"
+---
+reading-order:
+  - "[[Packing List]]"
+  - "[[Kyoto]]"
+  - "[[Street Food]]"
+---
+```
+
+Each note in the list now ends with links to the previous and the next one. To change the order, move a line. Keep the quotes, and put each note in one list only.
+
+Drafts and unlisted notes are skipped.
+
 ## Let readers follow by RSS
 
 Readers with a feed reader can subscribe to `https://travel.example.com/index.xml`. It holds the ten newest notes. To change the number and add smaller feeds:
@@ -122,5 +146,3 @@ With `optIn: true`, comments appear only on notes with `comments: true` at the t
 ## Something is off?
 
 A wrong indent is the usual cause. `glint info` reads the file and prints the active plugins and any warnings.
-
-Next: [[Change the Theme]].

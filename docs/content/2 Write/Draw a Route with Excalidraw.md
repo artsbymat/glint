@@ -51,5 +51,3 @@ The step-by-step pictures in this guide are made the same way. [[Publish from Ob
 
 > [!warning] Check the whole drawing first
 > Embedding one frame does not hide the others. Readers can open the full drawing.
-
-Next: [[Configure Your Site]].

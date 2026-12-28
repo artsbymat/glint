@@ -1002,6 +1002,7 @@ const KNOWN_PLUGINS: &[&str] = &[
     "page-title",
     "quartz-fonts",
     "reader-mode",
+    "reading-order",
     "recent-notes",
     "remove-draft",
     "roam",

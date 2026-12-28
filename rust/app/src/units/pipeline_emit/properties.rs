@@ -61,6 +61,9 @@ impl PropertyOptions {
         if let Some(field) = options("encrypted-pages")["passwordField"].as_str() {
             excluded.insert(field.into());
         }
+        if crate::units::assets::dynamic::plugin_enabled(config, "reading-order") {
+            excluded.insert(reading_order::PROPERTY.into());
+        }
         Ok(Self {
             include_all: flag("includeAll")?,
             included: names("includedProperties")?

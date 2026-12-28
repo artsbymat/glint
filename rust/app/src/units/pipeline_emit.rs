@@ -7,6 +7,7 @@ mod links;
 mod parallel;
 mod preview;
 pub(super) mod properties;
+mod reading_order;
 pub(crate) use preview::Preview;
 pub(crate) mod cache;
 mod short;
@@ -1280,6 +1281,7 @@ fn tag_covers(parent: &str, tag: &str) -> bool {
 
 struct RenderIndex<'a> {
     translations: Translations<'a>,
+    reading_order: reading_order::Positions<'a>,
     listings: HashMap<&'a str, String>,
     recent: Option<widgets::Recent<'a>>,
     pages: Vec<DocSummary<'a>>,
@@ -1359,6 +1361,7 @@ impl<'a> RenderIndex<'a> {
         }
         Self {
             translations: Translations::default(),
+            reading_order: reading_order::Positions::new(),
             pages,
             by_slug,
             backlinks,
@@ -2309,6 +2312,11 @@ fn render_site_doc_html(
         }
     }
 
+    if let Some(position) = index.reading_order.get(doc.slug.as_str())
+        && let Some(node) = reading_order::node(position, &doc.slug, cfg, locale)
+    {
+        nodes.push(("reading-order", node));
+    }
     if let Some(recent) = &index.recent
         && let Some(opts) = cfg.plugin_options("recent-notes")
     {
@@ -3328,7 +3336,8 @@ pub(crate) fn build_with_phases(
         state.prune(&live);
     }
     let (broken_links, private_links) = match link_check {
-        Some(check) => {
+        Some(mut check) => {
+            reading_order::check(&mut check, &docs, &cfg)?;
             let mut files: HashSet<String> = graph.image_variants.values().cloned().collect();
             for rel in all_files.iter().filter(|rel| {
                 ![".md", ".canvas", ".base"]
@@ -3442,6 +3451,7 @@ pub(crate) fn build_with_phases(
     debug_assert!(docs.iter().all(|d| d.hast.is_none()));
     let mut index = RenderIndex::new(&docs, Some(&cfg));
     index.translations = Translations::new(&docs, &cfg, &index.listings)?;
+    index.reading_order = reading_order::load(&docs, &cfg)?;
     // Preserve last-write order when two pages claim the same destination.
     let unique_slugs = docs
         .iter()

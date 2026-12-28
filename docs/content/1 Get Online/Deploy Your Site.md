@@ -180,5 +180,3 @@ The next build reuses pages that did not change. Add `.glint-cache/` to `.gitign
 ```
 
 The cache holds copies of your pages. Do not share it with builds you do not trust.
-
-Next: [[Write Your First Notes]].

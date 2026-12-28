@@ -953,7 +953,7 @@ pub(super) fn fonts_unlayered_css(config: &Value, fallbacks: &Fallbacks) -> io::
     Ok(out)
 }
 
-pub(super) fn plugin_enabled(config: &Value, name: &str) -> bool {
+pub(in crate::units) fn plugin_enabled(config: &Value, name: &str) -> bool {
     config["plugins"].as_array().is_some_and(|plugins| {
         plugins
             .iter()

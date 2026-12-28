@@ -455,6 +455,7 @@ impl Preview {
             &index.recent,
             (
                 index.listings.get(doc.slug.as_str()),
+                index.reading_order.get(doc.slug.as_str()),
                 index.tag_index_crumb(doc, &ListingScope::new(None, "", "")),
             ),
             (

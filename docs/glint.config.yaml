@@ -93,6 +93,7 @@ plugins:
   comments: false
   footer: true
   recent-notes: false
+  reading-order: true
   spacer: true
   bases-page: true
   note-properties:

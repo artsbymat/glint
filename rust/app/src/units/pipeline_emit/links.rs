@@ -41,6 +41,10 @@ impl LinkCheck {
         });
     }
 
+    pub(super) fn link(&mut self, source: &str, target: &str) {
+        self.push(source, target, "", Kind::Link);
+    }
+
     fn visit(&mut self, slug: &str, node: &Value, ids: &mut HashSet<String>) {
         if node["type"] == "raw" {
             let raw = node["value"].as_str().unwrap_or_default();

@@ -64,5 +64,3 @@ Embed it with `![[Places.base]]`:
 Click a pin to open its card. Use the menu above the map to switch to the table.
 
 Next week you decide to add a city. Write one more note with the tag `places`, and it appears on the map and in the table after the next build. The Base file does not change.
-
-Next: [[Draw a Route with Excalidraw]].

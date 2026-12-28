@@ -62,5 +62,3 @@ plugins:
 ```
 
 `mobile-only` does the opposite.
-
-Next: [[Customize a Component]].

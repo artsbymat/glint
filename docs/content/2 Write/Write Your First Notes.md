@@ -90,5 +90,3 @@ Book the inn by May. %%ask Dina for the phone number%%
 ```
 
 It stays in the Markdown file, so in a public repository people can still find it there.
-
-Next: [[Plan a Trip with Canvas and Bases]].

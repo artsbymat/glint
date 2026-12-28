@@ -1232,3 +1232,139 @@ fn rss_options_reject_invalid_values() {
         assert!(err.contains("glint.config.yaml"), "{err}");
     }
 }
+
+fn reading_order_spec(root: &Path, enabled: bool) -> ProjectSpec {
+    let mut spec = fixture_spec(&repo(), &root.join("content"));
+    spec.config_path = root.join("glint.config.yaml");
+    fs::write(
+        &spec.config_path,
+        format!(
+            "configuration:\n  locale: id-ID\nplugins:\n  content-page: true\n  unlisted-pages: true\n  note-properties: {{ includeAll: true }}\n  reading-order: {enabled}\n"
+        ),
+    )
+    .unwrap();
+    spec.no_og = true;
+    spec.check_links = true;
+    spec
+}
+
+fn reading_order_links(root: &Path, page: &str) -> Vec<String> {
+    let html = fs::read_to_string(root.join("public").join(page)).unwrap();
+    let Some((_, nav)) = html.split_once(r#"<nav class="reading-order""#) else {
+        return Vec::new();
+    };
+    nav.split_once("</nav>")
+        .unwrap()
+        .0
+        .split("<a ")
+        .skip(1)
+        .map(|link| {
+            let href = link.split_once("href=\"").unwrap().1;
+            let title = link.split_once("reading-order-title\">").unwrap().1;
+            format!(
+                "{} {}",
+                href.split_once('"').unwrap().0,
+                title.split_once('<').unwrap().0
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn reading_order_nav_links_listed_notes_in_order() {
+    let temp = Temp::new("reading-order");
+    let root = &temp.0;
+    write_notes(
+        &root.join("content"),
+        &[
+            (
+                "index.md",
+                "---\nreading-order:\n  - \"[[First]]\"\n  - \"[[Draft]]\"\n  - \"[[Hidden]]\"\n  - \"[[Second|Alias]]\"\n  - \"[[Missing]]\"\n  - \"[[Third]]\"\n---\nHome\n",
+            ),
+            ("First.md", "---\ntitle: One & only\n---\nText\n"),
+            ("Draft.md", "---\ndraft: true\n---\nText\n"),
+            ("Hidden.md", "---\nunlisted: true\n---\nText\n"),
+            ("deep/Second.md", "Text\n"),
+            ("Third.md", "Text\n"),
+        ],
+    );
+    let build = |enabled| {
+        build_project_end_to_end(
+            &reading_order_spec(root, enabled),
+            &root.join("public"),
+            None,
+        )
+        .unwrap()
+    };
+    let stats = build(true);
+    assert_eq!(
+        reading_order_links(root, "first.html"),
+        ["./deep/second Second"]
+    );
+    assert_eq!(
+        reading_order_links(root, "deep/second.html"),
+        ["../first One &amp; only", "../third Third"]
+    );
+    assert_eq!(
+        reading_order_links(root, "third.html"),
+        ["./deep/second Second"]
+    );
+    for page in ["index.html", "hidden.html"] {
+        assert!(reading_order_links(root, page).is_empty(), "{page}");
+    }
+    let html = fs::read_to_string(root.join("public/deep/second.html")).unwrap();
+    assert!(html.contains("Sebelumnya") && html.contains("Berikutnya"));
+    let home = fs::read_to_string(root.join("public/index.html")).unwrap();
+    assert!(!home.contains("reading-order"));
+    let broken: Vec<_> = stats
+        .broken_links
+        .iter()
+        .map(|link| link.target_slug.as_str())
+        .collect();
+    assert_eq!(broken, ["draft", "missing"]);
+    assert!(stats.private_links.is_empty());
+
+    let stats = build(false);
+    assert!(reading_order_links(root, "first.html").is_empty());
+    assert!(stats.broken_links.is_empty());
+    let home = fs::read_to_string(root.join("public/index.html")).unwrap();
+    assert!(home.contains("reading-order"));
+}
+
+#[test]
+fn reading_order_nav_rejects_unclear_lists() {
+    for (list, message) in [
+        ("Kyoto", "must be a list of quoted links"),
+        ("[[[Kyoto]]]", "must be a list of quoted links"),
+        ("[Kyoto]", "must be a list of quoted links"),
+        (
+            "[\"[[Kyoto]]\", \"[[Kyoto]]\"]",
+            "Kyoto.md is listed twice in reading-order: in index.md and index.md",
+        ),
+    ] {
+        let temp = Temp::new("reading-order-invalid");
+        write_notes(
+            &temp.0.join("content"),
+            &[
+                (
+                    "index.md",
+                    &format!("---\nreading-order: {list}\n---\nHome\n"),
+                ),
+                ("Kyoto.md", "Text\n"),
+            ],
+        );
+        let build = |enabled| {
+            build_project_end_to_end(
+                &reading_order_spec(&temp.0, enabled),
+                &temp.0.join("public"),
+                None,
+            )
+        };
+        let err = build(true).unwrap_err().to_string();
+        assert!(
+            err.contains(message) && err.contains("index.md"),
+            "{list}: {err}"
+        );
+        build(false).unwrap();
+    }
+}

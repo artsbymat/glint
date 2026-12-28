@@ -69,5 +69,3 @@ glint component reset footer
 ```
 
 Glint moves your version to `.glint/backups/` and uses the original again.
-
-Next: [[Build a Widget]].

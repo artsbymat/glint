@@ -4,6 +4,19 @@ permalink: /index
 aliases:
   - whats-new
   - features/search-explorer-graph
+reading-order:
+  - "[[Set Up from the Terminal]]"
+  - "[[Deploy Your Site]]"
+  - "[[Write Your First Notes]]"
+  - "[[Plan a Trip with Canvas and Bases]]"
+  - "[[Draw a Route with Excalidraw]]"
+  - "[[Configure Your Site]]"
+  - "[[Change the Theme]]"
+  - "[[Arrange the Layout]]"
+  - "[[Customize a Component]]"
+  - "[[Build a Widget]]"
+  - "[[Change Notes During the Build]]"
+  - "[[Keep Notes Private]]"
 ---
 
 You have a folder of notes and you want other people to read some of them. Glint turns that folder into a website with search, a folder list and links between pages.

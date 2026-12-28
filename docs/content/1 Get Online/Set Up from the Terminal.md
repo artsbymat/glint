@@ -103,5 +103,3 @@ The finished site is in `public/`. It is made again on every build, so edit the 
 
 > [!tip] When you forget an option
 > `glint --help` lists the commands. `glint build --help` lists the options of one command.
-
-Next: [[Deploy Your Site]] to put it online.

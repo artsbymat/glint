@@ -30,6 +30,7 @@ pub(crate) fn names() -> BTreeSet<&'static str> {
             "folder-page",
             "tag-page",
             "comments",
+            "reading-order",
             "short-permalinks",
             "spacer",
             "language-switcher",

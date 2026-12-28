@@ -58,7 +58,9 @@
       "يوجد {} أوسمة.",
       "يوجد {} أوسمة."
     ],
-    "first": "إظهار أول 10 أوسمة."
+    "first": "إظهار أول 10 أوسمة.",
+    "previous": "السابق",
+    "next": "التالي"
   },
   "ca-ES": {
     "dir": "ltr",
@@ -119,7 +121,9 @@
       "S'han trobat {} etiquetes en total.",
       "S'han trobat {} etiquetes en total."
     ],
-    "first": "Mostrant les primeres 10 etiquetes."
+    "first": "Mostrant les primeres 10 etiquetes.",
+    "previous": "Anterior",
+    "next": "Següent"
   },
   "cs-CZ": {
     "dir": "ltr",
@@ -180,7 +184,9 @@
       "Nalezeno celkem {} tagů.",
       "Nalezeno celkem {} tagů."
     ],
-    "first": "Zobrazují se první 10 tagy."
+    "first": "Zobrazují se první 10 tagy.",
+    "previous": "Předchozí",
+    "next": "Další"
   },
   "de-DE": {
     "dir": "ltr",
@@ -241,7 +247,9 @@
       "{} Tags insgesamt.",
       "{} Tags insgesamt."
     ],
-    "first": "Die ersten 10 Tags werden angezeigt."
+    "first": "Die ersten 10 Tags werden angezeigt.",
+    "previous": "Zurück",
+    "next": "Weiter"
   },
   "en-GB": {
     "dir": "ltr",
@@ -302,7 +310,9 @@
       "Found {} total tags.",
       "Found {} total tags."
     ],
-    "first": "Showing first 10 tags."
+    "first": "Showing first 10 tags.",
+    "previous": "Previous",
+    "next": "Next"
   },
   "en-US": {
     "dir": "ltr",
@@ -363,7 +373,9 @@
       "Found {} total tags.",
       "Found {} total tags."
     ],
-    "first": "Showing first 10 tags."
+    "first": "Showing first 10 tags.",
+    "previous": "Previous",
+    "next": "Next"
   },
   "es-ES": {
     "dir": "ltr",
@@ -424,7 +436,9 @@
       "Se han encontrado {} etiquetas en total.",
       "Se han encontrado {} etiquetas en total."
     ],
-    "first": "Mostrando las primeras 10 etiquetas."
+    "first": "Mostrando las primeras 10 etiquetas.",
+    "previous": "Anterior",
+    "next": "Siguiente"
   },
   "fa-IR": {
     "dir": "rtl",
@@ -485,7 +499,9 @@
       "{} برچسب یافت شد.",
       "{} برچسب یافت شد."
     ],
-    "first": "در حال نمایش 10 برچسب."
+    "first": "در حال نمایش 10 برچسب.",
+    "previous": "قبلی",
+    "next": "بعدی"
   },
   "fi-FI": {
     "dir": "ltr",
@@ -546,7 +562,9 @@
       "Löytyi yhteensä {} tunnistetta.",
       "Löytyi yhteensä {} tunnistetta."
     ],
-    "first": "Näytetään ensimmäiset 10 tunnistetta."
+    "first": "Näytetään ensimmäiset 10 tunnistetta.",
+    "previous": "Edellinen",
+    "next": "Seuraava"
   },
   "fr-FR": {
     "dir": "ltr",
@@ -607,7 +625,9 @@
       "Trouvé {} étiquettes au total.",
       "Trouvé {} étiquettes au total."
     ],
-    "first": "Affichage des premières 10 étiquettes."
+    "first": "Affichage des premières 10 étiquettes.",
+    "previous": "Précédent",
+    "next": "Suivant"
   },
   "he-IL": {
     "dir": "rtl",
@@ -668,7 +688,9 @@
       "{} תגיות נמצאו סך הכל.",
       "{} תגיות נמצאו סך הכל."
     ],
-    "first": "מראה את ה-10 תגיות הראשונות."
+    "first": "מראה את ה-10 תגיות הראשונות.",
+    "previous": "הקודם",
+    "next": "הבא"
   },
   "hu-HU": {
     "dir": "ltr",
@@ -729,7 +751,9 @@
       "Összesen {} címke található.",
       "Összesen {} címke található."
     ],
-    "first": "Első 10 címke megjelenítve."
+    "first": "Első 10 címke megjelenítve.",
+    "previous": "Előző",
+    "next": "Következő"
   },
   "id-ID": {
     "dir": "ltr",
@@ -790,7 +814,9 @@
       "Ditemukan total {} tag.",
       "Ditemukan total {} tag."
     ],
-    "first": "Menampilkan 10 tag pertama."
+    "first": "Menampilkan 10 tag pertama.",
+    "previous": "Sebelumnya",
+    "next": "Berikutnya"
   },
   "it-IT": {
     "dir": "ltr",
@@ -851,7 +877,9 @@
       "Trovate {} etichette totali.",
       "Trovate {} etichette totali."
     ],
-    "first": "Prime 10 etichette."
+    "first": "Prime 10 etichette.",
+    "previous": "Precedente",
+    "next": "Successivo"
   },
   "ja-JP": {
     "dir": "ltr",
@@ -912,7 +940,9 @@
       "全{}個のタグを表示中",
       "全{}個のタグを表示中"
     ],
-    "first": "のうち最初の10件を表示しています"
+    "first": "のうち最初の10件を表示しています",
+    "previous": "前へ",
+    "next": "次へ"
   },
   "kk-KZ": {
     "dir": "ltr",
@@ -973,7 +1003,9 @@
       "Барлығы {} тег табылды.",
       "Барлығы {} тег табылды."
     ],
-    "first": "Алғашқы 10 тег көрсетілуде."
+    "first": "Алғашқы 10 тег көрсетілуде.",
+    "previous": "Алдыңғы",
+    "next": "Келесі"
   },
   "ko-KR": {
     "dir": "ltr",
@@ -1034,7 +1066,9 @@
       "총 {}개의 태그를 찾았습니다.",
       "총 {}개의 태그를 찾았습니다."
     ],
-    "first": "처음 10개의 태그"
+    "first": "처음 10개의 태그",
+    "previous": "이전",
+    "next": "다음"
   },
   "lt-LT": {
     "dir": "ltr",
@@ -1095,7 +1129,9 @@
       "Rasta iš viso {} žymos.",
       "Rasta iš viso {} žymų."
     ],
-    "first": "Rodomos pirmosios 10 žymų."
+    "first": "Rodomos pirmosios 10 žymų.",
+    "previous": "Ankstesnis",
+    "next": "Kitas"
   },
   "nb-NO": {
     "dir": "ltr",
@@ -1156,7 +1192,9 @@
       "Fant totalt {} tagger.",
       "Fant totalt {} tagger."
     ],
-    "first": "Viser første 10 tagger."
+    "first": "Viser første 10 tagger.",
+    "previous": "Forrige",
+    "next": "Neste"
   },
   "nl-NL": {
     "dir": "ltr",
@@ -1217,7 +1255,9 @@
       "{} labels gevonden.",
       "{} labels gevonden."
     ],
-    "first": "Eerste 10 labels tonen."
+    "first": "Eerste 10 labels tonen.",
+    "previous": "Vorige",
+    "next": "Volgende"
   },
   "pl-PL": {
     "dir": "ltr",
@@ -1278,7 +1318,9 @@
       "Znalezionych wszystkich znaczników: {}.",
       "Znalezionych wszystkich znaczników: {}."
     ],
-    "first": "Pokazuje 10 pierwszych znaczników."
+    "first": "Pokazuje 10 pierwszych znaczników.",
+    "previous": "Poprzednia",
+    "next": "Następna"
   },
   "pt-BR": {
     "dir": "ltr",
@@ -1339,7 +1381,9 @@
       "Encontradas {} tags.",
       "Encontradas {} tags."
     ],
-    "first": "Mostrando as 10 primeiras tags."
+    "first": "Mostrando as 10 primeiras tags.",
+    "previous": "Anterior",
+    "next": "Próxima"
   },
   "ro-RO": {
     "dir": "ltr",
@@ -1400,7 +1444,9 @@
       "Au fost găsite {} etichete în total.",
       "Au fost găsite {} etichete în total."
     ],
-    "first": "Se afișează primele 10 etichete."
+    "first": "Se afișează primele 10 etichete.",
+    "previous": "Anterior",
+    "next": "Următor"
   },
   "ru-RU": {
     "dir": "ltr",
@@ -1461,7 +1507,9 @@
       "Всего {} тега",
       "Всего {} тегов"
     ],
-    "first": "Показываются 10 тегов"
+    "first": "Показываются 10 тегов",
+    "previous": "Назад",
+    "next": "Далее"
   },
   "th-TH": {
     "dir": "ltr",
@@ -1522,7 +1570,9 @@
       "มีทั้งหมด {} แท็ก",
       "มีทั้งหมด {} แท็ก"
     ],
-    "first": "แสดง 10 แท็กแรก"
+    "first": "แสดง 10 แท็กแรก",
+    "previous": "ก่อนหน้า",
+    "next": "ถัดไป"
   },
   "tr-TR": {
     "dir": "ltr",
@@ -1583,7 +1633,9 @@
       "Toplam {} adet etiket bulundu.",
       "Toplam {} adet etiket bulundu."
     ],
-    "first": "İlk 10 etiket gösteriliyor."
+    "first": "İlk 10 etiket gösteriliyor.",
+    "previous": "Önceki",
+    "next": "Sonraki"
   },
   "uk-UA": {
     "dir": "ltr",
@@ -1644,7 +1696,9 @@
       "Всього знайдено міток: {}.",
       "Всього знайдено міток: {}."
     ],
-    "first": "Показ перших 10 міток."
+    "first": "Показ перших 10 міток.",
+    "previous": "Назад",
+    "next": "Далі"
   },
   "vi-VN": {
     "dir": "ltr",
@@ -1705,7 +1759,9 @@
       "Có tổng cộng {} thẻ.",
       "Có tổng cộng {} thẻ."
     ],
-    "first": "Đang hiển thị 10 trang đầu tiên."
+    "first": "Đang hiển thị 10 trang đầu tiên.",
+    "previous": "Trước",
+    "next": "Tiếp theo"
   },
   "zh-CN": {
     "dir": "ltr",
@@ -1766,7 +1822,9 @@
       "总共有{}个标签。",
       "总共有{}个标签。"
     ],
-    "first": "显示前10个标签。"
+    "first": "显示前10个标签。",
+    "previous": "上一篇",
+    "next": "下一篇"
   },
   "zh-TW": {
     "dir": "ltr",
@@ -1827,6 +1885,8 @@
       "總共有 {} 個標籤。",
       "總共有 {} 個標籤。"
     ],
-    "first": "顯示前 10 個標籤。"
+    "first": "顯示前 10 個標籤。",
+    "previous": "上一篇",
+    "next": "下一篇"
   }
 }

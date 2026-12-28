@@ -65,5 +65,3 @@ Start with `preMarkdown`. You work with plain text, and readers can find what yo
 
 > [!warning] Plugins run on your computer
 > A build plugin can read your files and use the network, like any other program you start. Read the code before you use one from somebody else.
-
-Next: [[Keep Notes Private]].

@@ -96,5 +96,3 @@ With Glint Publish, open **Settings → Glint Publish → Appearance** and choos
 ```
 
 Run **Preview site** to look at it. Then run **Publish changes** and tick `glint.css` under **Site customization**. It is never ticked for you.
-
-Next: [[Arrange the Layout]].

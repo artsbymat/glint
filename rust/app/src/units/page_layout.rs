@@ -35,6 +35,7 @@ pub(super) fn defaults(name: &str) -> (&'static str, i64) {
         "content-meta" => ("beforeBody", 20),
         "short-permalinks" => ("beforeBody", 25),
         "tag-list" => ("beforeBody", 30),
+        "reading-order" => ("afterBody", 5),
         "comments" => ("afterBody", 10),
         "recent-notes" => ("afterBody", 20),
         "footer" => ("footer", 50),

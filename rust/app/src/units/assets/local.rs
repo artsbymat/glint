@@ -337,6 +337,9 @@ pub(super) fn apply(
         scripts.push_str(&module(files, "lightbox", code));
         css.push_str(glint_default("assets/styles/lightbox.css").unwrap());
     }
+    if dynamic::plugin_enabled(cfg, "reading-order") {
+        css.push_str(glint_default("assets/styles/reading-order.css").unwrap());
+    }
     let (mut post, extras) = components(root, cfg, manifest, res, files, &mut scripts)?;
     plugins(root, cfg, files, &mut css, &mut scripts)?;
     if let Some(dir) = theme {

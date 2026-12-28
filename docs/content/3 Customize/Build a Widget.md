@@ -54,5 +54,3 @@ plugins:
 This picture also has the theme from [[Change the Theme]] and the recent notes from [[Configure Your Site]].
 
 When you get to Yogyakarta, change `message` in the settings. The HTML stays the same.
-
-Next: [[Change Notes During the Build]].

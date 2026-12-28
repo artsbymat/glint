@@ -21,6 +21,8 @@ Without these settings, `index.xml` stays the same.
 
 Set `configuration.assets.lightbox: true` to let readers click an image in a note to enlarge it. The option is off by default.
 
+Turn on the `reading-order` plugin to link notes in a fixed order. List them once in the `reading-order` property of any note, and each one gets links to the previous and the next note.
+
 ## v0.1.14 · Note properties
 
 The properties panel now follows its options in `glint.config.yaml`. See Navigation and reading.
