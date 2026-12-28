@@ -564,6 +564,12 @@ document.addEventListener("change", (event) => {
   }
 });
 
+const SORT_ICONS = {
+  none: "M21 16l-4 4-4-4M17 20V4M3 8l4-4 4 4M7 4v16",
+  ascending: "M5 12l7-7 7 7M12 19V5",
+  descending: "M19 12l-7 7-7-7M12 5v14",
+};
+
 document.addEventListener("click", (event) => {
   const button = event.target.closest(".glint-bases [data-base-column]");
   if (!button) return;
@@ -574,11 +580,11 @@ document.addEventListener("click", (event) => {
   const active = panel.querySelector("th[aria-sort]");
   if (active) {
     active.removeAttribute("aria-sort");
-    active.querySelector("button span").textContent = "⇅";
+    active.querySelector("button path").setAttribute("d", SORT_ICONS.none);
   }
   if (direction) {
     header.setAttribute("aria-sort", direction);
-    button.querySelector("span").textContent = direction === "ascending" ? "↑" : "↓";
+    button.querySelector("path").setAttribute("d", SORT_ICONS[direction]);
   }
   sortResults(panel, direction ? Number(button.dataset.baseColumn) * 2 + (direction === "ascending" ? 1 : 2) : 0);
 });

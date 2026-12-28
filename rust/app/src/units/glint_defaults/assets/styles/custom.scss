@@ -479,31 +479,14 @@ pre > .clipboard-button:hover {
   background-color: color-mix(in srgb, var(--lightgray) 20%, transparent);
 }
 
-.bases-table th[data-sortable="true"] > .bases-table-header-sort {
-  position: static;
-  transform: none;
-  border: 0;
+.bases-formula-error .bases-formula-error-icon::before {
+  content: "";
   width: 1em;
-  height: auto;
-  margin: 0;
-  margin-inline-start: 0.3em;
-  text-align: center;
-  line-height: 1;
-  color: var(--gray);
-
-  &::before {
-    content: "⇅";
-  }
-}
-
-.bases-table th.is-sorted-asc > .bases-table-header-sort::before {
-  content: "↑";
-  color: var(--secondary);
-}
-
-.bases-table th.is-sorted-desc > .bases-table-header-sort::before {
-  content: "↓";
-  color: var(--secondary);
+  height: 1em;
+  background: #e5a50a;
+  align-self: center;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 20h20zM12 10v4m0 3v.01'/%3E%3C/svg%3E") center / contain no-repeat;
+  display: inline-block;
 }
 
 // 9. Popovers & Scrollbar polish

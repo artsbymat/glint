@@ -46,7 +46,7 @@ dialog.glint-lightbox button {
   border-radius: 50%;
   background: rgb(0 0 0 / 60%);
   color: #fff;
-  font-size: 1.75rem;
-  line-height: 1;
+  display: grid;
+  place-items: center;
   cursor: pointer;
 }

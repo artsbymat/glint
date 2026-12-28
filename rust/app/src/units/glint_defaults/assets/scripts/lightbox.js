@@ -26,7 +26,8 @@ function open(image) {
   const close = document.createElement("button");
   close.type = "button";
   close.setAttribute("aria-label", "Close");
-  close.textContent = "×";
+  close.innerHTML =
+    '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
   const large = document.createElement("img");
   large.src = image.currentSrc || image.src;
   large.alt = image.alt;

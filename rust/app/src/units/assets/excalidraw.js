@@ -301,12 +301,22 @@ if (!customElements.get("glint-drawing")) {
       on(this, "focusout", e => {
         if (!page && document.fullscreenElement !== this && !this.contains(e.relatedTarget)) activate(false)
       })
+      const icons = {
+        minus:"M5 12h14",
+        plus:"M5 12h14M12 5v14",
+        expand:"M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3",
+        play:"M6 3l14 9-14 9z",
+        left:"M19 12H5M12 19l-7-7 7-7",
+        right:"M5 12h14M12 5l7 7-7 7",
+        close:"M18 6 6 18M6 6l12 12",
+      }
       const button = (title, text, fn) => {
         const b = document.createElement("button")
         b.type = "button"
         b.title = title
         b.setAttribute("aria-label", t(title))
-        b.textContent = text
+        if (icons[text]) b.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;pointer-events:none"><path d="${icons[text]}"/></svg>`
+        else b.textContent = text
         b.style.cssText = "cursor:pointer;color:inherit;padding:4px"
         on(b, "click", fn)
         this.controls.append(b)
@@ -395,12 +405,12 @@ if (!customElements.get("glint-drawing")) {
         const center = focus || {x:x+w/2,y:y+h/2}
         place(el,[x+(center.x-x)*(1-ratio),y+(center.y-y)*(1-ratio),w*ratio,h*ratio])
       }
-      button("Zoom out","−",()=>zoom(1.25,null,svg))
+      button("Zoom out","minus",()=>zoom(1.25,null,svg))
       const reset = button("Fit drawing","100%",()=>move(initial))
-      button("Zoom in","+",()=>zoom(.8,null,svg))
+      button("Zoom in","plus",()=>zoom(.8,null,svg))
       const canEnlarge = this.dataset.full === "true" && Boolean(this.requestFullscreen)
       const toggle = () => document.fullscreenElement ? document.exitFullscreen() : enlarge()
-      if (canEnlarge) button("Fullscreen","⛶",toggle)
+      if (canEnlarge) button("Fullscreen","expand",toggle)
 
       const items = Array.from(svg.querySelectorAll("g[data-element]")).filter(item => item.ownerSVGElement === svg)
       // Bounds in scene units, including rotation and frame transforms.
@@ -512,10 +522,10 @@ if (!customElements.get("glint-drawing")) {
           go(0)
           this.focus({preventScroll:true})
         }
-        const start = button("Present","▶",present)
-        const previous = button("Previous slide","←",()=>go(slide-1))
-        const following = button("Next slide","→",()=>go(slide+1))
-        bar.append(previous,counter,following,button("End presentation","✕",finish))
+        const start = button("Present","play",present)
+        const previous = button("Previous slide","left",()=>go(slide-1))
+        const following = button("Next slide","right",()=>go(slide+1))
+        bar.append(previous,counter,following,button("End presentation","close",finish))
         this.controls.append(bar)
         this.window = () => {
           windowed = document.fullscreenElement === this

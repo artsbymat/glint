@@ -43,10 +43,10 @@ try {
   const viewers = page.locator("glint-drawing")
   assert.equal(await viewers.count(),2)
   assert.equal(await viewers.last().locator("button").count(),0)
-  const svg = viewers.first().locator("svg")
+  const svg = viewers.first().locator(":scope > svg")
   if (process.argv[3]) {
     const reference = await readFile(process.argv[3],"utf8")
-    const map = viewers.last().locator("svg")
+    const map = viewers.last().locator(":scope > svg")
     assert.equal(await map.getAttribute("viewBox"), "-16 -16 202 162")
     // SVG image documents cannot load external URLs. Give the rasterizer
     // the same local Latin subset used by the page for the label "Map".

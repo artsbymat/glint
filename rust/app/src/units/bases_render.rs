@@ -24,6 +24,8 @@ impl FilterNode {
     }
 }
 
+const SORT_ICON: &str = r#"<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-0.125em;pointer-events:none"><path d="M21 16l-4 4-4-4M17 20V4M3 8l4-4 4 4M7 4v16"/></svg>"#;
+
 #[derive(Clone, Debug)]
 pub struct SortEntry {
     pub property: String,
@@ -3116,7 +3118,7 @@ fn render_table_view(
         if ctx.glint {
             let _ = write!(
                 out,
-                r#"<th scope="col"{style}><button type="button" data-base-column="{index}">{} <span aria-hidden="true">⇅</span></button></th>"#,
+                r#"<th scope="col"{style}><button type="button" data-base-column="{index}">{} <span aria-hidden="true">{SORT_ICON}</span></button></th>"#,
                 html_escape(&get_column_label(col, data))
             );
             continue;
