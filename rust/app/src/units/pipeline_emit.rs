@@ -1,6 +1,6 @@
 use super::locales::{counted, label};
 mod encrypted;
-mod excalidraw;
+pub(super) mod excalidraw;
 pub(super) mod feeds;
 mod image_assets;
 mod links;

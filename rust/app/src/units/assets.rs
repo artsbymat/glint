@@ -687,7 +687,8 @@ pub fn emit_component_resources_portable(
     let mut extra = 0;
     let mut config = super::pipeline::parse_config(&raw)?;
     let glint = super::pipeline::glint_design(&config);
-    let customize = changed || edited || local || glint;
+    let lightbox = config["configuration"]["assets"]["lightbox"] == true;
+    let customize = changed || edited || local || glint || lightbox;
     let theme = if customize {
         local::theme(root, &mut config)?
     } else {
@@ -728,6 +729,7 @@ pub fn emit_component_resources_portable(
         }
         if local
             || glint
+            || lightbox
             || config["plugins"].as_array().is_some_and(|plugins| {
                 plugins.iter().any(|p| {
                     p["enabled"] == true

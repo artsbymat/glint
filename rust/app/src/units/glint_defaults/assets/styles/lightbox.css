@@ -1,0 +1,52 @@
+[data-glint-lightbox] {
+  cursor: zoom-in;
+}
+[data-glint-lightbox]:focus-visible {
+  outline: 2px solid var(--secondary);
+  outline-offset: 2px;
+}
+html:has(dialog.glint-lightbox[open]) {
+  overflow: hidden;
+}
+dialog.glint-lightbox {
+  box-sizing: border-box;
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 1rem;
+  border: 0;
+  background: transparent;
+  cursor: zoom-out;
+}
+dialog.glint-lightbox[open] {
+  display: grid;
+  place-items: center;
+}
+dialog.glint-lightbox::backdrop {
+  background: rgb(0 0 0 / 85%);
+}
+dialog.glint-lightbox img {
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100dvh - 2rem);
+  margin: 0;
+  object-fit: contain;
+  content-visibility: visible;
+  cursor: default;
+}
+dialog.glint-lightbox button {
+  position: fixed;
+  top: 0.75rem;
+  right: 0.75rem;
+  z-index: 1;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 60%);
+  color: #fff;
+  font-size: 1.75rem;
+  line-height: 1;
+  cursor: pointer;
+}

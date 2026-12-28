@@ -344,7 +344,7 @@ fn embedded_files(body: &str) -> HashMap<&str, &str> {
 }
 
 /// Viewer text in the language of the page. The same file serves the controls.
-pub(super) fn label<'a>(locale: &str, text: &'a str) -> std::borrow::Cow<'a, str> {
+pub(in crate::units) fn label<'a>(locale: &str, text: &'a str) -> std::borrow::Cow<'a, str> {
     static LABELS: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
         serde_json::from_str(include_str!("../assets/excalidraw-labels.json")).unwrap()
     });

@@ -19,6 +19,8 @@ RSS has two new settings under `configuration.contentIndex`:
 
 Without these settings, `index.xml` stays the same.
 
+Set `configuration.assets.lightbox: true` to let readers click an image in a note to enlarge it. The option is off by default.
+
 ## v0.1.14 · Note properties
 
 The properties panel now follows its options in `glint.config.yaml`. See Navigation and reading.

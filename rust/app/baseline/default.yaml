@@ -26,6 +26,7 @@ configuration:
     enableRSS: true
   assets:
     webp: false
+    lightbox: false
 plugins:
 - source: created-modified-date
   enabled: true

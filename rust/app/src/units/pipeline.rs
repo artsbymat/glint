@@ -336,16 +336,18 @@ impl PipelineConfig {
         preview_base_path: Option<&str>,
     ) -> io::Result<Self> {
         let mut config = parse_config(&std::fs::read(config_path)?)?;
-        if let Some(value) = config["configuration"]["assets"].get("webp")
-            && !value.is_boolean()
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!(
-                    "configuration.assets.webp in {} must be true or false",
-                    config_path.display()
-                ),
-            ));
+        for name in ["webp", "lightbox"] {
+            if let Some(value) = config["configuration"]["assets"].get(name)
+                && !value.is_boolean()
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!(
+                        "configuration.assets.{name} in {} must be true or false",
+                        config_path.display()
+                    ),
+                ));
+            }
         }
         let root = config_path.parent().ok_or(io::ErrorKind::InvalidInput)?;
         let markup = super::markup::Markup::load(root, &mut config)?;

@@ -1,0 +1,16 @@
+configuration:
+  pageTitle: Lightbox fixture
+  baseUrl: example.com
+  enableSPA: true
+  enablePopovers: true
+  theme:
+    name: default
+  assets:
+    lightbox: true
+plugins:
+  obsidian-flavored-markdown: true
+  github-flavored-markdown: true
+  content-page: true
+  encrypted-pages: true
+  search: true
+  article-title: true

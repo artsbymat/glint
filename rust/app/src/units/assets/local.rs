@@ -1,6 +1,7 @@
 use super::super::embedded::{COMPONENT_SOURCES, glint_default, lookup};
+use super::super::pipeline_emit::excalidraw::label;
 use super::*;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::io::Write;
 
 const GLINT_PALETTE: &str = include_str!("palettes/default.yaml");
@@ -323,6 +324,18 @@ pub(super) fn apply(
                     .to_owned(),
             ));
         }
+    }
+    if cfg["configuration"]["assets"]["lightbox"] == true {
+        let close = json!(label(
+            cfg["configuration"]["locale"].as_str().unwrap_or("en-US"),
+            "Close"
+        ))
+        .to_string();
+        let code = glint_default("assets/scripts/lightbox.js")
+            .unwrap()
+            .replace("\"Close\"", &close);
+        scripts.push_str(&module(files, "lightbox", code));
+        css.push_str(glint_default("assets/styles/lightbox.css").unwrap());
     }
     let (mut post, extras) = components(root, cfg, manifest, res, files, &mut scripts)?;
     plugins(root, cfg, files, &mut css, &mut scripts)?;

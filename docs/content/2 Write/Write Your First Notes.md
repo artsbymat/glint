@@ -60,6 +60,16 @@ This is the result. Change the original and every copy changes with it.
 
 Images work the same way. `![[kyoto.png|400]]` shows a picture 400 pixels wide.
 
+To let readers click a picture and see it larger, turn on the lightbox:
+
+```yaml title="glint.config.yaml"
+configuration:
+  assets:
+    lightbox: true
+```
+
+Pictures that are links still open their link.
+
 ## Mark what matters
 
 The tip in the packing list is a callout. It starts with a type in square brackets:

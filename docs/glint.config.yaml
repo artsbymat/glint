@@ -21,6 +21,8 @@ configuration:
     name: default
   links:
     markdownLinkResolution: shortest
+  assets:
+    lightbox: true
   contentIndex:
     enableSiteMap: true
     enableRSS: true

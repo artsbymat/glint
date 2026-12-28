@@ -2966,3 +2966,38 @@ fn passwords_stay_out_of_properties_when_encryption_is_off() {
     assert!(html.contains(r#"data-property-key="rating""#));
     assert!(!html.contains("secret-word"));
 }
+
+#[test]
+fn lightbox_is_opt_in_and_uses_the_site_language() {
+    let p = Project::new("lightbox");
+    p.run("create --no-interactive");
+    let config = p.read("glint.config.yaml");
+    let module = |p: &Project| {
+        fs::read_dir(p.0.join("public/static/scripts"))
+            .unwrap()
+            .flatten()
+            .find(|e| e.file_name().to_string_lossy().starts_with("lightbox-"))
+            .map(|e| fs::read_to_string(e.path()).unwrap())
+    };
+    p.run("build --no-og");
+    assert!(module(&p).is_none());
+    assert!(!p.asset("component").contains("glint-lightbox"));
+
+    let enabled = config
+        .replace("lightbox: false", "lightbox: true")
+        .replace("locale: en-US", "locale: id-ID");
+    p.write("glint.config.yaml", &enabled);
+    p.run("build --no-og");
+    let script = module(&p).unwrap();
+    assert!(script.contains("\"Tutup\"") && !script.contains("\"Close\""));
+    assert!(p.asset("postscript").contains("lightbox-"));
+
+    p.write(
+        "glint.config.yaml",
+        &config.replace("lightbox: false", "lightbox: maybe"),
+    );
+    assert!(
+        p.fails("build --no-og")
+            .contains("configuration.assets.lightbox")
+    );
+}
