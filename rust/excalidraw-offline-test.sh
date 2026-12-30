@@ -57,7 +57,7 @@ if grep -rFl SENTINEL "$work/site"; then
     exit 1
 fi
 # Repeated drawings share one viewer definition and a unique set of font files.
-test "$(grep -ho 'customElements.define("glint-drawing"' "$work/site"/postscript-*.js | wc -l)" -eq 1
+test "$(grep -ho 'customElements.define("glint-drawing"' "$work/site"/static/scripts/drawing-*.js | wc -l)" -eq 1
 test -z "$(sha256sum "$work/site"/static/excalidraw/*.woff2 | cut -d' ' -f1 | sort | uniq -d)"
 test "$(head -c4 "$work/site/map.excalidraw-og-image.webp")" = RIFF
 grep -q 'href="https://youtu.be/' "$work/site/embeds.excalidraw.html"

@@ -56,9 +56,9 @@ try {
   const page = await context.newPage()
   const errors = []
   page.on("pageerror",error => errors.push(error.message))
-  await page.goto(origin+"/writing/places.base")
+  await page.goto(origin+"/example-vault/places.base")
   const calls = kind => page.evaluate(kind => mapCalls.filter(call => call[0] === kind).map(call => call[1]),kind)
-  const pin = page.locator('.is-marker[data-slug$="eiffel-tower"]')
+  const pin = page.locator('.is-marker[data-slug$="paris"]')
   await pin.waitFor()
 
   // The configured center opens the map, and the button still shows every pin.
@@ -78,21 +78,21 @@ try {
   assert.notEqual(style.layers[1].paint["fill-color"],paper)
 
   // A pin keeps its name and opens a card. Escape closes it and returns focus.
-  assert.equal(await pin.getAttribute("aria-label"),"Eiffel Tower")
+  assert.equal(await pin.getAttribute("aria-label"),"Paris")
   const address = page.url()
   await pin.focus()
   await page.keyboard.press("Enter")
   const card = page.locator(".maplibregl-popup .bases-map-card")
   await card.waitFor()
   assert.equal(page.url(),address)
-  assert.match(await card.innerText(),/Example place note/)
-  assert.ok(await card.getByRole("link",{name:"Eiffel Tower"}).evaluate(link => link === document.activeElement))
+  assert.match(await card.innerText(),/Two museum days/)
+  assert.ok(await card.getByRole("link",{name:"Paris"}).evaluate(link => link === document.activeElement))
   await page.keyboard.press("Escape")
   assert.equal(await card.count(),0)
   assert.ok(await pin.evaluate(link => link === document.activeElement))
   await page.keyboard.press("Enter")
-  await card.getByRole("link",{name:"Eiffel Tower"}).click()
-  await page.waitForURL(/eiffel-tower/)
+  await card.getByRole("link",{name:"Paris"}).click()
+  await page.waitForURL(/paris/)
   assert.deepEqual(errors,[])
   console.log("Map pins, cards, fit control and dark colors passed")
 } finally {

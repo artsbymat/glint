@@ -22,7 +22,7 @@ try {
     if (/^(?:static\/)?[\w-]+\.css$/.test(file)) {
       return route.fulfill({path:join(process.argv[2],file),contentType:"text/css"})
     }
-    if (/^postscript-[a-f0-9]+\.js$/.test(file)) {
+    if (/^(?:postscript|static\/scripts\/drawing)-[a-f0-9]+\.js$/.test(file)) {
       return route.fulfill({path:join(process.argv[2],file),contentType:"text/javascript"})
     }
     if (/^static\/excalidraw\/[A-Za-z]+-Regular(?:-[A-Za-z0-9_-]+)?\.woff2$/.test(file)) {
@@ -222,6 +222,7 @@ try {
   await page.waitForFunction(() => document.querySelector("glint-drawing text").getAttribute("textLength")==="40")
   await page.setViewportSize({width:1280,height:720})
   await page.goto("https://fixture.invalid/fonts.excalidraw.html")
+  await theme.selectOption("dark")
   const adaptive = root.locator('[data-element="adaptive"]')
   const original = root.locator('[data-element="original"]')
   assert.match(await adaptive.locator("image").getAttribute("href"), /^data:image\/svg\+xml;base64,/)
