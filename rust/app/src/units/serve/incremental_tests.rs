@@ -149,7 +149,7 @@ fn incremental_matches_clean_build() {
     assert_eq!((parsed, transformed), (0, 0));
     for (path, text) in [
         ("assets/scripts/custom.js", "window.testMarker = 1"),
-        ("components/graph/extra.scss", ".graph { color: blue; }"),
+        ("components/graph/style.css", ".graph { color: blue; }"),
         ("static/robots.txt", "User-agent: *"),
     ] {
         let file = root.join(path);

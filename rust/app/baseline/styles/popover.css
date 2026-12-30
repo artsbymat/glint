@@ -1,4 +1,3 @@
-@use "../../styles/variables.scss" as *;
 
 @keyframes dropin {
   0% {
@@ -76,7 +75,7 @@
     opacity 0.3s ease,
     visibility 0.3s ease;
 
-  @media all and ($mobile) {
+  @media (max-width: 800px) {
     display: none !important;
   }
 }

@@ -270,10 +270,39 @@ fn module(files: &mut Files, name: &str, code: String) -> String {
     )
 }
 
-#[derive(Deserialize)]
-struct Styles {
-    hash: String,
-    ranges: HashMap<String, [usize; 2]>,
+// Preserve the original cascade order without depending on packed byte ranges.
+pub(super) fn component_css(cfg: &Value) -> io::Result<Vec<u8>> {
+    let glint = super::super::pipeline::glint_design(cfg);
+    let mut css = String::from("@layer glint-base{");
+    for name in [
+        "breadcrumbs",
+        "article-title",
+        "note-properties",
+        "content-meta",
+        "canvas-page",
+        "page-title",
+        "search",
+        "darkmode",
+        "reader-mode",
+        "explorer",
+        "graph",
+        "table-of-contents",
+        "backlinks",
+        "footer",
+        "bases-page",
+        "encrypted-pages",
+    ] {
+        if !dynamic::plugin_enabled(cfg, name) {
+            continue;
+        }
+        let key = format!("{name}/style.css");
+        let source = super::super::embedded::component_source(glint, &key)
+            .ok_or_else(|| io::Error::other(format!("Missing component source {key}")))?;
+        let source = std::str::from_utf8(source).map_err(io::Error::other)?;
+        css.push_str(&dynamic::minify_css(source));
+    }
+    css.push('}');
+    Ok(css.into_bytes())
 }
 
 pub(super) fn apply(
@@ -289,10 +318,10 @@ pub(super) fn apply(
     let mut css = String::new();
     let mut scripts = String::new();
     let glint_style = glint
-        .then(|| glint_default("assets/styles/custom.scss"))
+        .then(|| glint_default("assets/styles/custom.css"))
         .flatten();
     if let Some(source) = glint_style {
-        let css = dynamic::compile_scss_entry(source, root, root)?;
+        let css = dynamic::minify_css(source);
         files
             .get_mut(&res.index_css)
             .ok_or(io::ErrorKind::InvalidData)?
@@ -384,7 +413,7 @@ pub(super) fn apply(
         let path = styles.join(path);
         validate(root, &path)?;
         if let Some(source) = glint_style
-            && path == styles.join("custom.scss")
+            && path == styles.join("custom.css")
             && fs::read(&path)? == source.as_bytes()
         {
             continue;
@@ -399,11 +428,7 @@ pub(super) fn apply(
         }
     }
     // Project styles cascade after the embedded Glint component styles.
-    let stylesheet = if glint {
-        &res.component_css
-    } else {
-        &res.index_css
-    };
+    let stylesheet = &res.component_css;
     files
         .get_mut(stylesheet)
         .ok_or(io::ErrorKind::InvalidData)?
@@ -435,12 +460,6 @@ fn components(
             .ok_or(io::ErrorKind::InvalidData)?,
     )
     .map_err(io::Error::other)?;
-    let mut component = files
-        .remove(&res.component_css)
-        .ok_or(io::ErrorKind::InvalidData)?;
-    let map: Styles =
-        serde_json::from_slice(include_bytes!("../../../baseline/components/styles.json"))?;
-    let mut changes = vec![];
     let mut extras = vec![];
     let mut early = false;
     let glint = super::super::pipeline::glint_design(cfg);
@@ -461,49 +480,13 @@ fn components(
                 .flatten()
                 .map(str::to_owned))
         };
-        if name == "tag-list" {
-            if dir.join("style.scss").exists() || dir.join("extra.scss").exists() {
-                return Err(io::Error::other(
-                    "Convert tag-list Sass to native CSS in components/tag-list/style.css",
-                ));
-            }
-            if dir.join("style.css").is_file() {
-                extras.push(dir.join("style.css"));
-            }
+        if dir.join("style.scss").exists() || dir.join("extra.scss").exists() {
+            return Err(io::Error::other(format!(
+                "Convert Sass syntax in components/{name} to native CSS and merge differences into components/{name}/style.css"
+            )));
         }
-        let path = dir.join("style.scss");
-        let rel = format!("{name}/style.scss");
-        if let Some(source) = read("style.scss")?
-            && lookup(COMPONENT_SOURCES, &rel) != Some(source.as_bytes())
-        {
-            let replacement = if path.is_file() {
-                style(root, &path)?
-            } else {
-                dynamic::compile_scss_entry(&source, root, root)?
-            };
-            let [start, end] = if let Some(range) = map.ranges.get(name) {
-                if manifest.files.get(&res.component_css) != Some(&map.hash) {
-                    return Err(io::Error::other(
-                        "Cannot replace a component in an incompatible CSS pack",
-                    ));
-                }
-                *range
-            } else {
-                let original = {
-                    let rel = manifest
-                        .optional_styles
-                        .get(&format!("plugin:{name}"))
-                        .ok_or(io::ErrorKind::InvalidData)?;
-                    lookup(super::super::embedded::PACKED_ASSETS, rel)
-                        .ok_or(io::ErrorKind::InvalidData)?
-                };
-                let start = component
-                    .windows(original.len())
-                    .position(|w| w == original)
-                    .ok_or(io::ErrorKind::InvalidData)?;
-                [start, start + original.len()]
-            };
-            changes.push((start, end, replacement));
+        if dir.join("style.css").is_file() {
+            extras.push(dir.join("style.css"));
         }
         if let Some(mut code) = read("script.js")? {
             if matches!(name, "darkmode" | "reader-mode") {
@@ -531,9 +514,6 @@ fn components(
                 scripts.push_str(&module(files, name, code));
             }
         }
-        if dir.join("extra.scss").is_file() {
-            extras.push(dir.join("extra.scss"));
-        }
         if let Some(code) = read("extra.js")? {
             scripts.push_str(&module(files, &format!("{name}-extra"), code));
         }
@@ -560,14 +540,6 @@ fn components(
         }
         files.insert(res.prescript_js.clone(), pre.into_bytes());
     }
-    changes.sort_unstable();
-    for (start, end, value) in changes.into_iter().rev() {
-        if start > end || end > component.len() {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        component.splice(start..end, value.bytes());
-    }
-    files.insert(res.component_css.clone(), component);
     Ok((post, extras))
 }
 

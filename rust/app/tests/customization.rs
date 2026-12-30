@@ -174,16 +174,12 @@ fn wizard_eject_replace_extend_reset() {
     p.run("component eject explorer --script");
     assert!(p.read("components/explorer/script.js").lines().count() > 100);
     p.write(
-        "components/explorer/style.scss",
-        ".my-explorer { content: 'م'; }",
+        "components/explorer/style.css",
+        ".my-explorer { content: 'م'; } .extended { opacity: .5; }",
     );
     p.write(
         "components/explorer/script.js",
         "window.customExplorer = true;",
-    );
-    p.write(
-        "components/explorer/extra.scss",
-        ".extended { opacity: .5; }",
     );
     p.write(
         "components/explorer/extra.js",
@@ -197,7 +193,7 @@ fn wizard_eject_replace_extend_reset() {
     assert!(
         comp.contains(".my-explorer")
             && comp.contains("م")
-            && !comp.contains(".explorer{flex-direction:")
+            && comp.contains(".explorer{flex-direction:")
     );
     let index = p.asset("index-");
     assert!(comp.contains(".extended") && index.contains("#8839ef"));

@@ -1,6 +1,6 @@
-// Glint Documentation — Modern Docs Split Redesign (Everforest Medium)
+/* Glint Documentation — Modern Docs Split Redesign (Everforest Medium) */
 
-// 1. Comfortable desktop-first reading scale
+/* 1. Comfortable desktop-first reading scale */
 html {
   font-size: 16.5px;
   scroll-behavior: smooth;
@@ -19,7 +19,7 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-// 2. Reading progress bar (driven by custom.js)
+/* 2. Reading progress bar (driven by custom.js) */
 #glint-reading-progress {
   position: fixed;
   top: 0;
@@ -39,7 +39,7 @@ body {
   opacity: 1;
 }
 
-// 3. Modern Docs Split Grid & Proportions
+/* 3. Modern Docs Split Grid & Proportions */
 .page {
   max-width: 1600px;
   margin: 0 auto;
@@ -132,7 +132,7 @@ body {
   }
 }
 
-// 3b. Minimal & 404 page layout
+/* 3b. Minimal & 404 page layout */
 .page[data-frame="minimal"] > #glint-body {
   min-height: 100vh;
   grid-template-columns: minmax(0, 1fr);
@@ -201,7 +201,7 @@ body[data-slug="404"] .center.minimal > article > a:hover {
   margin-top: 0;
 }
 
-// 4. Toolbar controls (darkmode + readermode aligned with search button)
+/* 4. Toolbar controls (darkmode + readermode aligned with search button) */
 .sidebar.left .flex-component {
   align-items: center;
 }
@@ -216,7 +216,7 @@ body[data-slug="404"] .center.minimal > article > a:hover {
   }
 }
 
-// 5. Article typography & spacing
+/* 5. Article typography & spacing */
 .page .article-title,
 .page article > h1:first-child {
   font-size: 2.35rem;
@@ -334,7 +334,7 @@ article blockquote:not(.callout) p:last-child {
   margin-bottom: 0;
 }
 
-// 6. Inline code & Code blocks
+/* 6. Inline code & Code blocks */
 :not(pre) > code {
   font-family: var(--codeFont);
   font-size: 0.87em;
@@ -410,7 +410,7 @@ pre > .clipboard-button:hover {
   border-color: var(--secondary);
 }
 
-// 7. Callouts
+/* 7. Callouts */
 .callout {
   border-radius: 10px;
   padding: 0.15rem 1.15rem;
@@ -434,7 +434,7 @@ pre > .clipboard-button:hover {
   margin-bottom: 0.9rem;
 }
 
-// 8. Tables
+/* 8. Tables */
 .table-container {
   margin: 1.35rem 0;
   border: 1px solid var(--lightgray);
@@ -494,7 +494,7 @@ pre > .clipboard-button:hover {
   display: inline-block;
 }
 
-// 9. Popovers & Scrollbar polish
+/* 9. Popovers & Scrollbar polish */
 .popover.active-popover {
   animation-delay: 350ms;
 }

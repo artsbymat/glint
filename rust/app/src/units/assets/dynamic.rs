@@ -91,11 +91,6 @@ fn load_scss_file(
     }
     for cand in &candidates {
         let key = cand.rsplit('/').next().unwrap_or(cand);
-        if key == "popover.scss"
-            && let Ok(s) = std::str::from_utf8(embedded::POPOVER_SCSS)
-        {
-            return Some((s.to_string(), PathBuf::from(key)));
-        }
         if let Some(bytes) = embedded::lookup(embedded::GLINT_STYLE_SOURCES, key)
             && let Ok(s) = std::str::from_utf8(bytes)
         {
@@ -432,8 +427,15 @@ pub(super) fn compile_scss_entry(
     Ok(minify_css(&out))
 }
 
-fn minify_css(css: &str) -> String {
+pub(super) fn minify_css(css: &str) -> String {
     let mut out = String::with_capacity(css.len());
+    // License notices stay verbatim in the embedded and editable sources.
+    let css = css.trim_start();
+    let css = if css.starts_with("/*!") {
+        css.split_once("*/").map_or(css, |(_, body)| body)
+    } else {
+        css
+    };
     let b = css.as_bytes();
     let mut i = 0;
     let mut quote: Option<u8> = None;
@@ -493,66 +495,6 @@ fn minify_css(css: &str) -> String {
     out
 }
 
-struct PackedCssLayers<'a> {
-    prelude: &'a str,
-    callouts: &'a str,
-    base: &'a str,
-    tokens: &'a str,
-    custom: &'a str,
-}
-
-impl<'a> PackedCssLayers<'a> {
-    fn parse(css: &'a str) -> io::Result<Self> {
-        let invalid = || io::Error::new(io::ErrorKind::InvalidData, "unsupported packed theme CSS");
-        let after_layer = css
-            .strip_prefix("@layer quartz-base{")
-            .or_else(|| css.strip_prefix("@layer glint-base{"))
-            .unwrap_or(css);
-        let callouts_start = after_layer
-            .find("span{color:var(--shiki-dark)}")
-            .map(|i| i + "span{color:var(--shiki-dark)}".len())
-            .ok_or_else(invalid)?;
-        let html_rel = after_layer[callouts_start..]
-            .find("html{scroll-behavior")
-            .ok_or_else(invalid)?;
-        let callouts_end = callouts_start + html_rel;
-        let tokens_rel = after_layer[callouts_end..]
-            .find(":root{--light:")
-            .ok_or_else(invalid)?;
-        let tokens_start = callouts_end + tokens_rel;
-        let accent_rel = after_layer[tokens_start..]
-            .rfind("--accent-l:")
-            .ok_or_else(invalid)?;
-        let token_close_rel = after_layer[tokens_start + accent_rel..]
-            .find('}')
-            .ok_or_else(invalid)?;
-        let tokens_end = tokens_start + accent_rel + token_close_rel + 1;
-        let layer_close_rel = after_layer[tokens_end..].find('}').ok_or_else(invalid)?;
-        let custom_start = tokens_end + layer_close_rel + 1;
-        Ok(Self {
-            prelude: &after_layer[..callouts_start],
-            callouts: &after_layer[callouts_start..callouts_end],
-            base: &after_layer[callouts_end..tokens_start],
-            tokens: &after_layer[tokens_start..tokens_end],
-            custom: &after_layer[custom_start..],
-        })
-    }
-
-    fn assemble(prelude: &str, callouts: &str, base: &str, tokens: &str, custom: &str) -> String {
-        format!("@layer glint-base{{{prelude}{callouts}{base}{tokens}}}{custom}")
-    }
-}
-
-fn read_style_source_or_embedded(styles: &Path, name: &str, fallback: &[u8]) -> io::Result<String> {
-    let path = styles.join(name);
-    if path.is_file() {
-        return std::fs::read_to_string(path);
-    }
-    Ok(std::str::from_utf8(fallback)
-        .unwrap_or_default()
-        .to_string())
-}
-
 fn collect_extra_styles(styles: &Path) -> io::Result<String> {
     let mut rels = Vec::new();
     super::walk_files(styles, styles, &mut rels)?;
@@ -589,60 +531,6 @@ fn collect_extra_styles(styles: &Path) -> io::Result<String> {
         }
     }
     Ok(extra)
-}
-
-fn compile_pure_rust(
-    layers: &PackedCssLayers<'_>,
-    styles: &Path,
-    theme_tokens: &str,
-) -> io::Result<String> {
-    let custom_src = read_style_source_or_embedded(
-        styles,
-        "custom.scss",
-        embedded::lookup(embedded::GLINT_STYLE_SOURCES, "custom.scss").unwrap_or_default(),
-    )?;
-    let compiled_custom = compile_scss_entry(&custom_src, styles, styles)?;
-    let extra_styles = collect_extra_styles(styles)?;
-    let tail = format!("{compiled_custom}{extra_styles}");
-
-    let full_override = ["base.scss", "variables.scss", "syntax.scss", "popover.scss"]
-        .iter()
-        .any(|f| styles.join(f).is_file());
-
-    if full_override {
-        let popover_src =
-            read_style_source_or_embedded(styles, "popover.scss", embedded::POPOVER_SCSS)?;
-        let base_src = read_style_source_or_embedded(
-            styles,
-            "base.scss",
-            embedded::lookup(embedded::GLINT_STYLE_SOURCES, "base.scss").unwrap_or_default(),
-        )?;
-        let compiled_popover = compile_scss_entry(&popover_src, styles, styles)?;
-        let compiled_base = compile_scss_entry(&base_src, styles, styles)?;
-        return Ok(PackedCssLayers::assemble(
-            &compiled_popover,
-            "",
-            &compiled_base,
-            theme_tokens,
-            &tail,
-        ));
-    }
-
-    let callouts_path = styles.join("callouts.scss");
-    let compiled_callouts = if callouts_path.is_file() {
-        let callouts_src = std::fs::read_to_string(&callouts_path)?;
-        Some(compile_scss_entry(&callouts_src, styles, styles)?)
-    } else {
-        None
-    };
-    let callouts = compiled_callouts.as_deref().unwrap_or(layers.callouts);
-    Ok(PackedCssLayers::assemble(
-        layers.prelude,
-        callouts,
-        layers.base,
-        theme_tokens,
-        &tail,
-    ))
 }
 
 fn accent(hex: &str) -> [String; 3] {
@@ -825,38 +713,47 @@ fn build_theme_tokens_css(config: &Value, fallbacks: &Fallbacks) -> io::Result<S
     Ok(out)
 }
 
-pub(super) fn use_stock_styles(css: &mut Vec<u8>) -> io::Result<()> {
-    let layers = PackedCssLayers::parse(std::str::from_utf8(css).map_err(io::Error::other)?)?;
-    *css = PackedCssLayers::assemble(
-        layers.prelude,
-        include_str!("../../../baseline/resources/callouts.css"),
-        layers.base,
-        layers.tokens,
-        "",
-    )
-    .into_bytes();
-    Ok(())
-}
-
 pub(super) fn stylesheet(
-    css: &str,
     config: &Value,
     styles: Option<&Path>,
     fallbacks: &Fallbacks,
 ) -> io::Result<String> {
-    let layers = PackedCssLayers::parse(css)?;
-    let tokens = build_theme_tokens_css(config, fallbacks)?;
-    if let Some(dir) = styles {
-        compile_pure_rust(&layers, dir, &tokens)
-    } else {
-        Ok(PackedCssLayers::assemble(
-            layers.prelude,
-            layers.callouts,
-            layers.base,
-            &tokens,
-            layers.custom,
-        ))
+    let mut out = String::from("@layer glint-base{");
+    if owner_enabled("core:popover", config) {
+        out.push_str(&minify_css(include_str!(
+            "../../../baseline/styles/popover.css"
+        )));
     }
+    if plugin_enabled(config, "syntax-highlighting") {
+        out.push_str(&minify_css(include_str!(
+            "../../../baseline/styles/syntax.css"
+        )));
+    }
+    if let Some(dir) = styles.filter(|p| p.join("callouts.scss").is_file()) {
+        out.push_str(&compile_scss_entry(
+            &fs::read_to_string(dir.join("callouts.scss"))?,
+            dir,
+            dir,
+        )?);
+    } else {
+        out.push_str(include_str!("../../../baseline/resources/callouts.css"));
+    }
+    out.push_str(&minify_css(include_str!(
+        "../../../baseline/styles/base.css"
+    )));
+    out.push_str(&build_theme_tokens_css(config, fallbacks)?);
+    out.push('}');
+    if let Some(dir) = styles {
+        if dir.join("custom.scss").is_file() {
+            out.push_str(&compile_scss_entry(
+                &fs::read_to_string(dir.join("custom.scss"))?,
+                dir,
+                dir,
+            )?);
+        }
+        out.push_str(&collect_extra_styles(dir)?);
+    }
+    Ok(out)
 }
 
 pub(super) fn quote_css_font(name: &str) -> io::Result<String> {
@@ -1566,7 +1463,6 @@ mod tests {
     fn compiles_fixture_callout_and_custom_scss_in_pure_rust() {
         let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
         let styles_dir = manifest_dir.join("../../fixtures/site/overrides/styles");
-        let (packed_css, _) = packed_index_css();
 
         let config = serde_json::json!({
             "configuration": {
@@ -1576,13 +1472,7 @@ mod tests {
                 }
             }
         });
-        let compiled = stylesheet(
-            packed_css,
-            &config,
-            Some(&styles_dir),
-            &Fallbacks::default(),
-        )
-        .unwrap();
+        let compiled = stylesheet(&config, Some(&styles_dir), &Fallbacks::default()).unwrap();
         assert!(
             compiled.contains("data-callout=example")
                 || compiled.contains(r#"data-callout="example""#)
@@ -1593,7 +1483,6 @@ mod tests {
 
     #[test]
     fn theme_tokens_builder_preserves_stock_layers_and_supports_extra_styles() {
-        let (packed_css, _) = packed_index_css();
         let default_cfg = serde_json::json!({
             "configuration": {
                 "theme": {
@@ -1602,12 +1491,10 @@ mod tests {
                 }
             }
         });
-        let rebuilt = stylesheet(packed_css, &default_cfg, None, &Fallbacks::default()).unwrap();
-        let original = PackedCssLayers::parse(packed_css).unwrap();
-        let regenerated = PackedCssLayers::parse(&rebuilt).unwrap();
-        assert_eq!(regenerated.base, original.base);
-        assert_eq!(regenerated.callouts, original.callouts);
-        assert!(regenerated.tokens.contains("--secondary:#284b63"));
+        let rebuilt = stylesheet(&default_cfg, None, &Fallbacks::default()).unwrap();
+        assert!(rebuilt.contains("html{scroll-behavior:smooth"));
+        assert!(rebuilt.contains(".callout"));
+        assert!(rebuilt.contains("--secondary:#284b63"));
 
         let custom_cfg = serde_json::json!({
             "configuration": {
@@ -1632,8 +1519,7 @@ mod tests {
         std::fs::write(tmp.join("custom.scss"), "body{color:var(--dark)}").unwrap();
         std::fs::write(tmp.join("_partial.scss"), ".ignored{display:none}").unwrap();
         std::fs::write(tmp.join("extra.css"), ".extra-card{padding:1rem}").unwrap();
-        let layered =
-            stylesheet(packed_css, &custom_cfg, Some(&tmp), &Fallbacks::default()).unwrap();
+        let layered = stylesheet(&custom_cfg, Some(&tmp), &Fallbacks::default()).unwrap();
         std::fs::remove_dir_all(&tmp).unwrap();
 
         assert!(layered.starts_with("@layer glint-base{"));

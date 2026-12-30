@@ -1,38 +1,10 @@
-@use "sass:map";
-
-@use "./variables.scss" as *;
-@use "./syntax.scss";
-@use "./callouts.scss";
-
-// layout.sidebars — how a sidebar handles content taller than the screen. `fit` (the default,
-// no rules here) keeps it exactly one screen tall: its components shrink and scroll themselves.
-@mixin sidebar-modes {
-  // stays in view, scrolls itself; components take their natural height
-  &[data-sidebar-mode="scroll"] {
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    & > * {
-      flex-shrink: 0;
-    }
-  }
-  // scrolls away with the page
-  &[data-sidebar-mode="static"] {
-    position: static;
-    height: auto;
-    align-self: start;
-    & > * {
-      flex-shrink: 0;
-    }
-  }
-}
-
 html {
   scroll-behavior: smooth;
   text-size-adjust: none;
   overflow-x: hidden;
   width: 100vw;
 
-  @media all and ($mobile) {
+  @media (max-width: 800px) {
     scroll-padding-top: 4rem;
   }
 }
@@ -51,7 +23,7 @@ body {
   border-radius: 5px;
 }
 ::selection {
-  // 40%: text stays readable on it (4.5:1 for --darkgray in both default palettes).
+  /* 40%: text stays readable on it (4.5:1 for --darkgray in both default palettes). */
   background: color-mix(in srgb, var(--tertiary) 40%, rgba(255, 255, 255, 0));
   color: var(--darkgray);
 }
@@ -86,9 +58,9 @@ path[class~="typst-shape"] {
 }
 
 article {
-  // callouts are <div class="callout"> since obsidian-flavored-markdown 2.3, <blockquote> before;
-  // a note's blocks are in Obsidian's wrappers (div.el-div) since rehype-obsidian 1.5, and
-  // display maths in Obsidian's div.math-block since @quartz-community/latex 1.1
+  /* callouts are <div class="callout"> since obsidian-flavored-markdown 2.3, <blockquote> before; */
+  /* a note's blocks are in Obsidian's wrappers (div.el-div) since rehype-obsidian 1.5, and */
+  /* display maths in Obsidian's div.math-block since @quartz-community/latex 1.1 */
   > mjx-container.MathJax,
   .el-div > mjx-container.MathJax,
   .math-block > mjx-container.MathJax,
@@ -109,11 +81,11 @@ article {
 }
 
 strong {
-  font-weight: $semiBoldWeight;
+  font-weight: 600;
 }
 
 a {
-  font-weight: $semiBoldWeight;
+  font-weight: 600;
   text-decoration: none;
   transition: color 0.2s ease;
   color: var(--secondary);
@@ -169,7 +141,7 @@ a {
   &.flex-component {
     display: flex;
   }
-  @media all and ($mobile) {
+  @media (max-width: 800px) {
     &.flex-component {
       display: none;
     }
@@ -182,7 +154,7 @@ a {
   &.flex-component {
     display: none;
   }
-  @media all and ($mobile) {
+  @media (max-width: 800px) {
     &.flex-component {
       display: flex;
     }
@@ -191,7 +163,7 @@ a {
 }
 
 .page {
-  max-width: calc(#{map.get($breakpoints, desktop)} + 300px);
+  max-width: calc(1200px + 300px);
   margin: 0 auto;
   & article {
     & > h1 {
@@ -219,33 +191,33 @@ a {
     }
   }
 
-  & > #quartz-body {
+  & > #glint-body {
     display: grid;
-    grid-template-columns: #{map.get($desktopGrid, templateColumns)};
-    grid-template-rows: #{map.get($desktopGrid, templateRows)};
-    column-gap: #{map.get($desktopGrid, columnGap)};
-    row-gap: #{map.get($desktopGrid, rowGap)};
-    grid-template-areas: #{map.get($desktopGrid, templateAreas)};
+    grid-template-columns: 320px auto 320px;
+    grid-template-rows: auto auto auto;
+    column-gap: 5px;
+    row-gap: 5px;
+    grid-template-areas: "grid-sidebar-left grid-header grid-sidebar-right" "grid-sidebar-left grid-center grid-sidebar-right" "grid-sidebar-left grid-footer grid-sidebar-right";
 
-    @media all and ($tablet) {
-      grid-template-columns: #{map.get($tabletGrid, templateColumns)};
-      grid-template-rows: #{map.get($tabletGrid, templateRows)};
-      column-gap: #{map.get($tabletGrid, columnGap)};
-      row-gap: #{map.get($tabletGrid, rowGap)};
-      grid-template-areas: #{map.get($tabletGrid, templateAreas)};
+    @media (800px < width <= 1200px) {
+      grid-template-columns: 320px minmax(0, 1fr);
+      grid-template-rows: auto auto auto auto;
+      column-gap: 5px;
+      row-gap: 5px;
+      grid-template-areas: "grid-sidebar-left grid-header" "grid-sidebar-left grid-center" "grid-sidebar-left grid-sidebar-right" "grid-sidebar-left grid-footer";
     }
-    @media all and ($mobile) {
-      grid-template-columns: #{map.get($mobileGrid, templateColumns)};
-      grid-template-rows: #{map.get($mobileGrid, templateRows)};
-      column-gap: #{map.get($mobileGrid, columnGap)};
-      row-gap: #{map.get($mobileGrid, rowGap)};
-      grid-template-areas: #{map.get($mobileGrid, templateAreas)};
+    @media (max-width: 800px) {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto auto auto auto auto;
+      column-gap: 5px;
+      row-gap: 5px;
+      grid-template-areas: "grid-sidebar-left" "grid-header" "grid-center" "grid-sidebar-right" "grid-footer";
     }
 
-    @media all and not ($desktop) {
+    @media (width <= 1200px) {
       padding: 0 1rem;
     }
-    @media all and ($mobile) {
+    @media (max-width: 800px) {
       margin: 0 auto;
     }
 
@@ -253,7 +225,7 @@ a {
       gap: 1.2rem;
       top: 0;
       box-sizing: border-box;
-      padding: $topSpacing 2rem 2rem 2rem;
+      padding: 6rem 2rem 2rem 2rem;
       display: flex;
       height: 100vh;
       position: sticky;
@@ -263,7 +235,7 @@ a {
       z-index: 1;
       grid-area: grid-sidebar-left;
       flex-direction: column;
-      @media all and ($mobile) {
+      @media (max-width: 800px) {
         gap: 0;
         align-items: center;
         position: initial;
@@ -272,8 +244,8 @@ a {
         flex-direction: row;
         padding: 0;
         padding-top: 2rem;
-        // text in the header row (a long page title) may break anywhere, so the row fits the
-        // screen; the buttons keep their size. Links set their own overflow-wrap.
+        /* text in the header row (a long page title) may break anywhere, so the row fits the */
+        /* screen; the buttons keep their size. Links set their own overflow-wrap. */
         & > *,
         & > * a {
           overflow-wrap: anywhere;
@@ -285,18 +257,18 @@ a {
       grid-area: grid-sidebar-right;
       margin-right: 0;
       flex-direction: column;
-      @media all and ($mobile) {
+      @media (max-width: 800px) {
         margin-left: inherit;
         margin-right: inherit;
       }
-      @media all and not ($desktop) {
+      @media (width <= 1200px) {
         position: initial;
         height: unset;
         width: 100%;
         flex-direction: row;
-        // Wrap what does not fit side by side: on a phone the graph and backlinks are each about
-        // 180px at their narrowest, and a row that cannot wrap pushed the page wider than the
-        // screen (horizontal scroll).
+        /* Wrap what does not fit side by side: on a phone the graph and backlinks are each about */
+        /* 180px at their narrowest, and a row that cannot wrap pushed the page wider than the */
+        /* screen (horizontal scroll). */
         flex-wrap: wrap;
         padding: 0;
         & > * {
@@ -308,16 +280,48 @@ a {
         }
       }
     }
-    // sidebar modes apply where a sidebar is a column: the left one above mobile width, the
-    // right one on desktop (narrower layouts turn them into rows)
+    /* sidebar modes apply where a sidebar is a column: the left one above mobile width, the */
+    /* right one on desktop (narrower layouts turn them into rows) */
     & .sidebar.left {
-      @media all and not ($mobile) {
-        @include sidebar-modes;
+      @media (width > 800px) {
+        /* stays in view, scrolls itself; components take their natural height */
+        &[data-sidebar-mode="scroll"] {
+          overflow-y: auto;
+          overscroll-behavior: contain;
+          & > * {
+            flex-shrink: 0;
+          }
+        }
+        /* scrolls away with the page */
+        &[data-sidebar-mode="static"] {
+          position: static;
+          height: auto;
+          align-self: start;
+          & > * {
+            flex-shrink: 0;
+          }
+        }
       }
     }
     & .sidebar.right {
-      @media all and ($desktop) {
-        @include sidebar-modes;
+      @media (width > 1200px) {
+        /* stays in view, scrolls itself; components take their natural height */
+        &[data-sidebar-mode="scroll"] {
+          overflow-y: auto;
+          overscroll-behavior: contain;
+          & > * {
+            flex-shrink: 0;
+          }
+        }
+        /* scrolls away with the page */
+        &[data-sidebar-mode="static"] {
+          position: static;
+          height: auto;
+          align-self: start;
+          & > * {
+            flex-shrink: 0;
+          }
+        }
       }
     }
 
@@ -328,8 +332,8 @@ a {
 
     & .page-header {
       grid-area: grid-header;
-      margin: $topSpacing 0 0 0;
-      @media all and ($mobile) {
+      margin: 6rem 0 0 0;
+      @media (max-width: 800px) {
         margin-top: 0;
         padding: 0;
       }
@@ -349,10 +353,10 @@ a {
       min-width: 100%;
       margin-left: auto;
       margin-right: auto;
-      @media all and ($tablet) {
+      @media (800px < width <= 1200px) {
         margin-right: 0;
       }
-      @media all and ($mobile) {
+      @media (max-width: 800px) {
         margin-right: 0;
         margin-left: 0;
       }
@@ -363,12 +367,12 @@ a {
   }
 }
 
-// ============================================================================
-// Page Frame Overrides
-// ============================================================================
+/* ============================================================================ */
+/* Page Frame Overrides */
+/* ============================================================================ */
 
-// Full-width frame: no sidebars, center content spans full width
-.page[data-frame="full-width"] > #quartz-body {
+/* Full-width frame: no sidebars, center content spans full width */
+.page[data-frame="full-width"] > #glint-body {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto auto;
   grid-template-areas:
@@ -376,7 +380,7 @@ a {
     "grid-center"
     "grid-footer";
 
-  @media all and ($tablet) {
+  @media (800px < width <= 1200px) {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -386,15 +390,15 @@ a {
   }
 }
 
-// Minimal frame: no sidebars, no header/footer chrome, body content only + footer
-.page[data-frame="minimal"] > #quartz-body {
+/* Minimal frame: no sidebars, no header/footer chrome, body content only + footer */
+.page[data-frame="minimal"] > #glint-body {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto;
   grid-template-areas:
     "grid-center"
     "grid-footer";
 
-  @media all and ($tablet) {
+  @media (800px < width <= 1200px) {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -492,14 +496,14 @@ h6 {
   }
 }
 
-// Obsidian's fold arrows in headings and in list items with a sublist; hidden unless
-// obsidian-flavored-markdown's foldHeadings / foldLists turn folding on
+/* Obsidian's fold arrows in headings and in list items with a sublist; hidden unless */
+/* obsidian-flavored-markdown's foldHeadings / foldLists turn folding on */
 .heading-collapse-indicator,
 .list-collapse-indicator {
   display: none;
 }
 
-// typography improvements
+/* typography improvements */
 h1 {
   font-size: 1.75rem;
   margin-top: 2.25rem;
@@ -616,10 +620,10 @@ code {
   background: var(--lightgray);
 }
 
-// Long words break only where they would not fit, so a phone does not scroll sideways: a page
-// title such as "ObsidianFlavoredMarkdown", or `configuration.links.disableBrokenWikilinks` in a
-// callout. Inline code takes `anywhere`, which also lets the box around it shrink (with
-// `break-word` the callout widened to the identifier instead). Code blocks keep scrolling.
+/* Long words break only where they would not fit, so a phone does not scroll sideways: a page */
+/* title such as "ObsidianFlavoredMarkdown", or `configuration.links.disableBrokenWikilinks` in a */
+/* callout. Inline code takes `anywhere`, which also lets the box around it shrink (with */
+/* `break-word` the callout widened to the identifier instead). Code blocks keep scrolling. */
 h1,
 h2,
 h3,
@@ -717,7 +721,7 @@ ol.overflow {
   width: 100%;
   margin-bottom: 0;
 
-  // clearfix
+  /* clearfix */
   content: "";
   clear: both;
 
@@ -736,8 +740,8 @@ ol.overflow {
     padding-left: 1rem;
   }
 
-  // Obsidian's embed title (the note's title, for a whole-note embed), styled as the
-  // heading it replaces
+  /* Obsidian's embed title (the note's title, for a whole-note embed), styled as the */
+  /* heading it replaces */
   > .markdown-embed-title {
     font-family: var(--headerFont);
     color: var(--dark);
@@ -750,8 +754,8 @@ ol.overflow {
     }
   }
 
-  // Obsidian's icon link to the embedded note, for Obsidian themes (whose styles show
-  // it); Quartz links to the original below the content instead
+  /* Obsidian's icon link to the embedded note, for Obsidian themes (whose styles show */
+  /* it); Quartz links to the original below the content instead */
   > .markdown-embed-link {
     display: none;
   }

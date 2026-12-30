@@ -727,23 +727,20 @@ pub(super) fn emit_resolved_resources(
     let glint = super::pipeline::glint_design(config);
     let lightbox = config["configuration"]["assets"]["lightbox"] == true;
     let extras = lightbox || dynamic::plugin_enabled(config, "reading-order");
+    files.insert(res.component_css.clone(), local::component_css(config)?);
     let customize = changed || edited || local || glint || extras;
     let theme = &inputs.theme;
     let font_fallbacks = font_fallbacks::Fallbacks::for_config(config)?;
-    if customize {
-        let css = files
-            .get_mut(&res.index_css)
-            .ok_or(io::ErrorKind::InvalidData)?;
-        if styles_path.is_none() {
-            dynamic::use_stock_styles(css)?;
-        }
-        *css = dynamic::stylesheet(
-            std::str::from_utf8(css).map_err(io::Error::other)?,
+    files.insert(
+        res.index_css.clone(),
+        dynamic::stylesheet(
             config,
             if edited { styles_path.as_deref() } else { None },
             &font_fallbacks,
         )?
-        .into_bytes();
+        .into_bytes(),
+    );
+    if customize {
         if changed || theme.is_some() {
             dynamic::scripts(&mut files, &mut res, config, &manifest)?;
             dynamic::optional_assets(&mut files, &mut res, config, &manifest, |rel| {
@@ -1181,24 +1178,8 @@ mod tests {
             )
         );
 
-        let manifest: serde_json::Value = serde_json::from_slice(
-            crate::units::embedded::lookup(crate::units::embedded::PACKED_ASSETS, "manifest.json")
-                .unwrap(),
-        )
-        .unwrap();
-        let index_key = manifest["named"]["index.css"].as_str().unwrap();
-        let packed_css = std::str::from_utf8(
-            crate::units::embedded::lookup(crate::units::embedded::PACKED_ASSETS, index_key)
-                .unwrap(),
-        )
-        .unwrap();
-        let css = dynamic::stylesheet(
-            packed_css,
-            &split_cfg,
-            None,
-            &font_fallbacks::Fallbacks::default(),
-        )
-        .unwrap();
+        let css =
+            dynamic::stylesheet(&split_cfg, None, &font_fallbacks::Fallbacks::default()).unwrap();
         assert!(css.contains(r#"--titleFont:"Playfair Display""#));
         assert!(css.contains(r#"--headerFont:"Outfit""#));
         assert!(css.contains(r#"--bodyFont:"Lora""#));

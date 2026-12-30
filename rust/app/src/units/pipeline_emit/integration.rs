@@ -835,8 +835,9 @@ fn glint_builds_bases_map_view_standalone_and_embed() {
         .unwrap();
     let css = fs::read_to_string(index_css).unwrap();
     assert!(!css.contains("#quartz-body"));
-    let badge_css = css
-        .split(".glint-bases .bases-map-pin-badge{")
+    let bases = css.split_once(".glint-bases{").unwrap().1;
+    let badge_css = bases
+        .split(".bases-map-pin-badge{")
         .nth(1)
         .and_then(|rest| rest.split('}').next())
         .unwrap();
@@ -844,8 +845,8 @@ fn glint_builds_bases_map_view_standalone_and_embed() {
         badge_css.contains("background-color:var(--bases-marker-color,var(--secondary))"),
         "map pins must show their configured marker color"
     );
-    let marker_css = css
-        .split(".glint-bases .bases-map-pin-link.is-marker{")
+    let marker_css = bases
+        .split(".bases-map-pin-link.is-marker{")
         .nth(1)
         .and_then(|rest| rest.split('}').next())
         .unwrap();
@@ -854,7 +855,7 @@ fn glint_builds_bases_map_view_standalone_and_embed() {
         "MapLibre owns marker transforms; pin animations must stay on the inner badge"
     );
     assert!(
-        css.contains(".glint-bases .bases-map-pin-link.is-marker:hover .bases-map-pin-badge"),
+        bases.contains(".bases-map-pin-link.is-marker:hover .bases-map-pin-badge"),
         "hover scaling must target the inner badge without moving the marker anchor"
     );
 }
