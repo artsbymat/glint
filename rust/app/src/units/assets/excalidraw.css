@@ -126,6 +126,8 @@ glint-drawing svg a:is(:hover, :focus-visible) > g { filter: drop-shadow(0 0 3px
 
 glint-drawing { isolation: isolate; }
 glint-drawing > svg {
+  --drawing-filter: initial;
+  --drawing-bg: var(--drawing-paper);
   font: normal 16px/normal sans-serif;
   letter-spacing: normal;
   text-transform: none;
@@ -146,8 +148,7 @@ glint-drawing svg .drawing-vector { filter: var(--drawing-filter, none); }
 glint-drawing svg a:is(:hover, :focus-visible) > g.drawing-vector {
   filter: var(--drawing-filter, brightness(1)) drop-shadow(0 0 3px #38a);
 }
-:root[saved-theme=dark] glint-drawing:not([data-theme]) > svg[data-original=auto],
-glint-drawing:not([data-theme]) > svg[data-original=dark],
+:root[saved-theme=dark] glint-drawing:not([data-theme]) > svg,
 glint-drawing[data-theme=dark] > svg,
 glint-drawing[data-theme=original] > svg[data-original=dark] {
   --drawing-filter: invert(93%) hue-rotate(180deg);
