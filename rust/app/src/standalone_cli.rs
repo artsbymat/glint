@@ -619,7 +619,9 @@ pub fn run_info(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
                 .as_array()
                 .map(|arr| {
                     arr.iter()
-                        .filter_map(|p| p["source"].as_str().map(str::to_string))
+                        .filter_map(|p| p["source"].as_str())
+                        .map(crate::units::pipeline::public_plugin_name)
+                        .map(str::to_owned)
                         .collect()
                 })
                 .unwrap_or_default();

@@ -3253,6 +3253,16 @@ fn config_show_includes_local_widget_layout_without_manifest_options() {
     );
     p.write("plugins/banner/plugin.yaml", "name: banner\noptions: {message: synthetic-widget-marker}\nwidget:\n  template: banner.html\n  layout: {position: left, priority: 10}\n");
     p.write("plugins/banner/banner.html", "<span>Banner</span>");
+    let text = p.run("info");
+    let json: serde_json::Value = serde_json::from_str(&p.run("info --json")).unwrap();
+    let names: Vec<_> = text
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("- "))
+        .collect();
+    assert!(names.contains(&"graph"));
+    assert!(names.contains(&"./plugins/banner"));
+    assert!(!text.contains("@quartz-community/"));
+    assert_eq!(json["activePlugins"], serde_json::json!(names));
     for (command, field) in [
         ("config show", "plugins"),
         ("config migrate --dry-run", "proposedPlugins"),

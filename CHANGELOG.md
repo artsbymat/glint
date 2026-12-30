@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `glint info` and the `activePlugins` array in `glint info --json` now use
+  the same short built-in names as the configuration. Local plugin names
+  keep their `./plugins/` prefix.
+
 - Persistent build caches discard excluded note frontmatter. Treat cache
   directories as private, including backups created by older versions.
   Publish only the generated site directory.

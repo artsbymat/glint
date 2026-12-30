@@ -3,7 +3,7 @@ use super::*;
 use crate::units::assets::local::check_name;
 
 fn short_name(source: &str) -> io::Result<&str> {
-    let name = source.strip_prefix("@quartz-community/").unwrap_or(source);
+    let name = crate::units::pipeline::public_plugin_name(source);
     check_name(name.strip_prefix("./plugins/").unwrap_or(name)).map_err(|_| {
         io::Error::other("Unsupported plugin source. Use a built-in name or ./plugins/name")
     })?;

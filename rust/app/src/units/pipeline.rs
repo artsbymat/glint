@@ -52,6 +52,10 @@ pub struct PipelineConfig {
     pub footer: Option<FooterConfig>,
 }
 
+pub(crate) fn public_plugin_name(source: &str) -> &str {
+    source.strip_prefix("@quartz-community/").unwrap_or(source)
+}
+
 pub(crate) fn glint_design(config: &Value) -> bool {
     config["configuration"]["theme"]["name"]
         .as_str()
@@ -78,8 +82,7 @@ fn apply_glint_layout(config: &mut Value) {
         let Some(name) = entry["source"].as_str() else {
             continue;
         };
-        let mut layout =
-            defaults["plugins"][name.strip_prefix("@quartz-community/").unwrap_or(name)].clone();
+        let mut layout = defaults["plugins"][public_plugin_name(name)].clone();
         if layout.is_null() {
             continue;
         }
@@ -227,7 +230,7 @@ fn expand_plugins(cfg: &mut Value) -> io::Result<()> {
     let entries = defaults["plugins"].as_array_mut().unwrap();
     let mut seen = std::collections::HashSet::new();
     for (key, value) in cfg["plugins"].as_object_mut().unwrap() {
-        let name = key.strip_prefix("@quartz-community/").unwrap_or(key);
+        let name = public_plugin_name(key);
         if !seen.insert(name) {
             return Err(io::Error::other("Duplicate plugin name"));
         }
@@ -530,7 +533,7 @@ impl PipelineConfig {
             .enumerate()
         {
             if let Some(source) = entry["source"].as_str() {
-                let name = source.strip_prefix("@quartz-community/").unwrap_or(source);
+                let name = public_plugin_name(source);
                 plugin_indices.entry(name.to_owned()).or_insert(index);
             }
         }
@@ -1097,7 +1100,10 @@ pub(crate) fn validate_config_warnings(config: &Value, project_root: Option<&Pat
                 continue;
             };
             if !seen.insert(src) {
-                warnings.push(format!("Duplicate plugin entry '{src}'"));
+                warnings.push(format!(
+                    "Duplicate plugin entry '{}'",
+                    public_plugin_name(src)
+                ));
             }
             if src == "@quartz-themes/core"
                 || src.starts_with("./plugins/")
@@ -1106,12 +1112,12 @@ pub(crate) fn validate_config_warnings(config: &Value, project_root: Option<&Pat
             {
                 continue;
             }
-            let slug = src.strip_prefix("@quartz-community/").unwrap_or(src);
+            let slug = public_plugin_name(src);
             if !known_plugins().iter().any(|name| name == slug) {
                 let hint = suggest_plugin(slug)
-                    .map(|cand| format!(" — did you mean '@quartz-community/{cand}'?"))
+                    .map(|cand| format!(" — did you mean '{cand}'?"))
                     .unwrap_or_default();
-                warnings.push(format!("Unknown plugin '{src}'{hint}"));
+                warnings.push(format!("Unknown plugin '{slug}'{hint}"));
             }
         }
     }
@@ -1304,6 +1310,7 @@ fn validate_config_warnings_catches_typos_and_accepts_fixture() {
             .any(|w| w.contains("explrer") && w.contains("explorer"))
     );
     assert!(warnings.iter().any(|w| w.contains("Duplicate plugin")));
+    assert!(warnings.iter().all(|w| !w.contains("@quartz-community/")));
 }
 
 #[test]
@@ -1314,7 +1321,7 @@ fn indexed_plugin_lookup_follows_resolved_order_and_enablement() {
     assert_eq!(cfg.plugin_layout("graph")["priority"], 25);
     for entry in cfg.raw_config["plugins"].as_array().unwrap() {
         let source = entry["source"].as_str().unwrap();
-        let name = source.strip_prefix("@quartz-community/").unwrap_or(source);
+        let name = public_plugin_name(source);
         assert_eq!(cfg.plugin(name), Some(entry));
     }
 }
