@@ -888,6 +888,12 @@ pub(super) fn emit_resolved_resources(
                     "mountAsync:r})=>r(t,e)",
                     "mountAsync:r})=>r(t,e,{zoom:false})",
                 );
+                // Lazy diagram rendering can finish after SPA navigation. Expose
+                // the control only once its SVG and click handler are ready.
+                renamed = renamed.replace(
+                    r#"n.addEventListener("click",a),y(i,o)"#,
+                    r#"n.addEventListener("click",a),n.disabled=false,y(i,o)"#,
+                );
                 // The content fills the dialog width, but zoom should pivot on the SVG.
                 renamed = renamed
                     .replace(

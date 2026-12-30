@@ -1930,7 +1930,8 @@ fn apply_mermaid_expand(node: &mut Value) {
             "properties": {
                 "className": ["expand-button"],
                 "aria-label": "Expand mermaid diagram",
-                "data-view-component": true
+                "data-view-component": true,
+                "disabled": true
             },
             "children": [{
                 "type": "element",
@@ -3067,7 +3068,7 @@ mod tests {
                 .contains(r#"<div class="el-pre"><div class="mermaid-diagram">"#)
         );
         assert!(mermaid_doc.body_html.contains(
-            r#"<button class="expand-button" aria-label="Expand mermaid diagram" data-view-component>"#
+            r#"<button class="expand-button" aria-label="Expand mermaid diagram" data-view-component disabled>"#
         ));
         assert!(
             mermaid_doc

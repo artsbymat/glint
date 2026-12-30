@@ -159,3 +159,14 @@ Excalidraw embeds, viewer and interaction, Lightbox, Explorer, page index
 and multilingual navigation. The graph test substitutes rendering libraries.
 The transfer measurements exclude external traffic and do not measure CPU
 time or prove disabled CSS isolation.
+
+## Native styles and themes
+
+Run `node tests/theme.mjs rust/app/target/release/glint` for the default
+and a synthetic named theme, plugin and project precedence, unlayered and
+important rules, both modes, and overflow at 390, 799–801, 1199–1201 and
+1440 pixels. The four browser captures had zero differing pixels against
+the pre-refactor captures. Phase 6 measured 254,683 bytes total, 152,364 JS
+and 82,552 CSS with no repeated initial URLs. The more explicit CSS and
+semantic names cost 6,156 bytes over phase 4. Desktop navigation medians
+were 35.5 and 38.0 ms and mobile medians 35.4 and 36.6 ms (light then dark).
