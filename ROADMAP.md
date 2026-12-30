@@ -169,5 +169,30 @@ compatibility and migration checks pass.
   Migration reports can still flag inherited option and layout differences
   in other projects. Check the effective publication rules before deployment.
 
-Outstanding verification includes release packaging, fresh builds, the
-10,000-note budgets, and a final audit of disabled assets and configuration.
+- Part 7b restricts legacy plugin lists and prefixes to read-only migration
+  and inspection. The editor schema covers the built-in registry, inline
+  options, local plugins, font settings, layout groups and page regions.
+  Project-specific plugin options remain open. The old inert plugin names
+  `content-index` and `crawl-links` now produce migration instructions.
+- Part 7c verified a clean Linux source build and a locally packaged archive
+  with its license files. The extracted binary created and built a starter
+  without a default theme directory. The full Rust suite passed 174 tests.
+  The external Shiki corpus was unavailable. Documentation passed strict
+  link checks with the two intended publication warnings.
+- Run `python3 tests/disabled-assets.py PATH_TO_GLINT` to check removal of
+  dedicated resources after disabling seven features. The shared page
+  index remains available for Explorer. Use `node tests/browser-lifecycle.mjs URL`
+  with the browser baseline fixture to check global listener counts.
+  The [baseline report](tests/BASELINE.md) records the performance gates.
+
+- The cache excludes private frontmatter and uses bounded parallel checksums
+  and output copies. Indexed plugin lookup brought all three 10,000-note
+  medians within the original 5% budget. Initial JS fell by 40.6%.
+  Immediate SPA clicks took longer than with viewport prefetch.
+- The generated draft 2020-12 schema validated the full defaults, documentation
+  and top-level fixture configurations with Ajv 8. The CLI validated them too.
+
+Remaining verification includes real external graph rendering costs,
+cross-platform release smoke tests and an exhaustive review of optional
+settings beyond the generated reference. The disabled-asset test covers
+seven switches and does not establish isolation for every plugin combination.

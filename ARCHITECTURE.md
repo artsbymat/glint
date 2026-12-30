@@ -17,10 +17,10 @@ and maintenance effort. Breaking changes are acceptable with migration guidance.
 ## Styles and themes
 
 **Q2, Q3, Q5–Q7, Q17, Q18.** Use native CSS, including nesting, custom
-properties, cascade layers and modern selectors. Remove the SCSS compiler and
-internal stylesheet replacement. Assemble named sources directly, preserving
-bundling, minification and content hashing. Do not split minified CSS by
-selector text or patch component styles by byte range.
+properties, cascade layers and modern selectors. Glint assembles named CSS
+sources directly, preserving bundling, minification and content hashing.
+Each component has a source file. Assembly never needs to split packed CSS
+by selector text or replace rules by byte range.
 
 ```css
 @layer reset, base, components, plugins, theme, overrides;
@@ -77,8 +77,11 @@ printing secret values in diagnostics or configuration reports.
 Use one public plugin mapping. Built-ins use short names and local plugins
 use `./plugins/<name>`. Preserve explicit enablement, options, layout and
 numeric execution order. When migrating lists, compare the effective plugin
-set because omitted keys may inherit enabled defaults. Test disabled entries,
-equal priorities and publication rules before removing legacy parsing.
+set because omitted keys may inherit enabled defaults. The build parser
+rejects legacy lists and prefixes. The migration reader retains them for
+inspection. Migration tests cover disabled entries, equal priorities and
+publication rules. The renderer indexes enabled entries after resolving
+execution order. The ordered list remains the source for hook execution.
 
 ## Browser behavior
 

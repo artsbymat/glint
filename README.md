@@ -103,3 +103,19 @@ By default Glint fetches local HTML on keyboard focus or after 65 ms of
 hover. Set `configuration.prefetch` to `false` or `"off"` to disable it,
 or `viewport` to also fetch visible links. The default mode is `hover`.
 Data saving and slow 2G connections suppress speculative requests.
+
+## Upgrading an existing garden
+
+Run `glint config migrate --dry-run` from the project directory before
+building a project that uses plugin lists or prefixed names. Review the
+preview, especially publication filters and omitted plugins. Apply the
+mapping manually, then run `glint config validate` and `glint config show`.
+Use `glint config schema` for editor settings and `glint create --full`
+for a new project with an annotated configuration.
+
+Convert Sass expressions, imports and mixins to native CSS. Put project
+rules in `assets/styles/custom.css` and additive component rules in
+`components/<name>/style.css`. The default theme ships in the binary.
+See the [migration table and semantic colors](ARCHITECTURE.md#styles-and-themes)
+before updating custom themes. Check both color modes and review the
+generated site before publishing.

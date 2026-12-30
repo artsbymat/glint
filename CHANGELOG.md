@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+- Persistent build caches discard excluded note frontmatter. Treat cache
+  directories as private, including backups created by older versions.
+  Publish only the generated site directory.
+- SPA navigation prefetches on hover and keyboard focus. Set
+  `configuration.prefetch` to `false` to opt out. Search, graph and drawing
+  modules load on demand.
+- **Breaking change.** Builds require short plugin names in a mapping.
+  Preview old lists with `glint config migrate --dry-run`. Review omitted
+  plugin defaults, order and publication filters before applying the result.
+  Replace inert `crawl-links` and `content-index` entries with settings in
+  `configuration.links` and `configuration.contentIndex`.
+- **Breaking change.** Project, theme and component styles use native CSS.
+  Convert Sass syntax and replace legacy color variables with semantic
+  properties. Component CSS augments the built-in style. Global project
+  styles follow component overrides in the same cascade layer.
+- The default theme is embedded. Named themes use `themes/<name>/theme.yaml`
+  and `themes/<name>/style.css`. Local plugin build hooks still use Node.
+
 ## v0.1.15 · Link checks, RSS feeds, reading order and a lightbox
 
 `--check-links` and `--strict-links` now find more broken references in notes:

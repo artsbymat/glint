@@ -64,6 +64,11 @@ mapping key. Drop the `@quartz-community/` prefix. Keep `./plugins/name`
 for local plugins. Keep each explicit switch, layout and numeric order.
 Compare a clean build of both versions using the same input timestamps.
 
+Remove the old `crawl-links` and `content-index` plugin entries, even if
+disabled. Use `configuration.links` for link behavior and
+`configuration.contentIndex` for RSS and sitemap settings. The old switches
+had no effect on these features. Check generated feeds before deployment.
+
 A list selects plugins individually. A mapping inherits defaults for missing
 entries. The preview explicitly disables omitted plugins that would otherwise
 turn on. Review these fields before making changes.

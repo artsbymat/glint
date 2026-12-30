@@ -170,3 +170,66 @@ the pre-refactor captures. Phase 6 measured 254,683 bytes total, 152,364 JS
 and 82,552 CSS with no repeated initial URLs. The more explicit CSS and
 semantic names cost 6,156 bytes over phase 4. Desktop navigation medians
 were 35.5 and 38.0 ms and mobile medians 35.4 and 36.6 ms (light then dark).
+
+## Phase 7 verification
+
+Five isolated runs on the original 10,000-note workload first measured
+3.7595 s cold, 1.8060 s warm and 1.8310 s after one edit. Cold time exceeded
+the original budget. Rebuilding `f6df4ac` on the same host and repeating
+both measurements gave the following medians in seconds.
+
+| Revision or change | Cold | Warm | One edit |
+| --- | ---: | ---: | ---: |
+| Original phase 1 reference | 3.4250 | 1.8280 | 1.8230 |
+| Phase 1 rerun | 3.7717 | 1.8427 | 1.8537 |
+| Phase 7 before cache changes, rerun | 3.8057 | 1.8179 | 1.8394 |
+| Parallel output checksums | 3.6576 | 1.6649 | 1.6808 |
+| Parallel input checksums and output copies | 3.6248 | 1.5467 | 1.5598 |
+| Indexed plugin lookup, `310c831` | 3.4409 | 1.5597 | 1.5591 |
+| Final release build, `9368d0d` | 3.4234 | 1.5605 | 1.5746 |
+
+The final runs used the original fixture and tmpfs. The original phase 1
+reference remains the basis for the 5% budget.
+
+| Build | Range (s) | Median change | Median peak KiB | Output bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Cold | 3.4139–3.4636 | -0.05% | 278,504 | 186,323,568 |
+| Warm | 1.5353–1.5767 | -14.6% | 260,820 | 186,323,568 |
+| One edit | 1.5337–1.5834 | -13.6% | 272,260 | 186,323,660 |
+
+Cold median peak memory changed by +6,476 KiB and output by +1,060 bytes.
+The highest cold peak was 279,700 KiB. The Linux release binary measured
+40,694,136 bytes before stripping, down 882,272 bytes from phase 3.
+The local packaging test produced a 33,199,224-byte stripped executable
+and a 15,196,360-byte archive including the notices. No release was published.
+
+### Browser results
+
+Five new Chromium contexts per row used the phase 4a fixture and settings.
+Initial JS fell from 256,552 to 152,364 bytes (40.6%). CSS rose from
+76,396 to 82,552 bytes. Total transfer fell from 374,880 to 254,683 bytes
+(32.1%). No initial URL repeated. ImageMagick reported zero different
+pixels in all four desktop and mobile comparisons.
+
+| Viewport | Mode | Phase 4a median ms | Final median ms |
+| --- | --- | ---: | ---: |
+| 1440 × 900 | Light | 32.4 | 36.4 |
+| 1440 × 900 | Dark | 27.0 | 33.5 |
+| 390 × 844 | Light | 34.5 | 37.9 |
+| 390 × 844 | Dark | 30.7 | 37.2 |
+
+Immediate clicks can arrive before intent prefetch starts. The default
+saves speculative transfers at the cost of latency on these clicks.
+Run `node tests/browser-lifecycle.mjs URL` alongside the browser harness.
+After six search and navigation round trips the global listener totals
+stayed at 6 on window and 51 on document. This check does not measure
+detached elements, individual handler identity or per-widget CPU cost.
+
+Run `python3 tests/disabled-assets.py "$bin"` to verify a cached rebuild
+with seven features switched off, including shared metadata retention.
+
+Five runs of `tests/lazy-widgets.mjs` measured median Chromium script time
+of 13.4 ms from the search shortcut to the active dialog and 4.4 ms from
+viewport expansion through graph import and network idle. These are page
+script time deltas during the interactions. External rendering libraries
+were blocked, so this excludes full graph drawing and simulation.
