@@ -16,7 +16,7 @@ pub(super) fn commands(cli: Command) -> Command {
             .subcommand(Command::new("list"))
             .subcommand(
                 named("eject")
-                    .about("Export readable source without overwriting local changes")
+                    .about("Create additive CSS or export a script or template without overwriting local changes")
                     .arg(
                         Arg::new("html")
                             .long("html")
@@ -25,7 +25,7 @@ pub(super) fn commands(cli: Command) -> Command {
                             .conflicts_with_all(["style", "script"]),
                     )
                     .arg(Arg::new("script").long("script").action(ArgAction::SetTrue))
-                    .arg(Arg::new("style").long("style").action(ArgAction::SetTrue)),
+                    .arg(Arg::new("style").long("style").action(ArgAction::SetTrue).help("Create style.css for additional rules")),
             )
             .subcommand(
                 named("reset")
@@ -606,9 +606,7 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
         if (m.get_flag("style") || m.get_flag("script")) && !m.get_flag(flag) {
             continue;
         }
-        let source = if file == "style.css"
-            && embedded::component_source(glint, &format!("{name}/{file}")).is_some()
-        {
+        let source = if file == "style.css" {
             Some(b"/* Add component rules here. */\n".as_slice())
         } else {
             embedded::component_source(glint, &format!("{name}/{file}"))

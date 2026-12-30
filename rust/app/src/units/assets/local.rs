@@ -542,8 +542,19 @@ fn components(
     let mut extras = vec![];
     let mut early = false;
     let glint = super::super::pipeline::glint_design(cfg);
-    for name in component_names() {
-        if !dynamic::plugin_enabled(cfg, name) {
+    let mut names = super::super::markup::names();
+    names.insert("encrypted-pages");
+    for name in names {
+        let enabled = match name {
+            "page-shell" | "404" => true,
+            "canvas-controls" => dynamic::plugin_enabled(cfg, "canvas-page"),
+            "mobile-toc-panel" | "mobile-toc-toggle" => {
+                dynamic::plugin_enabled(cfg, "table-of-contents")
+            }
+            "language-switcher" => !cfg["configuration"]["multilingual"].is_null(),
+            _ => dynamic::plugin_enabled(cfg, name),
+        };
+        if !enabled {
             continue;
         }
         let dir = root.join("components").join(name);

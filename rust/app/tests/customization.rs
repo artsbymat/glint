@@ -3239,6 +3239,8 @@ fn native_component_rules_are_additive_and_invalidate_cached_pages() {
         "glint.config.yaml",
         "configuration:\n  theme: {name: default, fontOrigin: local}\nplugins: {tag-list: true}\n",
     );
+    p.run("component eject page-shell --style");
+    p.write("components/page-shell/style.css", "body { --shell: 1; }");
     p.run("component eject tag-list --style");
     assert!(!p.read("components/tag-list/style.css").contains(".tags"));
     p.run("build --no-og --cache-dir cache");
@@ -3251,6 +3253,7 @@ fn native_component_rules_are_additive_and_invalidate_cached_pages() {
     p.run("build --no-og --cache-dir cache");
     let css = p.asset("component-");
     assert!(css.contains("span.tag-link"));
+    assert!(css.contains("--shell: 1"));
     assert!(css.contains(".tags :is(a, span) { --sample: 1  2; }"));
     assert!(css.find("--sample").unwrap() < css.find("--global").unwrap());
     assert_ne!(before, p.read("public/index.html"));
