@@ -256,7 +256,10 @@ if (!customElements.get("glint-drawing")) {
       }
       this.controls = document.createElement("div")
       this.controls.className = "drawing-controls"
-      this.controls.style.cssText = "position:absolute;bottom:8px;right:8px;display:flex;gap:4px;background:var(--color-background,white);color:var(--color-heading,black);padding:5px;border-radius:8px"
+      const extras = document.createElement("div")
+      extras.className = "drawing-options"
+      extras.style.cssText = "position:absolute;bottom:8px;right:8px;display:flex;gap:4px;background:var(--color-background,white);color:var(--color-heading,black);padding:5px;border-radius:8px"
+      this.controls.append(extras)
       this.append(this.controls)
       this.tabIndex = 0
       const activate = active => {
@@ -273,7 +276,7 @@ if (!customElements.get("glint-drawing")) {
         if (theme.value === "auto") delete this.dataset.theme
         else this.dataset.theme = theme.value
       })
-      this.controls.append(theme)
+      extras.append(theme)
       let scroll
       const resize = () => {
         const full = document.fullscreenElement === this
@@ -319,20 +322,21 @@ if (!customElements.get("glint-drawing")) {
         else b.textContent = text
         b.style.cssText = "cursor:pointer;color:inherit;padding:4px"
         on(b, "click", fn)
-        this.controls.append(b)
+        extras.append(b)
         return b
       }
       const status = document.createElement("span")
       status.setAttribute("role", "status")
       status.className = "drawing-status"
       this.controls.append(status)
+      let tools
       let view = initial
       let slide = null
       const setView = next => {
         if (next.length !== 4 || !next.every(Number.isFinite) || next[2] <= 0 || next[3] <= 0) return
         view = next
         svg.setAttribute("viewBox", view.join(" "))
-        reset.textContent = Math.round(100 * initial[2] / view[2]) + "%"
+        tools?.update()
         if (page && slide === null) try { sessionStorage.setItem(key, JSON.stringify(view)) } catch {}
       }
       let frame
@@ -342,6 +346,7 @@ if (!customElements.get("glint-drawing")) {
       }
       const aspect = () => svg.clientWidth / svg.clientHeight || 1
       const glide = target => {
+        tools?.cancel()
         cancelAnimationFrame(frame)
         if (motion.matches) return setView(target)
         const ratio = aspect()
@@ -398,19 +403,8 @@ if (!customElements.get("glint-drawing")) {
       }
       const surface = () => inner && parts.get(inner) ? inner : svg
       const place = (el, next) => el === svg ? move(next) : el.setAttribute("viewBox", next.join(" "))
-      const zoom = (factor, focus, el = surface()) => {
-        const home = parts.get(el) ?? initial
-        const [x,y,w,h] = el === svg ? view : box(el)
-        const ratio = Math.min(home[2]*10/w, Math.max(home[2]/100/w,factor))
-        const center = focus || {x:x+w/2,y:y+h/2}
-        place(el,[x+(center.x-x)*(1-ratio),y+(center.y-y)*(1-ratio),w*ratio,h*ratio])
-      }
-      button("Zoom out","minus",()=>zoom(1.25,null,svg))
-      const reset = button("Fit drawing","100%",()=>move(initial))
-      button("Zoom in","plus",()=>zoom(.8,null,svg))
       const canEnlarge = this.dataset.full === "true" && Boolean(this.requestFullscreen)
       const toggle = () => document.fullscreenElement ? document.exitFullscreen() : enlarge()
-      if (canEnlarge) button("Fullscreen","expand",toggle)
 
       const items = Array.from(svg.querySelectorAll("g[data-element]")).filter(item => item.ownerSVGElement === svg)
       // Bounds in scene units, including rotation and frame transforms.
@@ -526,7 +520,7 @@ if (!customElements.get("glint-drawing")) {
         const previous = button("Previous slide","left",()=>go(slide-1))
         const following = button("Next slide","right",()=>go(slide+1))
         bar.append(previous,counter,following,button("End presentation","close",finish))
-        this.controls.append(bar)
+        extras.append(bar)
         this.window = () => {
           windowed = document.fullscreenElement === this
           toggle()
@@ -570,7 +564,7 @@ if (!customElements.get("glint-drawing")) {
         const address = link?.hasAttribute("href") && new URL(link.getAttribute("href"),location.href)
         if (address && /^https?:$/.test(address.protocol)) add("Open link in new tab",() => window.open(address,"_blank","noopener"))
         if (item) add("Zoom to element",() => show([item]))
-        add("Fit drawing",() => move(initial))
+        add("Fit drawing",() => tools.fit(svg))
         if (canEnlarge) add("Fullscreen",toggle)
         e.preventDefault()
         this.append(menu)
@@ -596,16 +590,6 @@ if (!customElements.get("glint-drawing")) {
         current.style.top = Math.max(0,Math.min(e.clientY,innerHeight-box.height))+"px"
         current.firstChild.focus()
       })
-      const point = (e, el = surface()) => new DOMPoint(e.clientX,e.clientY).matrixTransform(el.getScreenCTM().inverse())
-      on(svg,"wheel",e=>{
-        if (e.target.closest("video,audio,.drawing-frame") || (!page && !this.matches(":focus-within"))) return
-        const over = inner && within(e.target) === inner
-        if (over && !parts.get(inner)) return
-        e.preventDefault()
-        const el = over ? inner : svg
-        zoom(e.deltaY>0 ? 1.15 : 1/1.15,point(e,el),el)
-      })
-      const pointers = new Map()
       let press = null
       on(svg,"pointerdown",e=>{
         if (e.button || e.target.closest("video,audio,.drawing-frame")) return
@@ -614,10 +598,6 @@ if (!customElements.get("glint-drawing")) {
         // A swipe scrolls the page until a tap activates the viewer.
         if (e.pointerType === "touch" && !this.hasAttribute("data-live")) return
         if (inner && press.part !== inner) enter(null)
-        if (e.target.closest("a,text") || (inner && !parts.get(inner))) return
-        if (!inner) this.focus({preventScroll:true})
-        svg.setPointerCapture(e.pointerId)
-        pointers.set(e.pointerId,e)
       })
       on(svg,"click",e=>{
         const part = press?.part
@@ -626,21 +606,6 @@ if (!customElements.get("glint-drawing")) {
         else if (!e.target.closest("a") && !this.hasAttribute("data-live")) this.focus({preventScroll:true})
         press = null
       })
-      on(svg,"pointermove",e=>{
-        const last = pointers.get(e.pointerId)
-        if (!last) return
-        pointers.set(e.pointerId,e)
-        if (pointers.size===2) {
-          const other = [...pointers.values()].find(p=>p!==e)
-          const distance = p=>Math.hypot(other.clientX-p.clientX,other.clientY-p.clientY)
-          zoom(distance(last)/Math.max(1,distance(e)),point(other))
-        } else {
-          const el=surface(), a=point(last), b=point(e)
-          const [x,y,w,h]=el===svg ? view : box(el)
-          place(el,[x+a.x-b.x,y+a.y-b.y,w,h])
-        }
-      })
-      on(svg,"lostpointercapture",e=>pointers.delete(e.pointerId))
       on(this,"keydown",e=>{
         if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest("video,audio,select")) return
         if (inner && e.key === "Escape") {
@@ -667,15 +632,40 @@ if (!customElements.get("glint-drawing")) {
           }
           return
         }
-        if (e.key==="Escape") {
+      })
+      const bar = document.createElement("div")
+      this.controls.append(bar)
+      const read = el => el === svg ? view : box(el)
+      const home = el => parts.get(el) ?? initial
+      tools = viewer(this,bar,{
+        page, root:svg, read, write:place, home, label:t,
+        scale:()=>svg.getScreenCTM()?.a || 1,
+        surface:target=>target && within(target)!==inner ? svg : surface(),
+        enlarge:canEnlarge && enlarge,
+        escape:()=>{
           const outer = this.parentElement.closest("glint-drawing")
           if (outer) outer.focus({preventScroll:true})
           else document.activeElement.blur()
-        }
-        if (e.key==="0") place(surface(),parts.get(surface()) ?? initial)
-        if (e.key==="+" || e.key==="=") zoom(.8)
-        if (e.key==="-") zoom(1.25)
-      })
+        },
+        transform(el,factor,anchor,dx,dy) {
+          const [x,y,w,h]=read(el)
+          const origin=home(el)
+          const inverse=el.getScreenCTM().inverse()
+          // Keep native size reachable even for unusually large or small drawings.
+          const native = Math.hypot(inverse.a,inverse.b)
+          const min = Math.min(origin[2]/100/w,1/native)
+          const max = Math.max(origin[2]*10/w,1/native)
+          const ratio = Math.min(max,Math.max(min,1/factor))
+          const center=anchor ? new DOMPoint(anchor.clientX,anchor.clientY).matrixTransform(inverse)
+            : {x:x+w/2,y:y+h/2}
+          const delta=new DOMPoint(dx,dy,0,0).matrixTransform(inverse)
+          return [x+(center.x-x)*(1-ratio)-delta.x*ratio,
+            y+(center.y-y)*(1-ratio)-delta.y*ratio,w*ratio,h*ratio]
+        },
+      },this.events.signal)
+      const observer = new ResizeObserver(tools.update)
+      observer.observe(svg)
+      this.events.signal.addEventListener("abort",()=>observer.disconnect())
     }
   })
 }

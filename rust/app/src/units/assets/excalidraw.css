@@ -159,7 +159,7 @@ glint-drawing select { color: inherit; background: inherit; font: inherit; }
 .drawing-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .drawing-slides { display: none; align-items: center; gap: 4px; }
 glint-drawing[data-slide] .drawing-slides { display: flex; }
-glint-drawing[data-slide] .drawing-controls > :is(button, select) { display: none; }
+glint-drawing[data-slide] .drawing-options > :is(button, select) { display: none; }
 glint-drawing [aria-disabled=true] { opacity: .4; }
 glint-drawing[data-slide] { outline: none; }
 /* Upstream hides frame borders and the presentation path while presenting. */
@@ -196,7 +196,7 @@ glint-drawing[data-slide] > svg :is([data-frame], [data-deck]) { visibility: hid
 }
 @keyframes drawing-target { 0%, 60% { opacity: 1; } to { opacity: 0; } }
 @media (hover: hover) {
-  glint-drawing:not(:hover, :focus-within) .drawing-controls { opacity: .4; }
+  glint-drawing:not(:hover, :focus-within) .drawing-options { opacity: .4; }
 }
 .popover glint-drawing > svg { width: 100% !important; height: auto !important; max-height: 17rem !important; }
 .popover glint-drawing + a { display: none; }
@@ -303,3 +303,10 @@ svg[data-drawing-canvas] [data-canvas-node] .drawing-note {
 svg[data-drawing-canvas] [data-canvas-node] .drawing-note .embed-title {
   display: none;
 }
+glint-drawing > .drawing-controls {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.drawing-controls > :is(.drawing-options, .viewer-tools) { pointer-events: auto; }
+.drawing-options:not(:has(button,select:not([hidden]))) { display: none !important; }

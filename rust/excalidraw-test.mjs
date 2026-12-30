@@ -7,7 +7,7 @@ import {launch} from "./excalidraw-browser.mjs"
 
 const browser = await launch()
 try {
-  const page = await browser.newPage({deviceScaleFactor: 2})
+  const page = await browser.newPage({deviceScaleFactor: 2,reducedMotion:"reduce"})
   const errors = []
   const fonts = []
   const external = []
@@ -22,7 +22,7 @@ try {
     if (/^(?:static\/)?[\w-]+\.css$/.test(file)) {
       return route.fulfill({path:join(process.argv[2],file),contentType:"text/css"})
     }
-    if (/^(?:postscript|static\/scripts\/drawing)-[a-f0-9]+\.js$/.test(file)) {
+    if (/^(?:postscript|static\/scripts\/(?:drawing|viewer))-[a-f0-9]+\.js$/.test(file)) {
       return route.fulfill({path:join(process.argv[2],file),contentType:"text/javascript"})
     }
     if (/^static\/excalidraw\/[A-Za-z]+-Regular(?:-[A-Za-z0-9_-]+)?\.woff2$/.test(file)) {

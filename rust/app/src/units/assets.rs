@@ -786,13 +786,46 @@ pub(super) fn emit_resolved_resources(
             .ok_or(io::ErrorKind::InvalidData)?
             .extend_from_slice(include_bytes!("assets/mobile-toc.js"));
     }
-    if dynamic::plugin_enabled(config, "canvas-page") {
+    let canvas = dynamic::plugin_enabled(config, "canvas-page");
+    let drawings = dynamic::plugin_enabled(config, "obsidian-plugin-excalidraw");
+    let viewer_import = if canvas || drawings {
+        let code = include_bytes!("assets/viewer.js");
+        let name = format!("viewer-{}.js", &sha256_hex(code)[..12]);
+        files.insert(format!("static/scripts/{name}"), code.to_vec());
+        files
+            .get_mut(&res.component_css)
+            .ok_or(io::ErrorKind::InvalidData)?
+            .extend_from_slice(include_bytes!("assets/viewer.css"));
+        format!("import {{viewer}} from './{name}';\n")
+    } else {
+        String::new()
+    };
+    if canvas {
+        // Project scripts may already have replaced the packed Canvas module.
+        for (old, owner) in &manifest.script_owners {
+            if owner != "plugin:canvas-page" || files.remove(old).is_none() {
+                continue;
+            }
+            let code = viewer_import.clone() + include_str!("assets/canvas-viewer.js");
+            let path = format!(
+                "static/scripts/canvas-{}.js",
+                &sha256_hex(code.as_bytes())[..12]
+            );
+            let post = files
+                .get_mut(&res.postscript_js)
+                .ok_or(io::ErrorKind::InvalidData)?;
+            *post = std::str::from_utf8(post)
+                .map_err(io::Error::other)?
+                .replace(old, &path)
+                .into_bytes();
+            files.insert(path, code.into_bytes());
+        }
         files
             .get_mut(&res.component_css)
             .ok_or(io::ErrorKind::InvalidData)?
             .extend_from_slice(include_bytes!("assets/canvas-appearance.css"));
     }
-    if dynamic::plugin_enabled(config, "obsidian-plugin-excalidraw") {
+    if drawings {
         dynamic::drawing_search(&mut files, &res)?;
         for (name, bytes) in super::embedded::DRAWING_FONTS {
             files.insert(format!("static/excalidraw/{name}"), bytes.to_vec());
@@ -801,12 +834,13 @@ pub(super) fn emit_resolved_resources(
             .get_mut(&res.component_css)
             .ok_or(io::ErrorKind::InvalidData)?
             .extend_from_slice(include_bytes!("assets/excalidraw.css"));
-        let drawing = concat!(
-            "const DRAWING_LABELS=",
-            include_str!("assets/excalidraw-labels.json"),
-            ";\n",
-            include_str!("assets/excalidraw.js")
-        );
+        let drawing = viewer_import
+            + concat!(
+                "const DRAWING_LABELS=",
+                include_str!("assets/excalidraw-labels.json"),
+                ";\n",
+                include_str!("assets/excalidraw.js")
+            );
         let path = format!(
             "./static/scripts/drawing-{}.js",
             &sha256_hex(drawing.as_bytes())[..8]

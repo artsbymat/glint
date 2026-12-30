@@ -21,7 +21,11 @@ Then embed it:
 
 ![[Trip Plan.canvas]]
 
-Drag the background to move around. Readers can drag cards too. Their changes disappear when they reload, so your board stays as you left it.
+Click or tap the board first. Drag the background or scroll to pan. Hold **Ctrl** or **Cmd** while scrolling to zoom, or pinch with two fingers. Click the percentage for 100% zoom. The fit button restores the original card positions and fits the board.
+
+Canvas and Excalidraw share keyboard controls. Use **+** and **−** to zoom, the arrow keys to pan, **0** to fit, **F** for fullscreen and **Esc** to leave. Standalone pages remember the last view in the current tab.
+
+Readers can drag cards too. Their changes disappear when they reload, so your board stays as you left it.
 
 ## Put the same notes on a map
 
