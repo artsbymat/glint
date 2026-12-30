@@ -14,7 +14,11 @@ The site is online, but it still says "Created with Glint" at the bottom and sho
 
 Keep `glint build --serve --watch` running while you read. Each time you save the file, the preview updates. If you started with Glint Publish, clone your repository first. The file is at the top level.
 
-The file has three parts:
+Glint inherits plugin switches and layout settings when you leave them out.
+The default template records your publishing choice under `plugins`. To see
+the built-in switches and layout in a new project, use `glint create --full`.
+
+These are the three top-level sections you can edit.
 
 ```yaml title="glint.config.yaml"
 configuration:   # the site: title, address, language, theme
@@ -39,7 +43,7 @@ Glint uses `baseUrl` for link previews, the sitemap and the RSS feed. If the sit
 
 ## Decide about visitor statistics
 
-A new project includes these lines:
+New projects have analytics turned off. To count visits with a [Plausible](https://plausible.io) account, add `analytics` under the existing `configuration` key.
 
 ```yaml
 configuration:
@@ -47,7 +51,7 @@ configuration:
     provider: plausible
 ```
 
-They load a script from [Plausible](https://plausible.io), which counts visits if you have an account there. If you do not use it, delete the three `analytics` lines.
+Upgrading Glint keeps existing analytics settings. To turn off tracking, remove the `analytics` block and keep the rest of `configuration`.
 
 ## Write your own footer
 

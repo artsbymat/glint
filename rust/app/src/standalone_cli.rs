@@ -12,6 +12,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+mod config;
 mod custom;
 pub fn command() -> Command {
     use clap::builder::styling::{AnsiColor, Styles};
@@ -178,6 +179,12 @@ pub fn command() -> Command {
         .subcommand(
             Command::new("create")
                 .arg(
+                    Arg::new("full")
+                        .long("full")
+                        .action(ArgAction::SetTrue)
+                        .help("Include built-in plugin switches and layout settings"),
+                )
+                .arg(
                     Arg::new("no-interactive")
                         .long("no-interactive")
                         .action(ArgAction::SetTrue)
@@ -217,6 +224,27 @@ pub fn command() -> Command {
                         .long("force")
                         .action(ArgAction::SetTrue)
                         .help("Overwrite an existing config file"),
+                ),
+        )
+        .subcommand(
+            Command::new("config")
+                .about("Inspect project configuration")
+                .subcommand_required(true)
+                .subcommand(
+                    Command::new("schema").about("Print a JSON Schema for editor completion"),
+                )
+                .subcommand(Command::new("defaults").about("Print the full starter YAML"))
+                .subcommand(
+                    Command::new("validate")
+                        .about("Check project configuration without building the site")
+                        .arg(
+                            Arg::new("config")
+                                .short('c')
+                                .long("config")
+                                .value_name("FILE")
+                                .value_hint(ValueHint::FilePath)
+                                .default_value(CONFIG_NAMES[0]),
+                        ),
                 ),
         )
         .subcommand(
@@ -679,6 +707,7 @@ where
         Some(("build", sub)) => run_build(&cwd, sub),
         Some(("create", sub)) => run_create(&cwd, sub),
         Some(("component" | "plugin", sub)) => custom::run(&cwd, sub),
+        Some(("config", sub)) => config::run(&cwd, sub),
         Some(("info", sub)) => run_info(&cwd, sub),
         Some(("completion", sub)) => run_completion(sub),
         _ => Ok(()),
@@ -785,6 +814,7 @@ mod tests {
                 "--no-interactive",
                 "--title",
                 "My Digital Garden",
+                "--full",
             ])
             .unwrap();
         let ("create", csub) = cm.subcommand().unwrap() else {
@@ -805,6 +835,7 @@ mod tests {
         let config: serde_json::Value =
             serde_yaml::from_str(&fs::read_to_string(root.join("glint.config.yaml")).unwrap())
                 .unwrap();
+        assert!(config["configuration"].get("analytics").is_none());
         assert!(!embedded::DEFAULT_CONFIG_YAML.contains("@quartz-"));
         assert!(config["configuration"]["theme"]["colors"].is_null());
         assert_eq!(config["configuration"]["baseUrl"], "example.com");
@@ -815,6 +846,27 @@ mod tests {
         assert_eq!(config["layout"]["groups"]["toolbar"]["priority"], 25);
         assert_eq!(config["plugins"]["tag-list"], false);
         assert_eq!(config["plugins"]["recent-notes"], false);
+        let compact = command()
+            .try_get_matches_from([
+                "glint",
+                "create",
+                "--no-interactive",
+                "--title",
+                "My Digital Garden",
+            ])
+            .unwrap();
+        let yaml = custom::template(compact.subcommand().unwrap().1, &root, false).unwrap();
+        let minimal: serde_json::Value = serde_yaml::from_str(&yaml).unwrap();
+        assert!(minimal.get("layout").is_none());
+        assert_eq!(
+            minimal["plugins"],
+            serde_json::json!({"explicit-publish": false})
+        );
+        let resolve = crate::units::pipeline::parse_config;
+        assert_eq!(
+            resolve(yaml.as_bytes()).unwrap(),
+            resolve(&fs::read(root.join("glint.config.yaml")).unwrap()).unwrap()
+        );
         fs::write(
             root.join("content/example.md"),
             "---\ntitle: Example\npublish: true\ntags: [rust]\n---\nDemo",

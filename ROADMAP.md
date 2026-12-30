@@ -23,6 +23,8 @@ output differences before updating fixtures.
 ## 1. Establish the baseline
 
 Build the current CLI from the repository root and run the Rust suite.
+See the [baseline report](tests/BASELINE.md) for reproducible measurements
+and publication checks.
 
 ```sh
 cargo fmt --manifest-path rust/app/Cargo.toml --all -- --check
@@ -51,17 +53,28 @@ a fresh browser cache and fixed compression settings.
 
 ## 2. Unify configuration
 
-Implement the shared definitions, complete and minimal templates, config
-commands and editor schema. Make analytics opt-in. Compare resolved settings
-and rendered output for both templates using identical project inputs.
-Test typo suggestions, invalid types, disabled plugins and local options.
-Verify the full template lists every registered built-in and public option.
+### 2a. Starter templates and validation
 
-Make `glint create` minimal by default and offer `glint create --full`.
-Add `glint config migrate --dry-run` to preview changes without writing
-files. Report changes to enabled plugins, execution order and publication
-rules. Redact secrets from reports and diagnostics. Keep legacy inputs
-working through the migration.
+Keep the publishing choice explicit in the compact template and include
+plugin switches and layout in `glint create --full`. Make analytics opt-in.
+Check equivalent settings and rendered output with identical project inputs.
+Expose the starter template through `glint config defaults`, editor hints
+through `glint config schema` and project checks through `glint config validate`.
+
+### 2b. Complete the option definitions
+
+Extend the shared definitions to every registered built-in and public option.
+Generate reference documentation, commented examples and editor hints.
+Keep only essential settings in the minimal template. Test typo suggestions,
+invalid types, disabled plugins and local options. Verify full coverage
+against the plugin registry.
+
+### 2c. Inspect and migrate existing projects
+
+Add `glint config show` and `glint config migrate --dry-run` to inspect
+resolved settings and preview changes without writing files. Report changes
+to enabled plugins, execution order and publication rules. Redact secrets
+from reports and diagnostics. Keep legacy inputs working through migration.
 
 ## 3. Simplify the plugin pipeline
 

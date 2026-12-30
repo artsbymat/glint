@@ -33,6 +33,16 @@ cd my-site
 
 The setup wizard can start with a new note, copy an existing folder, or link a
 folder in place. Use `glint create --no-interactive` to skip the prompts.
+By default the generated configuration inherits plugin and layout settings
+and records the publishing choice. Use `glint create --full` to list plugin
+switches and layout settings. New projects start with analytics off.
+
+Run `glint config validate` to check the project without building it.
+Use `glint config validate -c path/to/glint.config.yaml` for a specific file.
+`glint config defaults` prints the full starter template and
+`glint config schema` prints JSON Schema for editor completion. The schema
+covers starter settings and plugin switches. Plugin-specific options can
+require additional checks at build time.
 
 The [baseline inventory](rust/app/baseline/README.md) records asset provenance and
 third-party notices.

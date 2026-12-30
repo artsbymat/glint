@@ -3,8 +3,6 @@ configuration:
   pageTitleSuffix: ''
   enableSPA: true
   enablePopovers: true
-  analytics:
-    provider: plausible
   locale: en-US
   baseUrl: example.com
   ignorePatterns:

@@ -213,8 +213,11 @@ fn expand_plugins(cfg: &mut Value) -> io::Result<()> {
                     | "hard-line-breaks"
                     | "obsidian-plugin-excalidraw"
             ) {
+                let hint = suggest_plugin(name)
+                    .map(|candidate| format!(" Did you mean '{candidate}'?"))
+                    .unwrap_or_default();
                 return Err(io::Error::other(format!(
-                    "Unknown plugin {name}. Use ./plugins/name for a local plugin"
+                    "Unknown plugin {name}.{hint} Use ./plugins/name for a local plugin"
                 )));
             }
             entries.push(json!({"source": name}));

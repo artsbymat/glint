@@ -311,25 +311,47 @@ pub(super) fn template(m: &ArgMatches, root: &Path, interactive: bool) -> io::Re
         safe_dir(&dir)?;
         write_if_absent(&dir.join("theme.yaml"), data.as_bytes())?;
     }
+    format_template(
+        cfg,
+        selected,
+        title,
+        m.get_one::<String>("baseUrl").map(String::as_str),
+        m.get_flag("full"),
+    )
+}
+
+pub(super) fn defaults() -> io::Result<String> {
+    let cfg = serde_yaml::from_str(embedded::DEFAULT_CONFIG_YAML).map_err(io::Error::other)?;
+    format_template(cfg, "default".into(), None, None, true)
+}
+
+fn format_template(
+    mut cfg: serde_json::Value,
+    selected: String,
+    title: Option<String>,
+    base_url: Option<&str>,
+    full: bool,
+) -> io::Result<String> {
     cfg["configuration"]["theme"]["name"] = selected.into();
     cfg.as_object_mut().unwrap().remove("layout");
     if glint_design(&cfg) {
         cfg["configuration"]["theme"]["typography"] = glint_defaults()["typography"].clone();
-        cfg["layout"] = glint_defaults()["layout"].clone();
+        if full {
+            cfg["layout"] = glint_defaults()["layout"].clone();
+        }
     }
-    cfg["configuration"]["pageTitle"] = "Glint".into();
     if let Some(t) = title {
         cfg["configuration"]["pageTitle"] = t.into();
     }
-    cfg["configuration"]["baseUrl"] = m
-        .get_one::<String>("baseUrl")
-        .map(String::as_str)
-        .unwrap_or("example.com")
-        .into();
+    if let Some(url) = base_url {
+        cfg["configuration"]["baseUrl"] = url.into();
+    }
     let switches = cfg["plugins"]
         .as_array()
         .unwrap()
         .iter()
+        // Keep the publication choice explicit even when it matches the default.
+        .filter(|entry| full || entry["source"] == "explicit-publish")
         .map(|entry| {
             (entry["source"].as_str().unwrap().to_owned(), {
                 let enabled = entry["enabled"].clone();
@@ -343,7 +365,13 @@ pub(super) fn template(m: &ArgMatches, root: &Path, interactive: bool) -> io::Re
         })
         .collect();
     cfg["plugins"] = serde_json::Value::Object(switches);
-    serde_yaml::to_string(&cfg).map_err(io::Error::other)
+    let yaml = serde_yaml::to_string(&cfg).map_err(io::Error::other)?;
+    let help = if full {
+        "# Edit plugin switches and layout below. Analytics is disabled unless configured."
+    } else {
+        "# Unspecified plugins and layout settings inherit Glint defaults."
+    };
+    Ok(format!("{help}\n{yaml}"))
 }
 
 pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {

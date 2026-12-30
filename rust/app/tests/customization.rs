@@ -158,7 +158,7 @@ fn wizard_symlinks_existing_content_and_builds_it() {
 #[test]
 fn wizard_eject_replace_extend_reset() {
     let p = Project::new("components");
-    p.cli("create", "1\nA: title\n2\n1\n", true);
+    p.cli("create --full", "1\nA: title\n2\n1\n", true);
     let yaml = p.read("glint.config.yaml");
     let cfg: serde_json::Value = serde_yaml::from_str(&yaml).unwrap();
     assert_eq!(cfg["configuration"]["pageTitle"], "A: title");
@@ -517,7 +517,7 @@ fn native_html_og_uses_css_and_invalidates_cache() {
 #[test]
 fn plugin_switches_and_links() {
     let p = Project::new("switches");
-    p.run("create --no-interactive");
+    p.run("create --no-interactive --full");
     let base = p.read("glint.config.yaml");
     let build = |cfg: &str| {
         p.write("glint.config.yaml", cfg);
@@ -908,7 +908,7 @@ fn font_sources_and_plugin_roles() {
 #[test]
 fn markdown_listings_and_shortlinks() {
     let p = Project::new("listings");
-    p.run("create --no-interactive");
+    p.run("create --no-interactive --full");
     let config = p.read("glint.config.yaml").replace(
         "short-permalinks: true",
         "short-permalinks:\n    optIn: true\n    prefix: go",
@@ -956,7 +956,7 @@ fn markdown_listings_and_shortlinks() {
 #[test]
 fn accessible_math_from_yaml() {
     let p = Project::new("mathml");
-    p.run("create --no-interactive");
+    p.run("create --no-interactive --full");
     p.write("content/index.md", r"Inline $\ratio{a}{b}$");
     let cfg = p.read("glint.config.yaml").replace(
         "latex: true",
@@ -3000,4 +3000,53 @@ fn lightbox_is_opt_in_and_uses_the_site_language() {
         p.fails("build --no-og")
             .contains("configuration.assets.lightbox")
     );
+}
+
+#[test]
+fn config_commands_check_projects_without_building() {
+    let p = Project::new("config-commands");
+    let defaults = p.run("config defaults");
+    let schema: serde_json::Value = serde_json::from_str(&p.run("config schema")).unwrap();
+    assert_eq!(
+        schema["properties"]["plugins"]["oneOf"][0]["properties"]["explicit-publish"]["default"],
+        false
+    );
+    assert_eq!(
+        schema["properties"]["configuration"]["properties"]["enableSPA"]["type"],
+        "boolean"
+    );
+    assert_eq!(fs::read_dir(&p.0).unwrap().count(), 0);
+    p.run("create --full --no-interactive");
+    assert_eq!(p.read("glint.config.yaml"), defaults);
+    p.run("config validate");
+    assert!(!p.0.join("public").exists());
+    p.write(
+        "other.yaml",
+        "configuration: {}\nplugins:\n  explicit-publsh: true\n",
+    );
+    let err = p.fails("config validate -c other.yaml");
+    assert!(
+        err.contains("other.yaml") && err.contains("Did you mean 'explicit-publish'"),
+        "{err}"
+    );
+    p.write(
+        "other.yaml",
+        "configuration: {}\nplugins:\n  search: {enabled: wrong}\n",
+    );
+    assert!(
+        p.fails("config validate -c other.yaml")
+            .contains("plugins.search.enabled")
+    );
+    p.write(
+        "other.yaml",
+        "configuration:\n  enableSPA: invalid-private-value\nplugins: {}\n",
+    );
+    let error = p.fails("config validate -c other.yaml");
+    assert!(
+        error.contains("configuration.enableSPA") && !error.contains("invalid-private-value"),
+        "{error}"
+    );
+    p.write("other.yaml", "configuration:\n  theme:\n    typography:\n      header: {name: Inter, weights: [400]}\nplugins: {}\n");
+    p.run("config validate -c other.yaml");
+    assert!(!p.0.join("public").exists());
 }
