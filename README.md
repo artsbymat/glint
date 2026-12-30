@@ -54,7 +54,14 @@ before changing an existing project.
 
 The [baseline inventory](rust/app/baseline/README.md) records asset provenance and
 third-party notices.
-See the [architecture decisions](ARCHITECTURE.md) and [refactoring roadmap](ROADMAP.md) for planned changes.
+See the [architecture decisions](ARCHITECTURE.md) and [open work](ROADMAP.md).
+
+## Color palettes
+
+Set `configuration.theme.name` in `glint.config.yaml` to `default`, `catppuccin`,
+`nord` or `tokyo-night`. All four share the same layout, fonts and controls.
+The [theme guide](docs/content/3%20Customize/Change%20the%20Theme.md) covers
+light and dark colors and local overrides.
 
 ## Incremental builds
 

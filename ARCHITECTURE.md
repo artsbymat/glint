@@ -1,8 +1,7 @@
 # Glint architecture decisions
 
-This is the agreed target for the [refactoring roadmap](ROADMAP.md). Some
-commands and formats described here are planned. See the [README](README.md)
-for current usage. The Q numbers trace decisions back to the design review.
+See the [README](README.md) for current usage and the [roadmap](ROADMAP.md)
+for open work. The Q numbers refer to the design review.
 
 ## Product boundaries
 
@@ -32,7 +31,7 @@ the overrides layer before global custom rules. Keep unlayered rules and
 rules. A local component stylesheet augments the built-in component. Users
 should only need to write the rules they want to change.
 
-**Q19, Q20, Q22, Q23.** Embed the default theme. Allow named themes under
+**Q19, Q20, Q22, Q23.** Glint embeds four color palettes that share a single layout, component set and typography. Projects can define named themes under
 `themes/<name>/` with `theme.yaml` and optional `style.css`. Use one shared
 design system for light and dark modes. Expose semantic variables such as
 `--color-background`, `--color-surface`, `--color-text`, `--color-text-muted`,

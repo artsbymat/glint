@@ -9,7 +9,7 @@ tags:
   - terminal
 ---
 
-You want the site as a folder you control: notes, settings and theme side by side in Git. This page takes you from a download to a preview in your browser.
+This guide uses the Glint CLI to create a project and preview it locally.
 
 ![[Terminal Steps.excalidraw|static]]
 
@@ -48,17 +48,18 @@ Glint asks four questions.
 | :--- | :--- |
 | Where do the notes come from? | **Copy an existing folder** if you have notes already, or **Empty Glint** to start with one welcome note. **Symlink** keeps using your folder where it is. |
 | Site title | `Travel Notes` |
-| Theme | `default`. You can change it later. |
+| Theme | Choose `default` for this example. [[Change the Theme]] lists all four color palettes. |
 | Publishing | **All notes except drafts**. The other choice publishes only notes with `publish: true`. |
 
-You now have this:
+With the default palette, the project contains these files and folders.
 
 ```text
 travel-notes/
 ├── content/             your notes, images, boards and Bases
-├── themes/              color palettes
 └── glint.config.yaml    title, address, theme and layout
 ```
+
+Choosing `catppuccin`, `nord` or `tokyo-night` also creates `themes/<name>/theme.yaml`.
 
 The homepage is `content/index.md`. In a copied vault, you can also pick any other note by adding `permalink: /index` to it.
 

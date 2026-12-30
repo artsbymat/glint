@@ -1,6 +1,6 @@
 # Obsidian Excalidraw viewer for Glint
 
-Approved design, pending implementation. Q numbers trace the design interview. Later decisions take precedence. Use [TODO](TODO.md) for delivery gates and [PROMPT](PROMPT.md) to start work.
+This specification records the viewer design. The Q numbers refer to the design review. See the [open release checks](TODO.md) for outstanding browser and device tests.
 
 ## Q1–Q8 · Scope
 
@@ -13,7 +13,7 @@ Allow navigation, text copying, media controls and camera movement only. Exclude
 ## Q9–Q23 · Viewer
 
 - Standalone pages fill the viewport with a collapsible Glint Canvas-style sidebar. Start at a URL target, otherwise restore valid per-drawing sessionStorage state on return, then use drawing-specific initial view or fit content. Keep embedded cameras independent and reset on reload.
-- Offer pan, wheel/pinch zoom, zoom buttons and percentage, reset/fit, fullscreen, keyboard controls and auto-dimming controls that remain accessible on focus. Provide contextual copy element link, copy text, open permitted link in new tab, zoom to element, fit and fullscreen. Omit download and export controls. Browser-visible data remains copyable.
+- Scroll to pan. Hold Ctrl or Cmd and scroll to zoom at the pointer. Support pinch zoom and double tap on empty space. Share the zoom buttons, percentage reset, fit, fullscreen and keyboard controls with Canvas. Provide contextual copy element link, copy text, open permitted link in new tab, zoom to element, fit and fullscreen. Omit download and export controls. Browser-visible data remains copyable.
 - Inline drawings fit article width and intrinsic aspect ratio, capped at 70vh by default. Respect explicit dimensions and mobile constraints. Allow links immediately. Require click/tap before capturing pan or zoom. Release focus and page scrolling on exit. Offer fullscreen with scroll restoration and a separate authorized standalone link. Support Quartz static and interactive modifiers where unambiguous. Popovers use lightweight fitted previews without live heavy embeds.
 - Follow notes, headings, blocks and drawings through Glint. Animate camera focus and briefly highlight same-page or cross-page element, frame, group and area targets. Preserve shareable deep links. Support Ctrl/Cmd-click, external browser tabs, pointer cursor, subtle hover, destination tooltip and Glint note previews. Mark unavailable links safely. Q71 governs all destinations.
 - Add read-only presentation playback using upstream slide metadata, camera transitions, previous/next, keyboard and fullscreen. No authoring.
@@ -82,7 +82,7 @@ Preserve existing vault syntax. Verify semantics against upstream with fixtures 
 
 ## Q118–Q131 · Configuration and delivery
 
-Proposed minimal configuration following existing Glint mappings, subject to parser verification
+Enable the viewer in `glint.config.yaml`.
 
 ```yaml
 plugins:
@@ -90,5 +90,3 @@ plugins:
 ```
 
 Expose advanced options following the actual schema. Default to auto theme, interaction, fullscreen, presentation, click activation, 70vh, depth 8, sandboxed external embeds, lazy loading, thumbnails, non-strict builds and no remote build fetches. Never enable Obsidian launch. Apply security and privacy first, then administrator policy, explicit embed parameters, drawing frontmatter, visual metadata and defaults. Reject invalid options with safe context and accepted values.
-
-[Delivery checklist](TODO.md) defines mandatory testing, evidence and English documentation. Keep SPEC.md, TODO.md and PROMPT.md together. No implementation is implied by this plan.

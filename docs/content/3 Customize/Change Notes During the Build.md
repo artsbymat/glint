@@ -7,9 +7,7 @@ tags:
   - plugins
 ---
 
-Each city note has a property such as `days: 3`. You want readers to see it as a box at the top of the page, and you do not want to type that box in every note.
-
-A widget cannot do this, because it does not see your text. A build plugin can. It gets each note while Glint builds the site and returns a changed version. Your files stay as they are.
+This plugin reads the `days` property from each city note and adds a box at the top of the published page. It leaves the Markdown files in your vault unchanged.
 
 ![[Markdown Hooks.excalidraw|static]]
 

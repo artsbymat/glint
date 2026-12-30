@@ -10,7 +10,7 @@ tags:
   - customize
 ---
 
-The site is online, but it still says "Created with Glint" at the bottom and shows nothing new on the homepage. All of that is in one file, `glint.config.yaml`.
+Set the site title, address, footer and homepage in `glint.config.yaml`. For colors, see [[Change the Theme]].
 
 Keep `glint build --serve --watch` running while you read. Each time you save the file, the preview updates. If you started with Glint Publish, clone your repository first. The file is at the top level.
 
@@ -127,7 +127,7 @@ If you want to change more than the words, see [[Customize a Component]].
 
 ## Show recent notes on the homepage
 
-Readers who come back want to see what changed. Replace `recent-notes: false` with:
+To list recent updates, add or update `recent-notes` under `plugins`.
 
 ```yaml
 plugins:

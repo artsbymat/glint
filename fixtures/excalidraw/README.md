@@ -34,6 +34,7 @@ node rust/excalidraw-test.mjs "$SITE-no-external"
 node rust/excalidraw-embed-test.mjs "$SITE"
 node rust/excalidraw-viewer-test.mjs "$SITE"
 node rust/excalidraw-interaction-test.mjs "$SITE"
+node rust/viewer-controls-test.mjs "$SITE"
 ```
 
 Repeat the first three Node commands with firefox, webkit, chrome and msedge. For a nonstandard Chrome or Edge installation, set GLINT_BROWSER_PATH to its executable. The last two suites require Chromium clipboard permissions or DevTools input. Playwright WebKit and touch emulation do not establish Safari or physical device compatibility.

@@ -11,7 +11,7 @@
    openssl dgst -sha512 -binary zsviczian-excalidraw-0.18.155.tgz | openssl base64 -A
    ```
 
-3. Use the installed Obsidian plugin for expected output. The local stock @excalidraw/excalidraw 0.18.0 checkout and Quartz viewer are separate implementations. For the light comparison call `ExcalidrawAutomate.createSVG("Map.excalidraw.md", false, undefined, undefined, "light", 16)` in the synthetic fixture vault. See [measured differences](TODO.md#baseline-and-renderer). Recheck version, archive, fonts, license files and visual baselines together on updates.
+3. Use the installed Obsidian plugin for expected output. The local stock @excalidraw/excalidraw 0.18.0 checkout and Quartz viewer are separate implementations. For the light comparison call `ExcalidrawAutomate.createSVG("Map.excalidraw.md", false, undefined, undefined, "light", 16)` in the synthetic fixture vault. See [measured differences](#baseline-and-renderer). Recheck version, archive, fonts, license files and visual baselines together on updates.
 
 ## Parser and viewer comparison
 
@@ -26,7 +26,7 @@
 
 ## Authoring syntax and metadata
 
-The reference contract comes from the pinned plugin README, src/constants/constants.ts, src/shared/TextMode.ts and src/shared/excalidrawMarkdownParsing.ts. These examples distinguish the target syntax from the subset currently available in [Glint](../../content/features/excalidraw.md).
+The reference contract comes from the pinned plugin README, src/constants/constants.ts, src/shared/TextMode.ts and src/shared/excalidrawMarkdownParsing.ts. These examples distinguish the target syntax from the subset currently available in [Glint](../../content/2%20Write/Draw%20a%20Route%20with%20Excalidraw.md).
 
 - Whole drawings use `![[Plan.excalidraw]]`. Size and alignment examples include `|600`, `|600x400`, `|300|left` and `|right-wrap`. Glint handles simple numeric dimensions. Quartz's static and interactive modifiers are viewer extensions.
 - Text references use `#^elementID` or a heading. Image selectors include `#^group=elementID`, `#^area=elementID,padding=120`, `#area=Section heading`, `#^frame=frameID` and `#^clippedframe=frameID`. Area padding also affects selection. Treating every bare ID as a graphical crop would change upstream behavior. Glint's page focus does not implement partial export.
@@ -65,7 +65,7 @@ rust/app/target/debug/glint build --no-og -d fixtures/excalidraw/content -c fixt
 node rust/excalidraw-compare.mjs "$work/site" "$work/comparison" --export
 ```
 
-The harness checks the exact vault path and plugin version before calling `ExcalidrawAutomate.createSVG` on the six fixtures. It records the [version pins](upstream.lock.json) and SHA-256 hashes of the fixtures and twelve exports in `reference.json`. Remove `--export` to reuse those files with a new build. A missing or changed input requires fresh exports. Each PNG shows, from left to right, the plugin output, the Glint page, their maximum channel difference in red and the same difference with identical font files. The harness writes `results.json` and checks viewport sizes, painted paths, text origins, image boxes and pixel tolerances. See the [inspection notes](TODO.md#m2-paired-comparisons).
+The harness checks the exact vault path and plugin version before calling `ExcalidrawAutomate.createSVG` on the six fixtures. It records the [version pins](upstream.lock.json) and SHA-256 hashes of the fixtures and twelve exports in `reference.json`. Remove `--export` to reuse those files with a new build. A missing or changed input requires fresh exports. Each PNG shows, from left to right, the plugin output, the Glint page, their maximum channel difference in red and the same difference with identical font files. The harness writes `results.json` and checks viewport sizes, painted paths, text origins, image boxes and pixel tolerances. See the [inspection notes](#paired-comparisons).
 
 The `sketch` module in the Rust port follows `sloppy/src`, `math/src`, `element/src/shape.ts`, `element/src/bounds.ts`, `element/src/stickyNote.ts` and `laser-pointer/src/state.ts` from the pinned renderer, and `perfect-freehand` 1.2.0. It draws random numbers in the same order because later coordinates depend on earlier draws. The existing Excalidraw MIT notice accompanies the distribution. Solid shape and text colors use the two rounding stages in `common/src/colors.ts`. The renderer derives the base direction once per label with unicode-bidi 0.3.18.
 
@@ -78,3 +78,36 @@ Opening the fixture vault in Obsidian can resave drawings in compressed form and
 PDF page, crop and rotation values follow `pdfToDataURL` in `src/shared/EmbeddedFileLoader.ts` of the pinned plugin. Formula entries follow `src/shared/ExcalidrawData.ts`. Provider links follow `getEmbedLink` in `element/src/embeddable.ts` of the pinned renderer, with different player addresses where a provider offers one without cookies. These files served as references and no source was copied.
 
 PDF pages are drawn by [hayro](https://github.com/LaurenzV/hayro) 0.10, used under its MIT license. Its fonts from PDFium and its CC0 color profiles are compiled into the executable. The notices are in `rust/app/baseline/licenses/`.
+
+## Baseline and renderer
+
+- The installed 2.30.1 plugin exported the synthetic Map through ExcalidrawAutomate.createSVG with light theme and 16 units padding. Chromium rasterized the export and the Glint SVG at 202 × 162 on white. Exact RGB differed on 2,017 of 32,724 pixels (6.16%). The diamond lacks upstream rough paths and text uses browser metrics. This comparison only covers one scene. There is no approved tolerance or dark baseline.
+
+## Paired comparisons
+
+The installed Obsidian Excalidraw plugin 2.30.1 exported six scenes in light and dark mode with 16 units of padding, backgrounds enabled and inline fonts. See [reproduction steps](#paired-visual-exports). Linux Chromium 160.0.8195.19 used a 1600 × 1100 viewport, 100% zoom and a device pixel ratio of 2. The harness screenshots the drawing in the built Glint page with the site styles active and the export in a page without Glint styles. Both sit at the same origin at their natural size. Repeated reference screenshots are identical, so every RGB difference counts. Results of 24 December 2026:
+
+| Scene | Pixels | Changed, plugin fonts (light / dark) | Changed, identical fonts (light / dark) | Largest level difference |
+| --- | ---: | ---: | ---: | ---: |
+| Map | 130,896 | 354 / 354 | 0 / 0 | 0 |
+| Visual | 230,656 | 901 / 898 | 0 / 0 | 0 |
+| Bound | 316,416 | 188 / 176 | 0 / 0 | 0 |
+| Sketch | 6,363,456 | 275 / 245 | 87 / 69 | 3 of 255 |
+| Text | 1,113,200 | 15,468 / 15,313 | 45 / 39 | 6 of 255 |
+| Images | 788,096 | 36,853 / 3,648 | 36,853 / 3,648 | 5 of 255 |
+
+The export embeds a reduced subset of each font without all spacing data. The identical-font columns replace it with Glint's bundled files. Path numbers must match within 1e-8, and transforms, text origins and image boxes within 0.01 pixels, in every scene. Map, Visual and Bound allow no pixel difference with identical fonts. Sketch, Text and Images allow at most 6 levels, with at most 60 pixels above 2 levels. The remaining differences are rounding on label masks, rotated text and the half-transparent image. All twelve montages were inspected by eye.
+
+Moving the comparison into the real page exposed two defects that the earlier isolated rasterization hid. Both are fixed and covered by `rust/excalidraw-test.mjs`:
+
+- Site rules for `text` and `a` replaced saved text colors with the theme gray and made linked labels bold.
+- The viewer measured labels before fonts loaded and at the display scale. Hinting changes text width by several percent, so correct fonts were sometimes stretched or squeezed. It now loads the fonts first and measures without hinting.
+
+- Map measures 202 × 162 CSS pixels. Both diamond paths match the reference vertices and Bézier controls.
+- Visual measures 272 × 212.5 CSS pixels. The frame geometry and all eight path coordinate sequences match in both themes. These cover the cross-hatch, rounded outline, elbow shaft, circle and triangle fills and strokes, and pressure outline. Removing the 8-unit corner radius changed 601 light and 639 dark pixels in the identical-font control. Chromium hit testing verifies the clipped corner excludes pointer targets.
+- [Sketch](../../../fixtures/excalidraw/content/Sketch.excalidraw.md) measures 1572 × 1012 CSS pixels and combines the shape, fill, line, arrowhead, ink, sticky note, arc, curved label and frame cases. All 68 painted paths match the reference coordinates in both themes. This scene exposed a frame clip that let members show past the right edge. The clip now uses the same clip path as upstream.
+- [Text](../../../fixtures/excalidraw/content/Text.excalidraw.md) covers five bundled families and the Helvetica fallback, alignment, blank lines, repeated spaces, Hebrew, accents, rotation, opacity, container labels and labels on curved arrows. Saved widths come from the plugin's own measurement.
+- [Images](../../../fixtures/excalidraw/content/Images.excalidraw.md) covers crop, flip, rotation, rounded corners, opacity, frame clipping, SVG and bitmap dark inversion and the inversion exception. Its scene origin is a whole unit. At a fractional origin, clip edges differ by up to 56 levels along one device pixel row.
+- A larger generated set outside the repository compared 60 filled shapes, 63 sizes and corner settings, 72 lines, 72 arrowhead cases, 12 elbow routes, 42 ink strokes and 22 notes and arcs with plugin exports in both themes. Coordinates, colors, widths, dashes and opacities matched except for the ink exponent difference noted above.
+- [Bound](../../../fixtures/excalidraw/content/Bound.excalidraw.md) measures 412 × 192 CSS pixels. The fixture stores reciprocal binding references, saved endpoints, original text and the measured label width. Both themes match the label origin and seven path coordinate sequences. The arrow mask leaves five units of space around the label without covering underlying objects.
+- [Bindings](../../../fixtures/excalidraw/content/Bindings.excalidraw.md) separately exercises recovery from stale endpoints and label coordinates. The pinned plugin opens the drawing and exports its label, but it draws the saved endpoints. Glint moves stale endpoints to their targets, so this case remains a Glint geometry test.
