@@ -1,0 +1,4 @@
+---
+password: fixture-only
+---
+LockedGardenProbe
