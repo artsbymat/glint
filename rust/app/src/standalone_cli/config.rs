@@ -149,10 +149,11 @@ fn schema() -> io::Result<Value> {
         names[name] = rule;
     }
     root["$defs"] = json!({"plugin":plugin});
-    root["properties"]["plugins"] = json!({"oneOf":[
-        {"type":"object","properties":names,"additionalProperties":{"$ref":"#/$defs/plugin"}},
-        {"type":"array","deprecated":true}
-    ]});
+    root["properties"]["plugins"] = json!({
+        "type":"object","properties":names,
+        "patternProperties":{"^\\./plugins/[a-zA-Z0-9_-]+$":{"$ref":"#/$defs/plugin"}},
+        "additionalProperties":false
+    });
     Ok(root)
 }
 
@@ -206,7 +207,7 @@ fn validate(path: &Path) -> io::Result<()> {
     )?;
     // Validate before filtering disabled plugins so a later switch cannot
     // silently activate an incorrectly typed setting.
-    let plugins = &fields["plugins"]["oneOf"][0]["properties"];
+    let plugins = &fields["plugins"]["properties"];
     for entry in parsed["plugins"].as_array().into_iter().flatten() {
         let Some(name) = entry["source"]
             .as_str()

@@ -12,7 +12,7 @@ fn short_name(source: &str) -> io::Result<&str> {
 
 fn resolve(path: &Path, raw: &[u8]) -> io::Result<(Value, PipelineConfig)> {
     // Parser and manifest errors can quote arbitrary project values.
-    let input = parse_config(raw).map_err(|_| {
+    let input = crate::units::pipeline::parse_project(raw, true).map_err(|_| {
         io::Error::other(
             "Invalid project configuration. Check YAML, plugin names and layout settings",
         )
@@ -137,7 +137,7 @@ fn show(entries: &Value, cfg: &PipelineConfig) -> io::Result<Value> {
 
 fn plugin_report(entries: &Value) -> io::Result<Value> {
     let schema = super::schema()?;
-    let rules = &schema["properties"]["plugins"]["oneOf"][0]["properties"];
+    let rules = &schema["properties"]["plugins"]["properties"];
     let mut plugins = json!({});
     for entry in entries.as_array().unwrap() {
         let name = short_name(entry["source"].as_str().unwrap_or(""))?;

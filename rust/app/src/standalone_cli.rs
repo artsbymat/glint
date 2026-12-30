@@ -985,18 +985,10 @@ mod tests {
         fs::create_dir(root.join("assets-pack")).unwrap();
         fs::write(root.join("assets-pack/manifest.json"), "invalid local pack").unwrap();
 
-        let mut cfg: serde_json::Value =
-            serde_yaml::from_str(embedded::DEFAULT_CONFIG_YAML).unwrap();
-        for plugin in cfg["plugins"].as_array_mut().unwrap() {
-            match plugin["source"].as_str().unwrap() {
-                "tag-list" => plugin["enabled"] = false.into(),
-                "recent-notes" => {
-                    plugin["enabled"] = true.into();
-                    plugin["options"] = serde_json::json!({"title":"Latest","limit":1,"hideFolderPages":true,"hideTagPages":true,"showTags":false,"linkToMore":"archive"});
-                }
-                _ => {}
-            }
-        }
+        let cfg = serde_json::json!({"configuration": {}, "plugins": {
+            "tag-list": false,
+            "recent-notes": {"title":"Latest","limit":1,"hideFolderPages":true,"hideTagPages":true,"showTags":false,"linkToMore":"archive"}
+        }});
         fs::write(
             root.join("glint.config.yaml"),
             serde_yaml::to_string(&cfg).unwrap(),

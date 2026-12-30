@@ -747,7 +747,7 @@ mod tests {
         fs::create_dir(&input).unwrap();
         fs::write(
             root.join("glint.config.yaml"),
-            "configuration: {ignorePatterns: []}\nplugins: []",
+            "configuration: {ignorePatterns: []}\nplugins: {}",
         )
         .unwrap();
         let config_path = root.join("glint.config.yaml");

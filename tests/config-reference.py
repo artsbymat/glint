@@ -11,7 +11,7 @@ PAGE = ROOT / "docs/content/3 Customize/Plugin Settings.md"
 
 
 def reference(schema):
-    plugins = schema["properties"]["plugins"]["oneOf"][0]["properties"]
+    plugins = schema["properties"]["plugins"]["properties"]
     lines = [
         "---",
         "description: Find a built-in plugin, its starter setting and its configuration keys.",

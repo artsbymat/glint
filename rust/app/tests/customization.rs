@@ -1215,10 +1215,7 @@ fn build_uses_the_selected_public_url_for_subpaths_and_metadata() {
 fn resolves_slug_links_under_a_subpath() {
     let project = Project::new("slug-links");
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    project.write(
-        "glint.config.yaml",
-        include_str!("../baseline/default.yaml"),
-    );
+    project.write("glint.config.yaml", &project.run("config defaults"));
     let output = Command::new(env!("CARGO_BIN_EXE_glint"))
         .current_dir(&project.0)
         .args([
@@ -1345,13 +1342,12 @@ fn media_embeds_use_players_and_reach_bases() {
 fn renders_lazy_tweet_embeds() {
     let p = Project::new("tweet-html");
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let config = fs::read_to_string(repo.join("fixtures/site/glint.config.yaml")).unwrap();
+    let mut config: serde_json::Value =
+        serde_yaml::from_str(include_str!("../../../fixtures/site/glint.config.yaml")).unwrap();
+    config["plugins"]["explicit-publish"] = false.into();
     p.write(
         "glint.config.yaml",
-        &config.replace(
-            "\"@quartz-community/explicit-publish\"\n    enabled: true",
-            "\"@quartz-community/explicit-publish\"\n    enabled: false",
-        ),
+        &serde_yaml::to_string(&config).unwrap(),
     );
     let result = Command::new(env!("CARGO_BIN_EXE_glint"))
         .current_dir(&p.0)
@@ -3012,7 +3008,7 @@ fn config_commands_check_projects_without_building() {
     let defaults = p.run("config defaults");
     let schema: serde_json::Value = serde_json::from_str(&p.run("config schema")).unwrap();
     assert_eq!(
-        schema["properties"]["plugins"]["oneOf"][0]["properties"]["explicit-publish"]["default"],
+        schema["properties"]["plugins"]["properties"]["explicit-publish"]["default"],
         false
     );
     assert_eq!(
@@ -3061,7 +3057,7 @@ fn config_reference_covers_plugin_options_without_enabling_examples() {
     let defaults = p.run("config defaults");
     let cfg: serde_json::Value = serde_yaml::from_str(&defaults).unwrap();
     let schema: serde_json::Value = serde_json::from_str(&p.run("config schema")).unwrap();
-    let plugins = &schema["properties"]["plugins"]["oneOf"][0]["properties"];
+    let plugins = &schema["properties"]["plugins"]["properties"];
     let baseline: serde_json::Value =
         serde_yaml::from_str(glint::units::embedded::DEFAULT_CONFIG_YAML).unwrap();
     for entry in baseline["plugins"].as_array().unwrap() {
@@ -3164,6 +3160,10 @@ plugins:
   - {source: encrypted-pages, enabled: true, options: {unlistWhenEncrypted: true}}
 "#;
     p.write("glint.config.yaml", input);
+    assert!(
+        p.fails("config validate")
+            .contains("config migrate --dry-run")
+    );
     let preview: serde_json::Value =
         serde_yaml::from_str(&p.run("config migrate --dry-run")).unwrap();
     assert_eq!(preview["sourceFormat"], "list");

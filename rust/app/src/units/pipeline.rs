@@ -2,7 +2,6 @@ use super::assets::{HashedResources, load_hashed_resources_portable};
 use super::latex_render::LatexConfig;
 use super::locales::label;
 use super::og_render::OgWebpPreset;
-use build_plan_rs::port::parse_fixture;
 use chrono::{DateTime, Datelike, Local};
 use latex_rs::port::latex as latex_crate;
 use og_rs::port::og;
@@ -131,25 +130,42 @@ pub fn extract_footer_config(config: &Value, repo_root: &Path) -> Option<FooterC
 }
 
 pub(crate) fn parse_config(raw: &[u8]) -> io::Result<Value> {
-    // Mapping deserialization rejects duplicate keys before JSON can overwrite them.
+    parse_project(raw, false)
+}
+
+/// Only read-only inspection may resolve a legacy list for comparison.
+pub(crate) fn parse_project(raw: &[u8], inspect_legacy: bool) -> io::Result<Value> {
     let yaml: serde_yaml::Value = serde_yaml::from_slice(raw)
         .map_err(|_| io::Error::other("Invalid YAML or duplicate configuration key"))?;
-    let mut config = if yaml["plugins"].is_mapping() {
-        let mut cfg = serde_json::to_value(yaml)?;
-        if !cfg["configuration"].is_object() {
-            return Err(io::Error::other("Expected a configuration mapping"));
+    let mut config = serde_json::to_value(yaml)?;
+    if !config["configuration"].is_object() {
+        return Err(io::Error::other("Expected a configuration mapping"));
+    }
+    if config.get("plugins").is_none() {
+        config["plugins"] = json!({});
+    }
+    if config["plugins"].is_object() {
+        if !inspect_legacy
+            && config["plugins"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .any(|k| k.starts_with("@quartz-community/"))
+        {
+            return Err(io::Error::other(
+                "Use short plugin names without @quartz-community/. Preview with glint config migrate --dry-run",
+            ));
         }
-        expand_plugins(&mut cfg)?;
-        cfg
-    } else {
-        let text = std::str::from_utf8(raw).map_err(io::Error::other)?;
-        let parsed = parse_fixture(text.to_owned()).map_err(io::Error::other)?;
-        let mut config = serde_json::from_str(&parsed)?;
+        expand_plugins(&mut config)?;
+    } else if inspect_legacy && config["plugins"].is_array() {
         if glint_design(&config) {
             apply_glint_layout(&mut config);
         }
-        config
-    };
+    } else {
+        return Err(io::Error::other(
+            "Expected a plugins mapping. For a legacy list, run glint config migrate --dry-run",
+        ));
+    }
     if let Some(entries) = config["plugins"].as_array_mut() {
         for entry in entries {
             if let Some(name) = entry["source"].as_str()
