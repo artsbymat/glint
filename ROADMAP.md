@@ -149,3 +149,25 @@ access, path traversal, resource limits, malformed results and deterministic
 output. If adopted, document the runtime choice, SDK and migration path.
 Removing Node support requires a separate release decision after
 compatibility and migration checks pass.
+
+## Implementation checkpoints
+
+- Parts 1–3 are in the history through `b8609e0`. Public option coverage
+  remains a separate audit from basic plugin registry coverage.
+- Parts 4a–4d introduced browser measurements, intent prefetch, conditional
+  widget imports and regression tests. Immediate clicks still include a
+  request. See the [measurements](tests/BASELINE.md) for the tradeoff.
+- The synthetic [garden fixture](fixtures/garden/) exercises modern project
+  inputs. Run `python3 tests/garden.py PATH_TO_GLINT` to check publishing.
+- Parts 5 and 6 migrated the renderer to native CSS sources, additive
+  component styles, semantic colors and named layers. The default palette
+  is embedded. Browser checks through `461f2f6` include both modes and all
+  prescribed layout boundaries.
+- The site fixture migration assigns explicit execution orders and disables
+  eleven omitted defaults. With identical source timestamps and a fixed
+  clock, the list and mapping builds emitted 166 byte-identical files.
+  Migration reports can still flag inherited option and layout differences
+  in other projects. Check the effective publication rules before deployment.
+
+Outstanding verification includes release packaging, fresh builds, the
+10,000-note budgets, and a final audit of disabled assets and configuration.

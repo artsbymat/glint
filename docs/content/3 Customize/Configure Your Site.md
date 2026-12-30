@@ -59,6 +59,11 @@ Use `-c path/to/glint.config.yaml` to inspect another project. Both this
 command and `glint config show` leave your files untouched. Use the report
 for review only. Pasting it over your configuration would lose settings.
 
+For an old list, remove each `source` field and use its short name as the
+mapping key. Drop the `@quartz-community/` prefix. Keep `./plugins/name`
+for local plugins. Keep each explicit switch, layout and numeric order.
+Compare a clean build of both versions using the same input timestamps.
+
 A list selects plugins individually. A mapping inherits defaults for missing
 entries. The preview explicitly disables omitted plugins that would otherwise
 turn on. Review these fields before making changes.

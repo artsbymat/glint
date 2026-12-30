@@ -21,11 +21,7 @@ fn incremental_matches_clean_build() {
     )
     .unwrap();
     let mut cfg: serde_json::Value = serde_yaml::from_str(&raw).unwrap();
-    for entry in cfg["plugins"].as_array_mut().unwrap() {
-        if entry["source"] == "@quartz-community/explicit-publish" {
-            entry["enabled"] = true.into();
-        }
-    }
+    cfg["plugins"]["explicit-publish"]["enabled"] = true.into();
     fs::write(&config, serde_yaml::to_string(&cfg).unwrap()).unwrap();
     let note = |name: &str, props: &str, body: &str| {
         fs::write(
@@ -274,11 +270,7 @@ views:
         "window.banner = pluginOptions.message;",
     )
     .unwrap();
-    fs::write(
-        &config,
-        format!("{raw}\n  - source: ./plugins/banner\n    enabled: true\n"),
-    )
-    .unwrap();
+    fs::write(&config, format!("{raw}\n  ./plugins/banner: true\n")).unwrap();
     for message in ["Original banner", "Edited banner text"] {
         fs::write(plugin.join("plugin.yaml"), format!(
             "name: banner\noptions: {{message: {message}}}\nassets: {{scripts: [script.js]}}\nwidget:\n  template: widget.html\n  layout: {{position: left, priority: 10}}\n"

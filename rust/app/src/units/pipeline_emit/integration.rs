@@ -68,11 +68,7 @@ fn inline_tags_link_to_their_generated_pages() {
 
     let mut config: Value =
         serde_yaml::from_str(&fs::read_to_string(&spec.config_path).unwrap()).unwrap();
-    for plugin in config["plugins"].as_array_mut().unwrap() {
-        if plugin["source"] == "@quartz-community/tag-page" {
-            plugin["enabled"] = false.into();
-        }
-    }
+    config["plugins"]["tag-page"]["enabled"] = false.into();
     spec.config_path = temp.0.join("glint.config.yaml");
     fs::write(&spec.config_path, serde_yaml::to_string(&config).unwrap()).unwrap();
     let disabled = temp.0.join("disabled");
@@ -448,7 +444,7 @@ fn dynamic_browser_assets() {
         .replace("#7b97aa", "#334455")
         .replace("header: Inter", "header: Test Sans");
     for name in ["graph", "search", "explorer", "reader-mode"] {
-        let source = format!("@quartz-community/{name}\"\n    enabled: ");
+        let source = format!("  {name}:\n    enabled: ");
         yaml = yaml.replace(&format!("{source}true"), &format!("{source}false"));
     }
     fs::write(fixture.join("glint.config.yaml"), &yaml).unwrap();
@@ -612,11 +608,7 @@ fn publication_toggles() {
     let mut cfg: Value =
         serde_yaml::from_str(&fs::read_to_string(&spec.config_path).unwrap()).unwrap();
     cfg["configuration"]["drafts"] = json!({"publish":true});
-    for p in cfg["plugins"].as_array_mut().unwrap() {
-        if p["source"] == "@quartz-community/unlisted-pages" {
-            p["enabled"] = json!(false);
-        }
-    }
+    cfg["plugins"]["unlisted-pages"]["enabled"] = json!(false);
     fs::write(&spec.config_path, serde_yaml::to_string(&cfg).unwrap()).unwrap();
     let out = root.join("preview");
     let stats = build_project_end_to_end(&spec, &out, None).unwrap();
@@ -660,13 +652,7 @@ fn preview_og_reuses_only_verified_unchanged_cards() {
 
     let mut config: Value =
         serde_yaml::from_str(&fs::read_to_string(&spec.config_path).unwrap()).unwrap();
-    let og_plugin = config["plugins"]
-        .as_array_mut()
-        .unwrap()
-        .iter_mut()
-        .find(|plugin| plugin["source"] == "@quartz-community/og-image")
-        .unwrap();
-    og_plugin["options"]["webpPreset"] = json!("compact");
+    config["plugins"]["og-image"]["options"]["webpPreset"] = json!("compact");
     fs::write(&spec.config_path, serde_yaml::to_string(&config).unwrap()).unwrap();
     fs::write(&note, "---\npublish: true\ntitle: First\n---\nExample").unwrap();
     let compact = build(&stage, &mut cache);
@@ -702,10 +688,7 @@ fn nested_mixed_case_notes_keep_their_page_and_links() {
     spec.no_og = true;
     let mut cfg: Value =
         serde_yaml::from_str(&fs::read_to_string(&spec.config_path).unwrap()).unwrap();
-    cfg["plugins"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({"source": "@quartz-community/alias-redirects", "enabled": true}));
+    cfg["plugins"]["alias-redirects"] = json!(true);
     fs::write(&spec.config_path, serde_yaml::to_string(&cfg).unwrap()).unwrap();
     fs::create_dir(spec.content_dir.join("Some Folder")).unwrap();
     fs::write(

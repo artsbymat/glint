@@ -3896,13 +3896,8 @@ fn publication_spec(repo: &Path, root: &Path, explicit: bool) -> ProjectSpec {
     let mut spec = fixture_spec(repo, &root.join("content"));
     let mut cfg: Value =
         serde_yaml::from_str(&fs::read_to_string(&spec.config_path).unwrap()).unwrap();
-    for p in cfg["plugins"].as_array_mut().unwrap() {
-        match p["source"].as_str().unwrap_or_default() {
-            "@quartz-community/explicit-publish" => p["enabled"] = json!(explicit),
-            "@quartz-community/unlisted-pages" => p["enabled"] = json!(true),
-            _ => {}
-        }
-    }
+    cfg["plugins"]["explicit-publish"]["enabled"] = json!(explicit);
+    cfg["plugins"]["unlisted-pages"]["enabled"] = json!(true);
     spec.config_path = root.join("glint.config.yaml");
     fs::write(&spec.config_path, serde_yaml::to_string(&cfg).unwrap()).unwrap();
     spec
@@ -3998,17 +3993,8 @@ mod tests {
         let mut no_crumbs_cfg: Value =
             serde_yaml::from_str(&fs::read_to_string(&no_crumbs_spec.config_path).unwrap())
                 .unwrap();
-        for p in no_crumbs_cfg["plugins"].as_array_mut().unwrap() {
-            if matches!(
-                p["source"].as_str(),
-                Some(
-                    "@quartz-community/breadcrumbs"
-                        | "@quartz-community/comments"
-                        | "@quartz-community/latex"
-                )
-            ) {
-                p["enabled"] = json!(false);
-            }
+        for name in ["breadcrumbs", "comments", "latex"] {
+            no_crumbs_cfg["plugins"][name] = json!(false);
         }
         let no_crumbs_yaml = tmp.join("no-crumbs.yaml");
         fs::write(

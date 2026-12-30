@@ -11,9 +11,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def check(site, private):
-    hidden = ["draftprobe", "lockedprobe", "synthetic-passphrase"]
+    hidden = ["draftprobe", "lockedprobe", "synthetic-passphrase", "omittedprobe", "ignoredprobe"]
     if private:
-        hidden.append("removedprobe")
+        hidden.extend(["removedprobe", "fileprobe"])
+        if (site / "sample.txt").exists():
+            raise AssertionError("Withdrawn attachment still accessible")
+    elif (site / "sample.txt").read_text() != "fileprobe":
+        raise AssertionError("Expected an initially published attachment")
     if not private and "removedprobe" not in (site / "changed.html").read_text():
         raise AssertionError("The initial build must publish the test marker")
     if (site / "draft.html").exists() or (private and (site / "changed.html").exists()):
@@ -83,6 +87,13 @@ def main():
                 f"---\ntitle: {name}\n{flags}\n---\n{name}probe\n"
             )
 
+        config = project / "glint.config.yaml"
+        config.write_text(config.read_text().replace("configuration:", "configuration:\n  ignorePatterns: [private]"))
+        (content / "private").mkdir()
+        write("private/ignored", "publish: true")
+        write("omitted")
+        attachment = content / "sample.txt"
+        attachment.write_text("fileprobe")
         write("index", "publish: true")
         write("quiet", "publish: true\nunlisted: true")
         write("draft", "publish: true\ndraft: true")
@@ -91,6 +102,7 @@ def main():
         changed.write_text("---\npublish: true\n---\nremovedprobe [[index]]\n")
         for output, private in [("cached", False), ("cached", True), ("clean", True)]:
             if private and output == "cached":
+                attachment.rename(content / "private/sample.txt")
                 changed.write_text("---\npublish: false\n---\nremovedprobe [[index]]\n")
             command = [binary, "build", "-o", output]
             if output == "cached":
@@ -100,6 +112,17 @@ def main():
             if private and output == "cached" and "Build cache hit" not in result.stdout:
                 raise AssertionError(result.stdout)
             check(project / output, private)
+            if output == "cached":
+                for path in (project / "cache").rglob("*"):
+                    if path.is_file():
+                        data = path.read_bytes().lower()
+                        markers = [b"lockedprobe", b"synthetic-passphrase", b"ignoredprobe",
+                                   b"omittedprobe", b"draftprobe"]
+                        if private:
+                            markers.extend([b"removedprobe", b"fileprobe"])
+                        for marker in markers:
+                            if marker in data:
+                                raise AssertionError("Restricted content in persistent cache")
 
 
 if __name__ == "__main__":
