@@ -50,14 +50,29 @@ Replace the line with this:
 
 ## Change the style or the script
 
-The same command copies the other files of a component:
+Use the same command to add styles or copy the script.
 
 ```sh
 glint component eject explorer --style
 glint component eject graph --script
 ```
 
-You get `components/explorer/style.scss` and `components/graph/script.js`. Your copy stays as it is when you update Glint. After an update, compare it with a fresh copy if something looks wrong.
+Write only your changes in `components/explorer/style.css`. Glint keeps the built-in rules and applies your additions before global styles in `assets/styles/`. The exported `components/graph/script.js` replaces the built-in script. Compare your script with a fresh copy after upgrading.
+
+## Migrate Sass files
+
+Move project styles from `overrides/styles/` to `assets/styles/`. Merge component changes from `style.scss` and `extra.scss` into one `style.css`. Remove old replacement files after extracting your changes. Move public files from `overrides/static/` into `static/` and check their URLs. Project static files publish at the site root.
+
+Convert Sass variables to custom properties or literal values. Expand mixins, remove Sass imports and replace interpolation with explicit selectors or media queries. Use native nesting and `color-mix()` where appropriate. Renaming a file leaves Sass expressions unconverted. Update style paths in each local `plugin.yaml` too.
+
+For example, use a custom property in a nested rule.
+
+```css
+.explorer {
+  --item-gap: 0.5rem;
+  & li { margin-block: var(--item-gap); }
+}
+```
 
 > [!warning] Keep the class names in interactive parts
 > Search, Explorer and the graph find their buttons and lists by class name. In those templates, keep `{{{open}}}`, `{{{content}}}` and `{{{close}}}` and add your HTML around them.

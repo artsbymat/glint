@@ -79,7 +79,6 @@ fn main() {
     for (name, dir) in [
         ("PACKED_ASSETS", "pack"),
         ("PELE_PLUGIN_ASSETS", "pele"),
-        ("GLINT_STYLE_SOURCES", "styles"),
         ("COMPONENT_SOURCES", "components"),
     ] {
         emit_slice(&mut file, name, &baseline.join(dir));

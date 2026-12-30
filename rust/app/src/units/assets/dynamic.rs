@@ -1,431 +1,9 @@
+#[cfg(test)]
 use super::super::embedded;
 use super::font_fallbacks::Fallbacks;
 use super::*;
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
-
-fn strip_scss_comments(src: &str) -> String {
-    let mut out = String::with_capacity(src.len());
-    let b = src.as_bytes();
-    let mut i = 0;
-    let mut quote: Option<u8> = None;
-    let mut paren_url = false;
-    while i < b.len() {
-        if let Some(q) = quote {
-            if b[i] == b'\\' && i + 1 < b.len() {
-                out.push('\\');
-                i += 1;
-            } else if b[i] == q {
-                quote = None;
-            }
-            let ch = src[i..].chars().next().unwrap();
-            out.push(ch);
-            i += ch.len_utf8();
-            continue;
-        }
-        if matches!(b[i], b'"' | b'\'') {
-            quote = Some(b[i]);
-            out.push(b[i] as char);
-            i += 1;
-            continue;
-        }
-        if src[i..].starts_with("url(") {
-            paren_url = true;
-        } else if paren_url && b[i] == b')' {
-            paren_url = false;
-        }
-        if !paren_url && i + 1 < b.len() && b[i] == b'/' && b[i + 1] == b'*' {
-            i += 2;
-            while i + 1 < b.len() && !(b[i] == b'*' && b[i + 1] == b'/') {
-                i += 1;
-            }
-            i = (i + 2).min(b.len());
-            continue;
-        }
-        if !paren_url && i + 1 < b.len() && b[i] == b'/' && b[i + 1] == b'/' {
-            while i < b.len() && b[i] != b'\n' {
-                i += 1;
-            }
-            continue;
-        }
-        let ch = src[i..].chars().next().unwrap();
-        out.push(ch);
-        i += ch.len_utf8();
-    }
-    out
-}
-
-fn load_scss_file(
-    spec: &str,
-    current_dir: &Path,
-    overrides_styles: &Path,
-) -> Option<(String, PathBuf)> {
-    let clean = spec.trim().trim_matches(['"', '\'']);
-    if clean.starts_with("sass:") || Path::new(clean).is_absolute() || clean.contains('\\') {
-        return None;
-    }
-    let rel = clean.strip_prefix("./").unwrap_or(clean);
-    let mut candidates = vec![rel.to_string()];
-    if !rel.ends_with(".scss") {
-        candidates.push(format!("{rel}.scss"));
-        if let Some((dir, file)) = rel.rsplit_once('/') {
-            candidates.push(format!("{dir}/_{file}.scss"));
-        } else {
-            candidates.push(format!("_{rel}.scss"));
-        }
-    }
-    for base_dir in [current_dir, overrides_styles] {
-        for cand in &candidates {
-            let p = base_dir.join(cand);
-            if p.is_file()
-                && p.canonicalize().is_ok_and(|path| {
-                    overrides_styles
-                        .canonicalize()
-                        .is_ok_and(|root| path.starts_with(root))
-                })
-                && let Ok(txt) = std::fs::read_to_string(&p)
-            {
-                return Some((txt, p));
-            }
-        }
-    }
-    for cand in &candidates {
-        let key = cand.rsplit('/').next().unwrap_or(cand);
-        if let Some(bytes) = embedded::lookup(embedded::GLINT_STYLE_SOURCES, key)
-            && let Ok(s) = std::str::from_utf8(bytes)
-        {
-            return Some((s.to_string(), PathBuf::from(key)));
-        }
-    }
-    None
-}
-
-fn eval_scss_expr(raw: &str, vars: &HashMap<String, String>) -> String {
-    let mut s = raw.trim().trim_end_matches("!default").trim().to_string();
-    // Collapse Sass escaped multi-line strings (line continuation `\` before newline).
-    s = s.replace("\\\r\n", " ").replace("\\\n", " ");
-    // Resolve map.get($breakpoints, key)
-    if s.contains("map.get(") {
-        s = s
-            .replace("map.get($breakpoints, mobile)", "800px")
-            .replace("map.get($breakpoints, desktop)", "1200px");
-    }
-    // Resolve #{...} interpolations
-    while let Some(start) = s.find("#{") {
-        if let Some(rel_end) = s[start + 2..].find('}') {
-            let inner = s[start + 2..start + 2 + rel_end].trim();
-            let rep = eval_scss_expr(inner, vars);
-            let cleaned = rep.trim_matches(['"', '\'']).to_string();
-            s.replace_range(start..start + 3 + rel_end, &cleaned);
-        } else {
-            break;
-        }
-    }
-    // Replace $var occurrences (longest key first to avoid prefix collision)
-    let mut keys: Vec<&String> = vars.keys().collect();
-    keys.sort_by_key(|k| std::cmp::Reverse(k.len()));
-    for k in keys {
-        let pat = format!("${k}");
-        if s.contains(&pat)
-            && let Some(val) = vars.get(k)
-        {
-            let rep = if s.starts_with('(') && s.contains(&pat) {
-                val.trim_matches(['"', '\''])
-            } else {
-                val.as_str()
-            };
-            s = s.replace(&pat, rep);
-        }
-    }
-    s
-}
-
-fn split_top_level_statements(src: &str) -> io::Result<Vec<(Option<String>, String)>> {
-    // Returns list of (Some(header), block_body) for `{...}` blocks, or (None, stmt) for `;` statements.
-    let mut out = Vec::new();
-    let b = src.as_bytes();
-    let mut i = 0;
-    let mut start = 0;
-    let mut quote: Option<u8> = None;
-    let mut paren = 0usize;
-    while i < b.len() {
-        if let Some(q) = quote {
-            if b[i] == b'\\' && i + 1 < b.len() {
-                i += 2;
-                continue;
-            }
-            if b[i] == q {
-                quote = None;
-            }
-            i += 1;
-            continue;
-        }
-        match b[i] {
-            b'"' | b'\'' => quote = Some(b[i]),
-            b'(' => paren += 1,
-            b')' => {
-                paren = paren
-                    .checked_sub(1)
-                    .ok_or_else(|| io::Error::other("Unmatched SCSS parenthesis"))?
-            }
-            b'}' if paren == 0 => return Err(io::Error::other("Unexpected SCSS closing brace")),
-            b';' if paren == 0 => {
-                let stmt = src[start..i].trim();
-                if !stmt.is_empty() {
-                    out.push((None, stmt.to_string()));
-                }
-                start = i + 1;
-            }
-            b'{' if paren == 0 => {
-                let header = src[start..i].trim().to_string();
-                let mut depth = 1usize;
-                let body_start = i + 1;
-                i += 1;
-                let mut q2: Option<u8> = None;
-                while i < b.len() && depth > 0 {
-                    if let Some(q) = q2 {
-                        if b[i] == b'\\' && i + 1 < b.len() {
-                            i += 2;
-                            continue;
-                        }
-                        if b[i] == q {
-                            q2 = None;
-                        }
-                    } else if matches!(b[i], b'"' | b'\'') {
-                        q2 = Some(b[i]);
-                    } else if b[i] == b'{' {
-                        depth += 1;
-                    } else if b[i] == b'}' {
-                        depth -= 1;
-                        if depth == 0 {
-                            break;
-                        }
-                    }
-                    i += 1;
-                }
-                if depth != 0 {
-                    return Err(io::Error::other("Unclosed SCSS block"));
-                }
-                let body = src[body_start..i].to_string();
-                out.push((Some(header), body));
-                start = i + 1;
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    if quote.is_some() || paren != 0 {
-        return Err(io::Error::other("Unclosed SCSS string or parentheses"));
-    }
-    let tail = src[start..].trim();
-    if !tail.is_empty() {
-        out.push((None, tail.to_string()));
-    }
-    Ok(out)
-}
-
-fn combine_selectors(parents: &[String], child_sel: &str) -> Vec<String> {
-    let children: Vec<String> = split_top_level_commas(child_sel);
-    if parents.is_empty() {
-        return children;
-    }
-    let mut out = Vec::new();
-    for p in parents {
-        for c in &children {
-            if c.contains('&') {
-                out.push(c.replace('&', p));
-            } else {
-                out.push(format!("{p} {c}"));
-            }
-        }
-    }
-    out
-}
-
-fn split_top_level_commas(s: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut start = 0;
-    let mut depth = 0usize;
-    let mut quote: Option<u8> = None;
-    let b = s.as_bytes();
-    let mut i = 0;
-    while i < b.len() {
-        if let Some(q) = quote {
-            if b[i] == b'\\' && i + 1 < b.len() {
-                i += 2;
-                continue;
-            }
-            if b[i] == q {
-                quote = None;
-            }
-        } else {
-            match b[i] {
-                b'"' | b'\'' => quote = Some(b[i]),
-                b'(' | b'[' => depth += 1,
-                b')' | b']' => depth = depth.saturating_sub(1),
-                b',' if depth == 0 => {
-                    let part = s[start..i].trim();
-                    if !part.is_empty() {
-                        out.push(part.to_string());
-                    }
-                    start = i + 1;
-                }
-                _ => {}
-            }
-        }
-        i += 1;
-    }
-    let tail = s[start..].trim();
-    if !tail.is_empty() {
-        out.push(tail.to_string());
-    }
-    out
-}
-
-struct ScssEnv<'a> {
-    overrides_styles: &'a Path,
-    vars: HashMap<String, String>,
-    mixins: HashMap<String, String>,
-    visited: HashSet<String>,
-    depth: usize,
-}
-
-fn expand_scss_block(
-    body: &str,
-    parents: &[String],
-    current_dir: &Path,
-    env: &mut ScssEnv<'_>,
-    out_css: &mut String,
-) -> io::Result<()> {
-    if env.depth >= 64 {
-        return Err(io::Error::other("SCSS nesting limit reached"));
-    }
-    env.depth += 1;
-    let mut decls = Vec::new();
-    for (header_opt, content) in split_top_level_statements(body)? {
-        match header_opt {
-            None => {
-                let stmt = content.trim();
-                if let Some(rest) = stmt.strip_prefix("@use ") {
-                    let target = rest
-                        .split_whitespace()
-                        .next()
-                        .unwrap_or("")
-                        .trim_matches(['"', '\'']);
-                    let emit_rules = !rest.contains(" as *") && !target.ends_with("variables.scss");
-                    if let Some((src, loaded_path)) =
-                        load_scss_file(target, current_dir, env.overrides_styles)
-                    {
-                        let key = loaded_path.to_string_lossy().to_string();
-                        if env.visited.insert(key) {
-                            let next_dir = loaded_path.parent().unwrap_or(current_dir);
-                            let clean = strip_scss_comments(&src);
-                            if emit_rules {
-                                expand_scss_block(&clean, parents, next_dir, env, out_css)?;
-                            } else {
-                                let mut sink = String::new();
-                                expand_scss_block(&clean, parents, next_dir, env, &mut sink)?;
-                            }
-                        }
-                    }
-                } else if let Some(rest) = stmt.strip_prefix("@import ") {
-                    if rest.contains("http://") || rest.contains("https://") {
-                        use std::fmt::Write;
-                        let _ = write!(out_css, "{stmt};");
-                    } else if let Some((src, loaded_path)) =
-                        load_scss_file(rest, current_dir, env.overrides_styles)
-                    {
-                        let key = loaded_path.to_string_lossy().to_string();
-                        if env.visited.insert(key) {
-                            let next_dir = loaded_path.parent().unwrap_or(current_dir);
-                            let clean = strip_scss_comments(&src);
-                            expand_scss_block(&clean, parents, next_dir, env, out_css)?;
-                        }
-                    }
-                } else if let Some(rest) = stmt.strip_prefix("@include ") {
-                    let name = rest.split('(').next().unwrap_or("").trim();
-                    if let Some(mbody) = env.mixins.remove(name) {
-                        expand_scss_block(&mbody, parents, current_dir, env, out_css)?;
-                        env.mixins.insert(name.into(), mbody);
-                    }
-                } else if let Some(after_dollar) = stmt.strip_prefix('$')
-                    && let Some((name, val)) = after_dollar.split_once(':')
-                {
-                    let evaluated = eval_scss_expr(val, &env.vars);
-                    env.vars.insert(name.trim().to_string(), evaluated);
-                } else if !stmt.is_empty() {
-                    if let Some((prop, val)) = stmt.split_once(':') {
-                        let ev = eval_scss_expr(val, &env.vars);
-                        decls.push(format!("{}:{ev}", prop.trim()));
-                    } else if stmt.starts_with('@') {
-                        use std::fmt::Write;
-                        let _ = write!(out_css, "{};", eval_scss_expr(stmt, &env.vars));
-                    }
-                }
-            }
-            Some(raw_header) => {
-                let header = eval_scss_expr(&raw_header, &env.vars);
-                if let Some(mname) = header.strip_prefix("@mixin ") {
-                    let key = mname.split('(').next().unwrap_or("").trim().to_string();
-                    env.mixins.insert(key, content);
-                } else if header.starts_with("@font-face") || header.starts_with("@keyframes") {
-                    let mut inner = String::new();
-                    if header.starts_with("@keyframes") {
-                        expand_scss_block(&content, &[], current_dir, env, &mut inner)?;
-                    } else {
-                        for (_, stmt) in split_top_level_statements(&content)? {
-                            if let Some((p, v)) = stmt.split_once(':') {
-                                use std::fmt::Write;
-                                let _ =
-                                    write!(inner, "{}:{};", p.trim(), eval_scss_expr(v, &env.vars));
-                            }
-                        }
-                    }
-                    use std::fmt::Write;
-                    let _ = write!(out_css, "{header}{{{inner}}}");
-                } else if header.starts_with("@media")
-                    || header.starts_with("@supports")
-                    || header.starts_with("@container")
-                    || header.starts_with("@layer")
-                {
-                    let mut inner = String::new();
-                    expand_scss_block(&content, parents, current_dir, env, &mut inner)?;
-                    if !inner.is_empty() {
-                        use std::fmt::Write;
-                        let _ = write!(out_css, "{header}{{{inner}}}");
-                    }
-                } else {
-                    let next_parents = combine_selectors(parents, &header);
-                    expand_scss_block(&content, &next_parents, current_dir, env, out_css)?;
-                }
-            }
-        }
-    }
-    if !decls.is_empty() && !parents.is_empty() {
-        use std::fmt::Write;
-        let _ = write!(out_css, "{}{{{}}}", parents.join(","), decls.join(";"));
-    }
-    env.depth -= 1;
-    Ok(())
-}
-
-pub(super) fn compile_scss_entry(
-    entry_src: &str,
-    entry_dir: &Path,
-    overrides_styles: &Path,
-) -> io::Result<String> {
-    let mut env = ScssEnv {
-        overrides_styles,
-        vars: HashMap::new(),
-        mixins: HashMap::new(),
-        visited: HashSet::new(),
-        depth: 0,
-    };
-    let mut out = String::new();
-    let clean = strip_scss_comments(entry_src);
-    expand_scss_block(&clean, &[], entry_dir, &mut env, &mut out)?;
-    Ok(minify_css(&out))
-}
+use std::collections::HashMap;
 
 pub(super) fn minify_css(css: &str) -> String {
     let mut out = String::with_capacity(css.len());
@@ -493,44 +71,6 @@ pub(super) fn minify_css(css: &str) -> String {
         i += ch.len_utf8();
     }
     out
-}
-
-fn collect_extra_styles(styles: &Path) -> io::Result<String> {
-    let mut rels = Vec::new();
-    super::walk_files(styles, styles, &mut rels)?;
-    let mut extra = String::new();
-    for rel in rels {
-        let file_name = rel.file_name().and_then(|s| s.to_str()).unwrap_or_default();
-        if file_name.starts_with('_') {
-            continue;
-        }
-        let rel_str = rel.to_string_lossy();
-        if matches!(
-            rel_str.as_ref(),
-            "base.scss"
-                | "variables.scss"
-                | "syntax.scss"
-                | "popover.scss"
-                | "callouts.scss"
-                | "custom.scss"
-        ) {
-            continue;
-        }
-        let full = styles.join(&rel);
-        match rel.extension().and_then(|e| e.to_str()) {
-            Some("css") => extra.push_str(&std::fs::read_to_string(&full)?),
-            Some("scss") => {
-                let src = std::fs::read_to_string(&full)?;
-                extra.push_str(&compile_scss_entry(
-                    &src,
-                    full.parent().unwrap_or(styles),
-                    styles,
-                )?);
-            }
-            _ => {}
-        }
-    }
-    Ok(extra)
 }
 
 fn accent(hex: &str) -> [String; 3] {
@@ -713,11 +253,7 @@ fn build_theme_tokens_css(config: &Value, fallbacks: &Fallbacks) -> io::Result<S
     Ok(out)
 }
 
-pub(super) fn stylesheet(
-    config: &Value,
-    styles: Option<&Path>,
-    fallbacks: &Fallbacks,
-) -> io::Result<String> {
+pub(super) fn stylesheet(config: &Value, fallbacks: &Fallbacks) -> io::Result<String> {
     let mut out = String::from("@layer glint-base{");
     if owner_enabled("core:popover", config) {
         out.push_str(&minify_css(include_str!(
@@ -729,30 +265,12 @@ pub(super) fn stylesheet(
             "../../../baseline/styles/syntax.css"
         )));
     }
-    if let Some(dir) = styles.filter(|p| p.join("callouts.scss").is_file()) {
-        out.push_str(&compile_scss_entry(
-            &fs::read_to_string(dir.join("callouts.scss"))?,
-            dir,
-            dir,
-        )?);
-    } else {
-        out.push_str(include_str!("../../../baseline/resources/callouts.css"));
-    }
+    out.push_str(include_str!("../../../baseline/resources/callouts.css"));
     out.push_str(&minify_css(include_str!(
         "../../../baseline/styles/base.css"
     )));
     out.push_str(&build_theme_tokens_css(config, fallbacks)?);
     out.push('}');
-    if let Some(dir) = styles {
-        if dir.join("custom.scss").is_file() {
-            out.push_str(&compile_scss_entry(
-                &fs::read_to_string(dir.join("custom.scss"))?,
-                dir,
-                dir,
-            )?);
-        }
-        out.push_str(&collect_extra_styles(dir)?);
-    }
     Ok(out)
 }
 
@@ -1460,29 +978,7 @@ mod tests {
     }
 
     #[test]
-    fn compiles_fixture_callout_and_custom_scss_in_pure_rust() {
-        let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let styles_dir = manifest_dir.join("../../fixtures/site/overrides/styles");
-
-        let config = serde_json::json!({
-            "configuration": {
-                "theme": {
-                    "colors": { "lightMode": {}, "darkMode": {} },
-                    "typography": {}
-                }
-            }
-        });
-        let compiled = stylesheet(&config, Some(&styles_dir), &Fallbacks::default()).unwrap();
-        assert!(
-            compiled.contains("data-callout=example")
-                || compiled.contains(r#"data-callout="example""#)
-        );
-        assert!(compiled.contains(".fixture-highlight{color:var(--secondary)}"));
-        assert!(compiled.contains("max-width: 800px") || compiled.contains("max-width:800px"));
-    }
-
-    #[test]
-    fn theme_tokens_builder_preserves_stock_layers_and_supports_extra_styles() {
+    fn assembles_theme_and_native_sources() {
         let default_cfg = serde_json::json!({
             "configuration": {
                 "theme": {
@@ -1491,7 +987,7 @@ mod tests {
                 }
             }
         });
-        let rebuilt = stylesheet(&default_cfg, None, &Fallbacks::default()).unwrap();
+        let rebuilt = stylesheet(&default_cfg, &Fallbacks::default()).unwrap();
         assert!(rebuilt.contains("html{scroll-behavior:smooth"));
         assert!(rebuilt.contains(".callout"));
         assert!(rebuilt.contains("--secondary:#284b63"));
@@ -1510,26 +1006,12 @@ mod tests {
                 "fonts": {"interface": "Plus Jakarta Sans"}
             }
         });
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let tmp = std::env::temp_dir().join(format!("quartz-styles-test-{stamp}"));
-        std::fs::create_dir_all(&tmp).unwrap();
-        std::fs::write(tmp.join("custom.scss"), "body{color:var(--dark)}").unwrap();
-        std::fs::write(tmp.join("_partial.scss"), ".ignored{display:none}").unwrap();
-        std::fs::write(tmp.join("extra.css"), ".extra-card{padding:1rem}").unwrap();
-        let layered = stylesheet(&custom_cfg, Some(&tmp), &Fallbacks::default()).unwrap();
-        std::fs::remove_dir_all(&tmp).unwrap();
-
+        let layered = stylesheet(&custom_cfg, &Fallbacks::default()).unwrap();
         assert!(layered.starts_with("@layer glint-base{"));
         assert!(layered.contains("--secondary:#ff0000;"));
         assert!(layered.contains("--headerFont:\"Space Grotesk\""));
         assert!(layered.contains("--titleFont:\"Space Grotesk\""));
         assert!(layered.contains("--font-interface:\"Plus Jakarta Sans\""));
-        assert!(layered.contains("body{color:var(--dark)}"));
-        assert!(layered.contains(".extra-card{padding:1rem}"));
-        assert!(!layered.contains(".ignored{display:none}"));
     }
 
     #[test]

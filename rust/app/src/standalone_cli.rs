@@ -820,7 +820,7 @@ mod tests {
     }
 
     #[test]
-    fn creates_and_builds_standalone_project_with_custom_scss_pure_rust() {
+    fn creates_and_builds_standalone_project_with_native_css() {
         let root = std::env::temp_dir().join(format!("glint-standalone-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
@@ -905,12 +905,8 @@ mod tests {
             "---\ntitle: Example\npublish: true\ntags: [rust]\n---\nDemo",
         )
         .unwrap();
-        // Add custom SCSS override using variables, nesting, and & without Node.
-        fs::write(
-            root.join("assets/styles/custom.scss"),
-            "@use \"./variables.scss\" as *;\n$brand: #123456;\narticle { & .custom-badge { color: $brand; font-weight: $boldWeight; } }\n",
-        )
-        .unwrap();
+        let rules = "article { & .custom-badge { color: #123456; font-weight: 700; } }";
+        fs::write(root.join("assets/styles/custom.css"), rules).unwrap();
 
         let bm = command()
             .try_get_matches_from(["glint", "build", "-o", "out"])
@@ -954,7 +950,7 @@ mod tests {
         assert!(!index_html.contains(r#"data-glint-plugin="tag-list""#));
         assert!(!article.contains("stacked-pages-container") && !article.contains("recent-ul"));
 
-        // Verify custom SCSS was compiled in pure Rust and reflected in output CSS.
+        // Verify native nesting survives bundling.
         let mut css_contents = String::new();
         for entry in fs::read_dir(root.join("out")).unwrap() {
             let p = entry.unwrap().path();
@@ -969,8 +965,8 @@ mod tests {
             }
         }
         assert!(
-            css_contents.contains("article .custom-badge{color:#123456;font-weight:700}"),
-            "compiled custom SCSS missing from component stylesheet: {}",
+            css_contents.contains(rules),
+            "native CSS missing from component stylesheet: {}",
             &css_contents[css_contents.len().saturating_sub(200)..]
         );
 

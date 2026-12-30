@@ -305,7 +305,7 @@ fn shadow_index() {
     let root = &temp.0;
     fs::create_dir_all(root.join(fixture)).unwrap();
     fs::create_dir_all(root.join("rust/app")).unwrap();
-    for rel in ["rust/app/baseline", "fixtures/site/overrides"] {
+    for rel in ["rust/app/baseline"] {
         symlink(repo().join(rel), root.join(rel)).unwrap();
     }
     let config = Path::new(fixture).join("glint.config.yaml");
@@ -415,7 +415,7 @@ fn dynamic_browser_assets() {
     let root = &temp.0;
     let site = "fixtures/site";
     let fixture = root.join(site);
-    let styles = fixture.join("overrides/styles");
+    let styles = fixture.join("assets/styles");
     fs::create_dir_all(&styles).unwrap();
     fs::create_dir(root.join("rust")).unwrap();
     symlink(repo().join("packages"), root.join("packages")).unwrap();
@@ -434,9 +434,9 @@ fn dynamic_browser_assets() {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::copy(src.join(name), path).unwrap();
     }
-    for file in ["callouts.scss", "custom.scss"] {
+    for file in ["callouts.css", "custom.css"] {
         fs::copy(
-            repo().join(site).join("overrides/styles").join(file),
+            repo().join(site).join("assets/styles").join(file),
             styles.join(file),
         )
         .unwrap();
@@ -507,21 +507,27 @@ fn dynamic_browser_assets() {
     let cfg = PipelineConfig::load(root).unwrap();
     assert!(cfg.google_fonts_href().is_none());
     fs::write(
-        styles.join("custom.scss"),
-        "$gap: 7px; .probe { .inner { margin: $gap; } }",
+        styles.join("custom.css"),
+        ".probe { .inner { margin: 7px; } }",
     )
     .unwrap();
     fs::write(
-        styles.join("callouts.scss"),
+        styles.join("callouts.css"),
         ".callout { &.probe { padding: 11px; } }",
     )
     .unwrap();
     let updated = emit_component_resources(&pack, &fixture, &out).unwrap();
-    let css = fs::read_to_string(out.join(updated.index_css)).unwrap();
+    let css = fs::read_to_string(out.join(updated.component_css)).unwrap();
     assert!(
-        css.contains(".probe .inner{margin:7px}") && css.contains(".callout.probe{padding:11px}")
+        css.contains(".probe { .inner { margin: 7px; } }")
+            && css.contains(".callout { &.probe { padding: 11px; } }")
     );
-    assert!(!css.contains(".fixture-highlight") && css.contains("Test Sans"));
+    assert!(
+        !css.contains(".fixture-highlight")
+            && fs::read_to_string(out.join(updated.index_css))
+                .unwrap()
+                .contains("Test Sans")
+    );
 
     let out_no_spa = temp.0.join("no-spa");
     fs::write(

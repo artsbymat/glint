@@ -7,8 +7,8 @@ run an asset compiler or look up another project checkout.
   used by the existing Glint renderer.
 - `pack/` contains the browser CSS and JavaScript. Its manifest records the
   hashes and ownership of packed resources.
-- `components/`, `styles/`, and `popover.scss` supply editable sources and
-  component replacement data for the existing customization commands.
+- `components/`, `styles/`, and the embedded design supply native CSS and editable
+  scripts. Component style exports start with an empty rule file.
 - `resources/` supplies locale data, fallback font metrics, and conditional
   runtime assets.
 - `pele/` and `static/giscus/` supply diagram and comment support.
@@ -34,13 +34,13 @@ ordinary CSS with license comments. The embedded design adds line comments
 and nested rules. Base styles use breakpoint and grid maps, interpolation,
 font weights, imports and a sidebar mixin. Popovers and callouts use shared
 variables. The site fixture replaces callouts and adds custom styles.
-Project, theme, local plugin and component loaders also accept external
+Project, theme, local plugin and component loaders previously accepted external
 SCSS, including generated plugin and component files. Watch and cache tests
 exercise those paths independently of syntax highlighting.
 
-Start with the optional tag list. Assemble its native source when enabled,
+The optional tag list was migrated first. Assemble its native source when enabled,
 retain notices, then append component differences before global project
 rules. Hash the resulting bundle. Keep project CSS intact so selector
 whitespace, quoted strings and custom property token streams survive.
-Move other components to explicit source order before retiring the packed
-stylesheet and the old replacement metadata.
+Built-in components now use explicit source order. The renderer ignores
+the former packed component stylesheet and has no replacement metadata.

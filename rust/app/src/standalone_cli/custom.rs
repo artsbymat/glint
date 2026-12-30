@@ -454,7 +454,7 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
         let dir = parent.join(name);
         fs::create_dir(&dir)?;
         let mut manifest = format!(
-            "name: \"{name}\"\nversion: 1.0.0\nassets:\n  styles: [style.scss]\n  scripts: [script.js]\n"
+            "name: \"{name}\"\nversion: 1.0.0\nassets:\n  styles: [style.css]\n  scripts: [script.js]\n"
         );
         if m.get_flag("widget") {
             manifest.push_str("options:\n  message: Hello from Glint\nwidget:\n  template: widget.html\n  layout: {position: afterBody, priority: 50}\n");
@@ -470,7 +470,7 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
             fs::write(dir.join("hooks.mjs"), include_str!("plugin_hooks.mjs"))?;
         }
         fs::write(dir.join("plugin.yaml"), manifest)?;
-        fs::write(dir.join("style.scss"), "/* Plugin styles */\n")?;
+        fs::write(dir.join("style.css"), "/* Plugin styles */\n")?;
         fs::write(
             dir.join("script.js"),
             "// pluginOptions contains the merged YAML options.\ndocument.addEventListener('nav', () => {\n  // Initialize on each page. Register cleanup via window.addCleanup.\n})\n",

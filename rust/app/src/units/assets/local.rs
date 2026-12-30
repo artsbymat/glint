@@ -2,7 +2,6 @@ use super::super::embedded::{COMPONENT_SOURCES, glint_default, lookup};
 use super::super::pipeline_emit::excalidraw::label;
 use super::*;
 use serde_json::{Value, json};
-use std::io::Write;
 
 const GLINT_PALETTE: &str = include_str!("palettes/default.yaml");
 pub(crate) const PALETTES: &[(&str, &str)] = &[
@@ -227,37 +226,113 @@ pub(super) fn copy_public(root: &Path, theme: Option<&Path>, out: &Path) -> io::
     Ok(count)
 }
 
+pub(super) fn check_legacy_paths(dir: &Path) -> io::Result<()> {
+    for (old, new) in [("styles", "assets/styles"), ("static", "static")] {
+        if dir.join(old).is_dir() && fs::read_dir(dir.join(old))?.next().is_some() {
+            return Err(io::Error::other(format!(
+                "Move overrides/{old} to {new}. Convert Sass variables, mixins and imports to native CSS before building."
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn style(root: &Path, path: &Path) -> io::Result<String> {
     validate(root, path)?;
-    let text = fs::read_to_string(path)?;
-    if path.extension().is_some_and(|e| e == "css") {
-        return Ok(text);
+    let relative = path.strip_prefix(root).unwrap_or(path);
+    if path.extension().is_some_and(|e| e == "scss") {
+        return Err(io::Error::other(format!(
+            "Convert {} to {} using native CSS. Replace Sass variables, mixins and imports before renaming.",
+            relative.display(),
+            relative.with_extension("css").display()
+        )));
     }
-    let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-    let compile = || dynamic::compile_scss_entry(&text, parent, parent);
-    // Imports can change independently. Never serve a cached result for those entries.
-    if text.contains("@use") || text.contains("@import") {
-        return compile();
+    let text = fs::read_to_string(path).map_err(|error| {
+        io::Error::new(error.kind(), format!("{}: {error}", relative.display()))
+    })?;
+    if text.lines().any(|line| {
+        let line = line.trim_start();
+        ["@use ", "@mixin ", "@include ", "@forward ", "$"]
+            .iter()
+            .any(|prefix| line.starts_with(prefix))
+    }) {
+        return Err(io::Error::other(format!(
+            "Convert Sass syntax in {} to native CSS",
+            relative.display()
+        )));
     }
-    let key = sha256_hex(format!("scss-v1\n{text}").as_bytes());
-    let cache = root.join(".glint/cache");
-    let file = cache.join(format!("{key}.css"));
-    validate(root, &file)?;
-    if let Ok(bytes) = fs::read_to_string(&file)
-        && let Some((hash, css)) = bytes.split_once('\n')
-        && sha256_hex(css.as_bytes()) == hash
-    {
-        return Ok(css.into());
-    }
-    let css = compile()?;
-    if safe_dir(&root.join(".glint")).is_ok()
-        && safe_dir(&cache).is_ok()
-        && let Ok(mut f) = fs::File::create_new(file)
-    {
-        let _ = write!(f, "{}\n{css}", sha256_hex(css.as_bytes()));
-    }
-    Ok(css)
+    let text = if relative.starts_with("assets/styles") {
+        project_urls(&text)
+    } else {
+        text
+    };
+    Ok(format!("\n{text}\n"))
 }
+
+// CSS bundles live at the output root. Rebase project image and font URLs
+// without changing absolute URLs, fragments, strings or comments.
+fn project_urls(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut input = text;
+    while !input.is_empty() {
+        if input.starts_with("/*") {
+            let end = input.find("*/").map_or(input.len(), |i| i + 2);
+            out.push_str(&input[..end]);
+            input = &input[end..];
+            continue;
+        }
+        if input
+            .get(..4)
+            .is_some_and(|s| s.eq_ignore_ascii_case("url("))
+        {
+            out.push_str(&input[..4]);
+            input = &input[4..];
+            let value = input.trim_start();
+            let path = value.strip_prefix(['\'', '"']).unwrap_or(value);
+            if let Some(tail) = path.strip_prefix("../")
+                && (tail.starts_with("images/") || tail.starts_with("fonts/"))
+            {
+                let prefix = input.len() - path.len();
+                out.push_str(&input[..prefix]);
+                out.push_str("static/");
+                input = tail;
+                if value.len() != path.len() {
+                    let quote = value.chars().next().unwrap();
+                    let end = input.find(quote).map_or(input.len(), |i| i + 1);
+                    out.push_str(&input[..end]);
+                    input = &input[end..];
+                }
+            }
+            continue;
+        }
+        let first = input.chars().next().unwrap();
+        out.push(first);
+        input = &input[first.len_utf8()..];
+        if matches!(first, '\'' | '"') {
+            let mut escaped = false;
+            for c in input.chars() {
+                out.push(c);
+                input = &input[c.len_utf8()..];
+                if !escaped && c == first {
+                    break;
+                }
+                escaped = !escaped && c == '\\';
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn project_css_urls_preserve_literals() {
+    assert_eq!(
+        project_urls(
+            r#"/*url(../images/old)*/a{content:"url(../images/old)";background:url('../images/icon.png');src:url(../fonts/font.woff2)}"#
+        ),
+        r#"/*url(../images/old)*/a{content:"url(../images/old)";background:url('static/images/icon.png');src:url(static/fonts/font.woff2)}"#
+    );
+}
+
 type Files = HashMap<String, Vec<u8>>;
 fn module(files: &mut Files, name: &str, code: String) -> String {
     let file = format!(

@@ -29,7 +29,6 @@ pub struct HashedResources {
 #[serde(rename_all = "camelCase")]
 pub(super) struct AssetsPackManifest {
     config_sha256: String,
-    overrides: HashMap<String, String>,
     named: HashMap<String, String>,
     #[serde(default)]
     pub(super) prescript_owners: Vec<String>,
@@ -643,6 +642,7 @@ impl AssetInputs {
         raw: &[u8],
         mut config: serde_json::Value,
     ) -> io::Result<Self> {
+        local::check_legacy_paths(&root.join("overrides"))?;
         let plugins = local::resolve_plugins(root, &config)?;
         let theme = local::theme(root, &mut config)?;
         Ok(Self {
@@ -692,35 +692,9 @@ pub(super) fn emit_resolved_resources(
         );
     }
     let changed = hex::encode(inputs.config_hash) != manifest.config_sha256;
-    let mut edited = false;
-    let styles_path = overrides_dir
-        .map(|o| o.join("styles"))
-        .filter(|s| s.is_dir());
-    if let Some(ovr) = overrides_dir
-        && styles_path.is_some()
-    {
-        for (rel, hash) in &manifest.overrides {
-            match fs::read(ovr.join(rel)) {
-                Ok(bytes) => edited |= sha256_hex(&bytes) != *hash,
-                Err(e) if e.kind() == io::ErrorKind::NotFound => edited = true,
-                Err(e) => return Err(e),
-            }
-        }
-        if let Some(ref styles) = styles_path
-            && !edited
-        {
-            let mut paths = Vec::new();
-            walk_files(styles, ovr, &mut paths)?;
-            edited = paths.iter().any(|p| {
-                p.extension()
-                    .is_some_and(|ext| ext == "scss" || ext == "css")
-                    && !manifest
-                        .overrides
-                        .contains_key(p.to_string_lossy().as_ref())
-            });
-        }
+    if let Some(dir) = overrides_dir {
+        local::check_legacy_paths(dir)?;
     }
-
     let local = local::DIRS.iter().any(|name| root.join(name).is_dir());
     let mut extra = 0;
     let config = &inputs.config;
@@ -728,17 +702,12 @@ pub(super) fn emit_resolved_resources(
     let lightbox = config["configuration"]["assets"]["lightbox"] == true;
     let extras = lightbox || dynamic::plugin_enabled(config, "reading-order");
     files.insert(res.component_css.clone(), local::component_css(config)?);
-    let customize = changed || edited || local || glint || extras;
+    let customize = changed || local || glint || extras;
     let theme = &inputs.theme;
     let font_fallbacks = font_fallbacks::Fallbacks::for_config(config)?;
     files.insert(
         res.index_css.clone(),
-        dynamic::stylesheet(
-            config,
-            if edited { styles_path.as_deref() } else { None },
-            &font_fallbacks,
-        )?
-        .into_bytes(),
+        dynamic::stylesheet(config, &font_fallbacks)?.into_bytes(),
     );
     if customize {
         if changed || theme.is_some() {
@@ -1028,14 +997,14 @@ mod tests {
 
         let static_files = emit_static(
             &repo.join("rust/app/src/units/brand"),
-            Some(&fixture.join("overrides/static")),
+            Some(&fixture.join("static")),
             &[],
             &out,
         )
         .unwrap();
         assert!(static_files.iter().any(|p| p.ends_with("example.txt")));
         assert_eq!(
-            fs::read(fixture.join("overrides/static/example.txt")).unwrap(),
+            fs::read(fixture.join("static/example.txt")).unwrap(),
             fs::read(out.join("static/example.txt")).unwrap()
         );
         assert_eq!(
@@ -1178,8 +1147,7 @@ mod tests {
             )
         );
 
-        let css =
-            dynamic::stylesheet(&split_cfg, None, &font_fallbacks::Fallbacks::default()).unwrap();
+        let css = dynamic::stylesheet(&split_cfg, &font_fallbacks::Fallbacks::default()).unwrap();
         assert!(css.contains(r#"--titleFont:"Playfair Display""#));
         assert!(css.contains(r#"--headerFont:"Outfit""#));
         assert!(css.contains(r#"--bodyFont:"Lora""#));

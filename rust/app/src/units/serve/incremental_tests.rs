@@ -12,7 +12,7 @@ fn incremental_matches_clean_build() {
     let stage = root.join("stage");
     let clean = root.join("clean");
     let overrides = root.join("overrides");
-    fs::create_dir_all(overrides.join("styles")).unwrap();
+    fs::create_dir_all(root.join("assets/styles")).unwrap();
     fs::create_dir(&content).unwrap();
     fs::create_dir(&output).unwrap();
     let config = root.join("glint.config.yaml");
@@ -141,7 +141,7 @@ fn incremental_matches_clean_build() {
     fs::write(content.join("A.md"), "---\npublish: false\n---\nPrivate").unwrap();
     check();
     fs::write(
-        overrides.join("styles/custom.scss"),
+        root.join("assets/styles/custom.css"),
         "article { color: blue; }",
     )
     .unwrap();

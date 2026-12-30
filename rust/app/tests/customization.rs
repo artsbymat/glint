@@ -167,8 +167,8 @@ fn wizard_eject_replace_extend_reset() {
     assert_eq!(cfg["plugins"]["graph"]["enabled"], true);
     assert!(p.run("component list").contains("explorer"));
     p.write("assets/styles/custom.scss", ".unfinished {");
-    p.cli("build", "", false);
-    p.write("assets/styles/custom.scss", "");
+    assert!(p.fails("build").contains("assets/styles/custom.css"));
+    fs::remove_file(p.0.join("assets/styles/custom.scss")).unwrap();
     p.run("component eject explorer --style");
     assert!(!p.0.join("components/explorer/script.js").exists());
     p.run("component eject explorer --script");
@@ -234,7 +234,7 @@ fn local_plugin_theme_and_public_files() {
     p.write("static/robots.txt", "User-agent: *");
     p.write("static/.hidden", "do not publish");
     p.write("assets/fonts/example.woff2", "font");
-    p.write("plugins/demo/style.scss", ".plugin-example{color:red}");
+    p.write("plugins/demo/style.css", ".plugin-example{color:red}");
     p.write(
         "plugins/demo/script.js",
         "window.value=pluginOptions.value;",
@@ -243,8 +243,8 @@ fn local_plugin_theme_and_public_files() {
         "themes/sample/theme.yaml",
         "colors:\n  lightMode:\n    secondary: '#123456'\n",
     );
-    p.write("themes/sample/theme.css", ".theme-example{color:blue}");
-    p.write("assets/styles/custom.scss", ".last-example{color:green}");
+    p.write("themes/sample/style.css", ".theme-example{color:blue}");
+    p.write("assets/styles/custom.css", ".last-example{color:green}");
     let config = p
         .read("glint.config.yaml")
         .replacen("name: default", "name: sample", 1)
@@ -1088,10 +1088,10 @@ fn plugin_order_controls_local_asset_order() {
     for (name, color) in [("pa", "red"), ("pb", "blue")] {
         p.write(
             &format!("plugins/{name}/plugin.yaml"),
-            &format!("name: \"{name}\"\nversion: 1.0.0\nassets:\n  styles: [style.scss]\n"),
+            &format!("name: \"{name}\"\nversion: 1.0.0\nassets:\n  styles: [style.css]\n"),
         );
         p.write(
-            &format!("plugins/{name}/style.scss"),
+            &format!("plugins/{name}/style.css"),
             &format!(".order-probe {{ color: {color}; }}\n"),
         );
     }
@@ -1107,15 +1107,15 @@ fn plugin_order_controls_local_asset_order() {
     p.write("glint.config.yaml", &config(10, 90));
     p.run("build --no-og");
     let css = p.asset("component-");
-    let red = css.find(".order-probe{color:red}").unwrap();
-    let blue = css.find(".order-probe{color:blue}").unwrap();
+    let red = css.find(".order-probe { color: red; }").unwrap();
+    let blue = css.find(".order-probe { color: blue; }").unwrap();
     assert!(red < blue, "pa should render before pb");
 
     p.write("glint.config.yaml", &config(90, 10));
     p.run("build --no-og");
     let css = p.asset("component-");
-    let red = css.find(".order-probe{color:red}").unwrap();
-    let blue = css.find(".order-probe{color:blue}").unwrap();
+    let red = css.find(".order-probe { color: red; }").unwrap();
+    let blue = css.find(".order-probe { color: blue; }").unwrap();
     assert!(blue < red, "pb should render before pa after reordering");
 }
 
