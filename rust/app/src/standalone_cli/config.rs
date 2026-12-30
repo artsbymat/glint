@@ -103,12 +103,18 @@ fn schema() -> io::Result<Value> {
         &examples["configuration"]["multilingual"]["languages"][0],
         false,
     );
+    let font_rule = json!({"type":["string","object"],"properties":{
+        "name":{"type":"string"}, "includeItalic":{"type":"boolean"},
+        "weights":{"type":"array","items":{"type":"number"}}
+    }});
     for role in ["title", "header", "body", "code"] {
-        let font = &mut settings["theme"]["properties"]["typography"]["properties"][role];
-        font["type"] = json!(["string", "object"]);
-        font["properties"] = json!({"name":{"type":"string"}});
-        settings["fonts"]["properties"][role] =
-            json!({"type":["string","object"],"properties":{"name":{"type":"string"}}});
+        merge(
+            &mut settings["theme"]["properties"]["typography"]["properties"][role],
+            font_rule.clone(),
+        );
+    }
+    for role in crate::units::assets::FONT_ROLES {
+        settings["fonts"]["properties"][role] = font_rule.clone();
     }
     let mut font_options = settings["fonts"]["properties"].clone();
     font_options.as_object_mut().unwrap().remove("enabled");

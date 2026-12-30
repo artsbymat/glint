@@ -3089,6 +3089,19 @@ fn config_reference_covers_plugin_options_without_enabling_examples() {
         settings["fonts"]["properties"]["body"]["type"],
         serde_json::json!(["string", "object"])
     );
+    for (raw, field) in [
+        (
+            "configuration: {fonts: {h6: {weights: [heavy]}}}",
+            "fonts.h6.weights[0]",
+        ),
+        (
+            "configuration: {}\nplugins: {comments: {enabled: false, options: {options: {strict: 1}}}}",
+            "comments.options.strict",
+        ),
+    ] {
+        p.write("invalid.yaml", raw);
+        assert!(p.fails("config validate -c invalid.yaml").contains(field));
+    }
     for (name, field) in [("crawl-links", "links"), ("content-index", "contentIndex")] {
         assert!(plugins.get(name).is_none());
         p.write(

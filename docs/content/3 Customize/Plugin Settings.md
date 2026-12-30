@@ -44,7 +44,7 @@ setup wizard can change `explicit-publish` based on your publishing choice.
 | `explorer` | On | — |
 | `favicon` | On | — |
 | `folder-page` | On | — |
-| `fonts` | Omitted | `body`, `code`, `fontOrigin`, `header`, `title` |
+| `fonts` | Omitted | `body`, `code`, `fontOrigin`, `h1`, `h2`, `h3`, `h4`, `h5`, `h6`, `header`, `interface`, `title` |
 | `footer` | On | `links`, `message` |
 | `github-flavored-markdown` | On | — |
 | `graph` | On | — |
@@ -67,3 +67,32 @@ setup wizard can change `explicit-publish` based on your publishing choice.
 | `tag-list` | Off | — |
 | `tag-page` | On | — |
 | `unlisted-pages` | On | — |
+
+## Nested settings
+
+When using the explicit `options` mapping, place the setting inside it.
+For example, Giscus uses `plugins.comments.options.options.repo`.
+The first `options` holds plugin settings and the second holds provider settings.
+For footer links, `Home` illustrates a label you can replace with your own.
+
+| Plugin | Setting | Fields |
+| --- | --- | --- |
+| `comments` | `options` | `category`, `categoryId`, `darkTheme`, `inputPosition`, `lang`, `lightTheme`, `mapping`, `reactionsEnabled`, `repo`, `repoId`, `strict` |
+| `fonts` | `body` | `includeItalic`, `name`, `weights` |
+| `fonts` | `code` | `includeItalic`, `name`, `weights` |
+| `fonts` | `h1` | `includeItalic`, `name`, `weights` |
+| `fonts` | `h2` | `includeItalic`, `name`, `weights` |
+| `fonts` | `h3` | `includeItalic`, `name`, `weights` |
+| `fonts` | `h4` | `includeItalic`, `name`, `weights` |
+| `fonts` | `h5` | `includeItalic`, `name`, `weights` |
+| `fonts` | `h6` | `includeItalic`, `name`, `weights` |
+| `fonts` | `header` | `includeItalic`, `name`, `weights` |
+| `fonts` | `interface` | `includeItalic`, `name`, `weights` |
+| `fonts` | `title` | `includeItalic`, `name`, `weights` |
+| `footer` | `links` | `Home` |
+| `latex` | `katexOptions` | `output` |
+| `obsidian-plugin-excalidraw` | `build` | `exportFallback`, `strict` |
+| `obsidian-plugin-excalidraw` | `embed` | `external`, `interaction`, `maxDepth` |
+| `obsidian-plugin-excalidraw` | `fonts` | `directory`, `families` |
+| `obsidian-plugin-excalidraw` | `limits` | `maxDecodedBytes`, `maxElements`, `maxSourceBytes` |
+| `syntax-highlighting` | `theme` | `dark`, `light` |

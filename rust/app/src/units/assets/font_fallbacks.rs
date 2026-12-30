@@ -7,19 +7,7 @@ use serde_json::Value;
 
 const FONT_METRICS: &str = include_str!("../../../baseline/resources/font-metrics.json");
 
-const FONT_ROLES: [&str; 11] = [
-    "header",
-    "body",
-    "code",
-    "title",
-    "interface",
-    "h1",
-    "h2",
-    "h3",
-    "h4",
-    "h5",
-    "h6",
-];
+use super::FONT_ROLES;
 
 // The table stores the family, category, units per em, vertical metrics, and
 // average Latin character widths for regular and bold.

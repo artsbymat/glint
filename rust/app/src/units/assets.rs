@@ -324,6 +324,20 @@ pub(super) mod dynamic;
 mod font_fallbacks;
 pub(crate) mod local;
 
+pub(crate) const FONT_ROLES: [&str; 11] = [
+    "header",
+    "body",
+    "code",
+    "title",
+    "interface",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+];
+
 pub(super) fn font_name(font: &serde_json::Value) -> Option<&str> {
     font.as_str()
         .or_else(|| font["name"].as_str())
@@ -522,19 +536,7 @@ fn self_host_fonts(
 
 fn font_url(config: &serde_json::Value) -> Option<String> {
     let mut merged: Vec<MergedGoogleFont<'_>> = Vec::new();
-    for role in [
-        "header",
-        "body",
-        "code",
-        "title",
-        "interface",
-        "h1",
-        "h2",
-        "h3",
-        "h4",
-        "h5",
-        "h6",
-    ] {
+    for role in FONT_ROLES {
         let Some(spec) = resolve_font_spec(config, role) else {
             continue;
         };

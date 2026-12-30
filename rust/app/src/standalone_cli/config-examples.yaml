@@ -20,7 +20,20 @@ plugins:
   breadcrumbs: {rootName: Home, resolveFrontmatterTitle: true, showCurrentPage: true, spacerSymbol: '❯'}
   footer: {message: Example garden, links: {Home: /}}
   recent-notes: {limit: 3, title: Recent notes, hideFolderPages: true, hideTagPages: true, showTags: true, linkToMore: archive}
-  comments: {optIn: true}
+  comments:
+    optIn: true
+    options:
+      repo: example/discussions
+      repoId: example
+      category: General
+      categoryId: example
+      mapping: url
+      strict: true
+      reactionsEnabled: true
+      inputPosition: bottom
+      lightTheme: light
+      darkTheme: dark
+      lang: en
   remove-draft: {publish: false}
   obsidian-plugin-excalidraw:
     interaction: true

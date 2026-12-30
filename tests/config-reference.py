@@ -42,6 +42,7 @@ def reference(schema):
         "| Plugin | Starter switch | Option keys |",
         "| --- | --- | --- |",
     ]
+    nested = []
     for name, rule in sorted(plugins.items()):
         switch = rule.get("default")
         if isinstance(switch, dict):
@@ -50,6 +51,24 @@ def reference(schema):
         options = rule["oneOf"][1]["properties"]["options"]["properties"]
         keys = ", ".join(f"`{key}`" for key in sorted(options)) or "—"
         lines.append(f"| `{name}` | {state} | {keys} |")
+        for key, option in sorted(options.items()):
+            fields = option.get("properties", {})
+            if fields:
+                keys = ", ".join(f"`{child}`" for child in sorted(fields))
+                nested.append(f"| `{name}` | `{key}` | {keys} |")
+    lines.extend([
+        "",
+        "## Nested settings",
+        "",
+        "When using the explicit `options` mapping, place the setting inside it.",
+        "For example, Giscus uses `plugins.comments.options.options.repo`.",
+        "The first `options` holds plugin settings and the second holds provider settings.",
+        "For footer links, `Home` illustrates a label you can replace with your own.",
+        "",
+        "| Plugin | Setting | Fields |",
+        "| --- | --- | --- |",
+        *nested,
+    ])
     return "\n".join(lines) + "\n"
 
 
