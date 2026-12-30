@@ -674,6 +674,8 @@ function Lt(e, u, t) {
 var Qt = Object.hasOwnProperty;
 function V(e) {
   let u = Wt(Gt(e, "index"), !0);
+  // Notes link to a parent tag without the trailing slash of its page.
+  u.startsWith("tags/") && u !== "tags/" && (u = Wt(u, !1));
   return u.length === 0 ? "/" : u;
 }
 function Lu() {
@@ -730,7 +732,8 @@ function Rt({ canonicalSlug: e, urlSlug: u, basePath: t }) {
 function Gu(e) {
   let u = new Map();
   for (let t in e) u.set(V(t), e[t]);
-  return u;
+  // The tag index lists tags; it is not a tag.
+  return (u.delete("tags/"), u);
 }
 function Mt(e, { showTags: u = !1, removeTags: t = [] } = {}) {
   let a = [],
@@ -780,6 +783,7 @@ function Wu(e, u, t) {
   t.depth >= 0
     ? (o = Ot(l, u, t.depth))
     : ((o = new Set(e.keys())), n.forEach((c) => o.add(c)));
+  o.delete("tags/");
   let s = [];
   o.forEach((c) => {
     let p = c.startsWith("tags/");
