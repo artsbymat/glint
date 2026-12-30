@@ -3097,3 +3097,136 @@ fn config_reference_covers_plugin_options_without_enabling_examples() {
         assert!(err.contains("plugins.table-of-contents.mobile"), "{err}");
     }
 }
+
+#[test]
+fn config_reports_are_read_only_and_hide_private_options() {
+    let p = Project::new("config-report");
+    let input = r#"configuration:
+  pageTitle: Garden
+  analytics: {provider: google, tagId: synthetic-hidden-marker}
+  theme: {name: default}
+  ignorePatterns: [private]
+plugins:
+  explicit-publish: true
+  graph: false
+  table-of-contents: {mobile: true, order: 12, layout: {priority: 22}}
+  comments: {enabled: false, options: {options: {token: synthetic-hidden-marker}}}
+  ./plugins/example: {enabled: false, arbitrary: synthetic-hidden-marker, limit: 99991}
+"#;
+    p.write("custom.yaml", input);
+    let report = |cmd| {
+        let text = p.run(cmd);
+        assert!(!text.contains("synthetic-hidden-marker") && !text.contains("99991"));
+        serde_yaml::from_str::<serde_json::Value>(&text).unwrap()
+    };
+    let shown = report("config show -c custom.yaml");
+    assert_eq!(shown["configuration"]["pageTitle"], "Garden");
+    assert_eq!(shown["configuration"]["contentIndex"]["rssLimit"], 10);
+    assert_eq!(shown["publication"]["explicitPublish"], true);
+    assert_eq!(shown["publication"]["hideDrafts"], true);
+    assert_eq!(shown["plugins"]["graph"]["enabled"], false);
+    assert_eq!(
+        shown["plugins"]["./plugins/example"]["redactedOptions"],
+        true
+    );
+    assert_eq!(
+        shown["plugins"]["table-of-contents"]["options"]["mobile"],
+        true
+    );
+    assert_eq!(
+        shown["plugins"]["table-of-contents"]["layout"]["priority"],
+        22
+    );
+    assert_eq!(shown["layout"]["groups"]["toolbar"]["priority"], 25);
+    let preview = report("config migrate --dry-run --config custom.yaml");
+    assert_eq!(preview["sourceFormat"], "mapping");
+    assert_eq!(preview["executionOrder"]["changed"], false);
+    assert_eq!(preview["proposedPlugins"], shown["plugins"]);
+    assert_eq!(preview["optionsChanged"], serde_json::json!([]));
+    assert!(
+        p.fails("config migrate -c custom.yaml")
+            .contains("--dry-run")
+    );
+    assert_eq!(p.read("custom.yaml"), input);
+    assert_eq!(fs::read_dir(&p.0).unwrap().count(), 1);
+}
+
+#[test]
+fn migration_reports_ties_and_preserves_publication_filters() {
+    let p = Project::new("migration-list");
+    let input = r#"configuration:
+  pageTitle: Example
+plugins:
+  - {source: "@quartz-community/content-page", enabled: true, order: 9}
+  - {source: explicit-publish, enabled: true, order: 9}
+  - {source: remove-draft, enabled: false}
+  - {source: unlisted-pages, enabled: false}
+  - {source: encrypted-pages, enabled: true, options: {unlistWhenEncrypted: true}}
+"#;
+    p.write("glint.config.yaml", input);
+    let preview: serde_json::Value =
+        serde_yaml::from_str(&p.run("config migrate --dry-run")).unwrap();
+    assert_eq!(preview["sourceFormat"], "list");
+    assert_eq!(preview["enabledAdded"], serde_json::json!([]));
+    assert_eq!(preview["enabledRemoved"], serde_json::json!([]));
+    assert_eq!(preview["executionOrder"]["changed"], true);
+    assert_eq!(preview["executionOrder"]["before"][0], "content-page");
+    assert_eq!(preview["executionOrder"]["after"][0], "explicit-publish");
+    assert_eq!(preview["publication"]["changed"], false);
+    let rules = &preview["publication"]["after"];
+    assert_eq!(rules["hideDrafts"], false);
+    assert_eq!(rules["unlistedPages"], false);
+    assert_eq!(rules["explicitPublish"], true);
+    assert_eq!(rules["unlistWhenEncrypted"], true);
+    assert_eq!(preview["proposedPlugins"]["search"]["enabled"], false);
+    assert_eq!(preview["proposedPlugins"]["content-page"]["order"], 9.0);
+    assert!(
+        preview["explicitlyDisabled"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("search"))
+    );
+    assert_eq!(p.read("glint.config.yaml"), input);
+    assert_eq!(fs::read_dir(&p.0).unwrap().count(), 1);
+}
+
+#[test]
+fn invalid_config_reports_never_echo_option_values_or_collapse_duplicates() {
+    let p = Project::new("migration-errors");
+    for input in [
+        "configuration: {}\nplugins:\n  og-image: {webpPreset: synthetic-hidden-marker}\n",
+        "configuration: {}\nplugins:\n  - {source: search, enabled: true}\n  - {source: '@quartz-community/search', enabled: false}\n",
+    ] {
+        p.write("glint.config.yaml", input);
+        for command in ["config show", "config migrate --dry-run"] {
+            let error = p.fails(command);
+            assert!(
+                error.contains("glint.config.yaml") && !error.contains("synthetic-hidden-marker")
+            );
+        }
+        assert_eq!(p.read("glint.config.yaml"), input);
+    }
+}
+
+#[test]
+fn config_show_includes_local_widget_layout_without_manifest_options() {
+    let p = Project::new("widget-report");
+    p.write(
+        "glint.config.yaml",
+        "configuration: {}\nplugins:\n  ./plugins/banner: {layout: {priority: 7}}\n",
+    );
+    p.write("plugins/banner/plugin.yaml", "name: banner\noptions: {message: synthetic-widget-marker}\nwidget:\n  template: banner.html\n  layout: {position: left, priority: 10}\n");
+    p.write("plugins/banner/banner.html", "<span>Banner</span>");
+    for (command, field) in [
+        ("config show", "plugins"),
+        ("config migrate --dry-run", "proposedPlugins"),
+    ] {
+        let output = p.run(command);
+        assert!(!output.contains("synthetic-widget-marker"));
+        let report: serde_json::Value = serde_yaml::from_str(&output).unwrap();
+        let widget = &report[field]["./plugins/banner"];
+        assert_eq!(widget["layout"]["position"], "left");
+        assert_eq!(widget["layout"]["priority"], 7);
+        assert_eq!(widget["redactedOptions"], true);
+    }
+}

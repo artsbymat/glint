@@ -33,6 +33,51 @@ layout:          # how those parts are arranged
 
 Change only the lines shown below and keep the rest.
 
+## Inspect the active settings
+
+Run `glint config show` from your project folder. The YAML report includes
+inherited plugin switches, execution order, widget positions and publication
+rules. Look under `publication` to check draft filtering, explicit publishing,
+unlisted pages and encryption. The report describes project settings before
+any build-specific URL override.
+
+Some fields are omitted. For example, Glint leaves out analytics identifiers,
+local plugin options and free-form plugin text. The `redactedOptions` flag
+marks plugins whose options are withheld. The report still contains public
+site details, plugin names and ignore patterns. Review it before sharing.
+
+## Preview a plugin migration
+
+If your file uses a list of plugins, run this command before converting
+the list to a mapping.
+
+```sh
+glint config migrate --dry-run
+```
+
+Use `-c path/to/glint.config.yaml` to inspect another project. Both this
+command and `glint config show` leave your files untouched. Use the report
+for review only. Pasting it over your configuration would lose settings.
+
+A list selects plugins individually. A mapping inherits defaults for missing
+entries. The preview explicitly disables omitted plugins that would otherwise
+turn on. Review these fields before making changes.
+
+- `explicitlyDisabled` lists switches to keep off in the mapping.
+- `enabledAdded` and `enabledRemoved` compare the active plugin names.
+- `executionOrder` shows the sequence before and after conversion. Plugins
+  with equal priorities can change places. Give them distinct numeric
+  `order` values if their relative order matters.
+- `publication` compares the publication rules. Build a test copy and verify
+  the published files separately. The preview does not scan your notes.
+- `optionsChanged`, `layoutChanged` and `pageLayoutChanged` flag inherited
+  differences, including settings omitted from the redacted report.
+
+For example, a list containing only `content-page` will need additional
+disabled switches when converted. Start with the report's `explicitlyDisabled`
+list, then copy your original plugin options and layout into the mapping.
+Run `glint config validate` after editing.
+
 ## Name the site and set its address
 
 ```yaml

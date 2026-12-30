@@ -45,6 +45,13 @@ covers starter settings, plugin switches and built-in option hints. See the
 [plugin settings index](docs/content/3%20Customize/Plugin%20Settings.md).
 Build the site to check content-dependent settings and local plugins.
 
+Use `glint config show` to inspect resolved settings and publication rules.
+For a project using a plugin list, run `glint config migrate --dry-run`
+to see how a mapping would affect plugin order, options and layout.
+Both commands accept `-c FILE` and print redacted YAML without writing
+project files. See [the migration guide](docs/content/3%20Customize/Configure%20Your%20Site.md#preview-a-plugin-migration)
+before changing an existing project.
+
 The [baseline inventory](rust/app/baseline/README.md) records asset provenance and
 third-party notices.
 See the [architecture decisions](ARCHITECTURE.md) and [refactoring roadmap](ROADMAP.md) for planned changes.

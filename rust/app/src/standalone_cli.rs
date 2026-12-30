@@ -234,16 +234,22 @@ pub fn command() -> Command {
                     Command::new("schema").about("Print a JSON Schema for editor completion"),
                 )
                 .subcommand(Command::new("defaults").about("Print the full starter YAML"))
+                .subcommand(config::project_command(
+                    "validate",
+                    "Check project configuration without building the site",
+                ))
+                .subcommand(config::project_command(
+                    "show",
+                    "Print resolved project settings as redacted YAML",
+                ))
                 .subcommand(
-                    Command::new("validate")
-                        .about("Check project configuration without building the site")
+                    config::project_command("migrate", "Preview conversion to a plugin mapping")
                         .arg(
-                            Arg::new("config")
-                                .short('c')
-                                .long("config")
-                                .value_name("FILE")
-                                .value_hint(ValueHint::FilePath)
-                                .default_value(CONFIG_NAMES[0]),
+                            Arg::new("dry-run")
+                                .long("dry-run")
+                                .required(true)
+                                .action(ArgAction::SetTrue)
+                                .help("Compare settings in memory without modifying the project"),
                         ),
                 ),
         )

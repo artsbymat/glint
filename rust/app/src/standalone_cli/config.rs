@@ -3,7 +3,9 @@ use super::{PipelineConfig, absolutize, custom};
 use crate::units::pipeline::{
     OPTIONAL_PLUGINS, parse_config, project_defaults, validate_config_warnings,
 };
-use clap::ArgMatches;
+use clap::{Arg, ArgMatches, Command, ValueHint};
+
+mod report;
 use serde_json::{Value, json};
 use std::{io, path::Path};
 
@@ -226,10 +228,30 @@ fn validate(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+pub(super) fn project_command(name: &'static str, help: &'static str) -> Command {
+    Command::new(name).about(help).arg(
+        Arg::new("config")
+            .short('c')
+            .long("config")
+            .value_name("FILE")
+            .value_hint(ValueHint::FilePath)
+            .default_value(super::CONFIG_NAMES[0]),
+    )
+}
+
 pub(super) fn run(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
     match m.subcommand() {
         Some(("defaults", _)) => print!("{}", custom::format_template(&custom::starter()?, true)?),
         Some(("schema", _)) => println!("{}", serde_json::to_string_pretty(&schema()?)?),
+        Some((action @ ("show" | "migrate"), sub)) => {
+            let path = absolutize(cwd, sub.get_one::<String>("config").unwrap());
+            let result = report::inspect(&path, action == "migrate")
+                .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
+            print!(
+                "{}",
+                serde_yaml::to_string(&result).map_err(io::Error::other)?
+            );
+        }
         Some(("validate", sub)) => {
             let path = absolutize(cwd, sub.get_one::<String>("config").unwrap());
             validate(&path)
