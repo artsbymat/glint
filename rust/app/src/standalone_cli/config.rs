@@ -88,7 +88,8 @@ fn schema() -> io::Result<Value> {
     root["title"] = json!("Glint project");
     root["required"] = json!(["configuration"]);
     let settings = &mut root["properties"]["configuration"]["properties"];
-    settings["prefetch"]["type"] = json!(["boolean", "string"]);
+    settings["prefetch"] =
+        json!({"type":["boolean","string"],"enum": [true, false, "hover", "viewport", "off"]});
     settings["drafts"]["type"] = json!(["boolean", "object"]);
     settings["ignorePatterns"]["items"] = json!({"type":"string"});
     for role in ["header", "body", "code"] {

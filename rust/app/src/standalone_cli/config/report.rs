@@ -77,8 +77,8 @@ fn show(entries: &Value, cfg: &PipelineConfig) -> io::Result<Value> {
         .filter(|name| matches!(*name, "google" | "plausible"));
     let prefetch = match &settings["prefetch"] {
         value if value == false || value == "off" => "off",
-        value if value == "hover" => "hover",
-        _ => "viewport",
+        value if value == "viewport" => "viewport",
+        _ => "hover",
     };
     let site = json!({
         "pageTitle": cfg.page_title, "pageTitleSuffix": cfg.page_title_suffix,

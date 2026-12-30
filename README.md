@@ -96,3 +96,10 @@ alternate links point to the deployed site. See the
 The project uses the [MIT License](LICENSE). Third-party notices are kept with
 the relevant code and assets. Initial commit dates reflect a reconstructed
 development history.
+
+## Link prefetch
+
+By default Glint fetches local HTML on keyboard focus or after 65 ms of
+hover. Set `configuration.prefetch` to `false` or `"off"` to disable it,
+or `viewport` to also fetch visible links. The default mode is `hover`.
+Data saving and slow 2G connections suppress speculative requests.

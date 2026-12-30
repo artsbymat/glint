@@ -1,7 +1,7 @@
 # Illustrative values for optional fields. Never merge these into a build.
 configuration:
   analytics: {provider: plausible, host: https://plausible.io}
-  prefetch: viewport
+  prefetch: hover
   drafts: {enabled: true, publish: false}
   links: {lazyLoad: true, openLinksInNewTab: true, externalLinkIcon: true}
   contentIndex: {rssLimit: 10, rssFeeds: [tags, folders]}

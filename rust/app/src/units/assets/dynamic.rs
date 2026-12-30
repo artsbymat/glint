@@ -1286,19 +1286,13 @@ pub(super) fn scripts(
     let mut renames: Vec<(String, String)> = Vec::new();
 
     if let Some(old_pf) = prefetch_file
-        && (!enable_spa || prefetch_mode.is_some_and(|m| m != "viewport"))
-        && let Some(pair) = patch_and_rehash_script(&mut *files, &old_pf, |mut updated| {
-            if !enable_spa {
-                updated =
-                    updated.replace("window.__quartzSpa = true;", "window.__quartzSpa = false;");
-            }
-            if let Some(mode) = prefetch_mode.filter(|m| *m != "viewport") {
-                updated = updated.replace(
-                    r#"window.__quartzPrefetchMode = "viewport";"#,
-                    &format!(r#"window.__quartzPrefetchMode = "{mode}";"#),
-                );
-            }
-            Ok(updated)
+        && let Some(pair) = patch_and_rehash_script(files, &old_pf, |_| {
+            Ok(include_str!("prefetch.js")
+                .replace(
+                    "__VIEWPORT__",
+                    &(prefetch_mode == Some("viewport")).to_string(),
+                )
+                .replace("__SPA__", &enable_spa.to_string()))
         })?
     {
         renames.push(pair);

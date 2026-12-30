@@ -553,7 +553,7 @@ fn dynamic_browser_assets() {
         .unwrap()
         .path();
     let pf_js = fs::read_to_string(pf_path).unwrap();
-    assert!(pf_js.contains("window.__glintSpa = false;"));
+    assert!(pf_js.contains("const spa = false"));
 
     fs::write(
         pack.join(manifest["named"]["index.css"].as_str().unwrap()),
