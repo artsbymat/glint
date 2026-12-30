@@ -1,11 +1,12 @@
-use super::assets::local::{load_plugin, validate};
+use super::assets::local::{LocalPlugin, validate};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::{
-    io::{self, Write},
+    io,
     path::{Component, Path, PathBuf},
-    process::{Command, Stdio},
 };
+
+mod node;
 
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -77,27 +78,19 @@ struct Plugin {
     order: f64,
     module: PathBuf,
     hooks: Vec<Hook>,
-    options: Value,
+    options: std::sync::Arc<Value>,
 }
 
 #[derive(Default)]
 pub(super) struct BuildHooks(Vec<Plugin>);
 
 impl BuildHooks {
-    pub(super) fn load(root: &Path, config: &Value) -> io::Result<Self> {
+    pub(super) fn load(root: &Path, local_plugins: &[LocalPlugin]) -> io::Result<Self> {
         let mut plugins = Vec::new();
-        for entry in config["plugins"].as_array().into_iter().flatten() {
-            let Some(name) = entry["source"]
-                .as_str()
-                .and_then(|source| source.strip_prefix("./plugins/"))
-            else {
-                continue;
-            };
-            if entry["enabled"] != true {
-                continue;
-            }
-            let (dir, mut manifest, options) = load_plugin(root, name, entry)?;
-            let settings = manifest["build"].take();
+        for local in local_plugins {
+            let name = local.name.as_str();
+            let dir = &local.dir;
+            let settings = &local.spec["build"];
             if settings.is_null() {
                 continue;
             }
@@ -107,8 +100,8 @@ impl BuildHooks {
                     format!("plugins/{name}/plugin.yaml build: {message}"),
                 )
             };
-            let settings: BuildManifest =
-                serde_json::from_value(settings).map_err(|error| invalid(&error.to_string()))?;
+            let settings: BuildManifest = BuildManifest::deserialize(settings)
+                .map_err(|error| invalid(&error.to_string()))?;
             if settings.api_version != 1 {
                 return Err(invalid("expected apiVersion: 1"));
             }
@@ -141,10 +134,10 @@ impl BuildHooks {
             }
             plugins.push(Plugin {
                 name: name.into(),
-                order: entry["order"].as_f64().unwrap_or(50.0),
+                order: local.order,
                 module: module.canonicalize()?,
                 hooks: settings.hooks,
-                options,
+                options: local.options.clone(),
             });
         }
         plugins.sort_by(|a, b| {
@@ -161,18 +154,23 @@ impl BuildHooks {
 
     fn apply(&self, hook: Hook, page: &HookPage<'_>, mut input: Value) -> io::Result<Value> {
         for plugin in self.0.iter().filter(|plugin| plugin.hooks.contains(&hook)) {
-            input = plugin.run(hook, page, input).map_err(|error| {
-                io::Error::new(
-                    error.kind(),
-                    format!(
-                        "Plugin {} hook {} failed for {} ({}): {error}",
-                        plugin.name,
-                        hook.name(),
-                        page.slug,
-                        page.relative_path,
-                    ),
-                )
-            })?;
+            input = node::run(&plugin.module, hook.name(), page, &plugin.options, input)
+                .and_then(|output| {
+                    hook.validate(&output)?;
+                    Ok(output)
+                })
+                .map_err(|error| {
+                    io::Error::new(
+                        error.kind(),
+                        format!(
+                            "Plugin {} hook {} failed for {} ({}): {error}",
+                            plugin.name,
+                            hook.name(),
+                            page.slug,
+                            page.relative_path,
+                        ),
+                    )
+                })?;
         }
         Ok(input)
     }
@@ -203,46 +201,5 @@ impl BuildHooks {
             Value::String(html) => Ok(html),
             _ => unreachable!("validated hook result"),
         }
-    }
-}
-
-impl Plugin {
-    fn run(&self, hook: Hook, page: &HookPage<'_>, input: Value) -> io::Result<Value> {
-        let request = serde_json::to_vec(&json!({
-            "hook": hook.name(), "page": page, "options": self.options, "input": input,
-        }))?;
-        let mut child = Command::new("node")
-            .arg("--input-type=commonjs")
-            .arg("-e")
-            .arg(include_str!("build_hooks.cjs"))
-            .arg("--")
-            .arg(&self.module)
-            .current_dir(self.module.parent().unwrap())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|error| {
-                io::Error::new(error.kind(), format!("could not start Node.js: {error}"))
-            })?;
-        // The runner reads the complete request before loading plugin code.
-        let sent = child.stdin.take().unwrap().write_all(&request);
-        let response = child.wait_with_output()?;
-        if !response.status.success() {
-            return Err(io::Error::other(format!(
-                "Node.js exited with {}: {}",
-                response.status,
-                String::from_utf8_lossy(&response.stderr).trim(),
-            )));
-        }
-        sent?;
-        let output = serde_json::from_slice(&response.stdout).map_err(|error| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("invalid hook JSON: {error}"),
-            )
-        })?;
-        hook.validate(&output)?;
-        Ok(output)
     }
 }

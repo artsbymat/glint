@@ -628,9 +628,48 @@ fn read_verified_pack_file(
     Ok(data)
 }
 
+// Preserve disabled entries for asset selection. The rendering pipeline
+// filters them out after resolving widget layouts and publication rules.
+pub(super) struct AssetInputs {
+    pub config: serde_json::Value,
+    pub plugins: Vec<local::LocalPlugin>,
+    theme: Option<PathBuf>,
+    pub config_hash: [u8; 32],
+}
+
+impl AssetInputs {
+    pub(super) fn resolve(
+        root: &Path,
+        raw: &[u8],
+        mut config: serde_json::Value,
+    ) -> io::Result<Self> {
+        let plugins = local::resolve_plugins(root, &config)?;
+        let theme = local::theme(root, &mut config)?;
+        Ok(Self {
+            config,
+            plugins,
+            theme,
+            config_hash: Sha256::digest(raw).into(),
+        })
+    }
+}
+
 pub fn emit_component_resources_portable(
     pack_dir: Option<&Path>,
     config_path: &Path,
+    overrides_dir: Option<&Path>,
+    output_dir: &Path,
+) -> io::Result<HashedResources> {
+    let root = config_path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    let raw = fs::read(config_path)?;
+    let inputs = AssetInputs::resolve(root, &raw, super::pipeline::parse_config(&raw)?)?;
+    emit_resolved_resources(pack_dir, root, &inputs, overrides_dir, output_dir)
+}
+
+pub(super) fn emit_resolved_resources(
+    pack_dir: Option<&Path>,
+    root: &Path,
+    inputs: &AssetInputs,
     overrides_dir: Option<&Path>,
     output_dir: &Path,
 ) -> io::Result<HashedResources> {
@@ -652,8 +691,7 @@ pub fn emit_component_resources_portable(
             read_verified_pack_file(pack_dir, rel, expected, false)?,
         );
     }
-    let raw = fs::read(config_path)?;
-    let changed = sha256_hex(&raw) != manifest.config_sha256;
+    let changed = hex::encode(inputs.config_hash) != manifest.config_sha256;
     let mut edited = false;
     let styles_path = overrides_dir
         .map(|o| o.join("styles"))
@@ -682,20 +720,16 @@ pub fn emit_component_resources_portable(
             });
         }
     }
-    let root = config_path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+
     let local = local::DIRS.iter().any(|name| root.join(name).is_dir());
     let mut extra = 0;
-    let mut config = super::pipeline::parse_config(&raw)?;
-    let glint = super::pipeline::glint_design(&config);
+    let config = &inputs.config;
+    let glint = super::pipeline::glint_design(config);
     let lightbox = config["configuration"]["assets"]["lightbox"] == true;
-    let extras = lightbox || dynamic::plugin_enabled(&config, "reading-order");
+    let extras = lightbox || dynamic::plugin_enabled(config, "reading-order");
     let customize = changed || edited || local || glint || extras;
-    let theme = if customize {
-        local::theme(root, &mut config)?
-    } else {
-        None
-    };
-    let font_fallbacks = font_fallbacks::Fallbacks::for_config(&config)?;
+    let theme = &inputs.theme;
+    let font_fallbacks = font_fallbacks::Fallbacks::for_config(config)?;
     if customize {
         let css = files
             .get_mut(&res.index_css)
@@ -705,22 +739,22 @@ pub fn emit_component_resources_portable(
         }
         *css = dynamic::stylesheet(
             std::str::from_utf8(css).map_err(io::Error::other)?,
-            &config,
+            config,
             if edited { styles_path.as_deref() } else { None },
             &font_fallbacks,
         )?
         .into_bytes();
         if changed || theme.is_some() {
-            dynamic::scripts(&mut files, &mut res, &config, &manifest)?;
-            dynamic::optional_assets(&mut files, &mut res, &config, &manifest, |rel| {
+            dynamic::scripts(&mut files, &mut res, config, &manifest)?;
+            dynamic::optional_assets(&mut files, &mut res, config, &manifest, |rel| {
                 let expected = manifest
                     .optional_files
                     .get(rel)
                     .ok_or(io::ErrorKind::InvalidData)?;
                 read_verified_pack_file(pack_dir, rel, expected, true)
             })?;
-            if font_origin(&config) == "selfHosted"
-                && let Some(url) = font_url(&config)
+            if font_origin(config) == "selfHosted"
+                && let Some(url) = font_url(config)
             {
                 let allow_download = config["configuration"]["theme"]["cdnCaching"] == false;
                 self_host_fonts(&url, allow_download, &mut files)?;
@@ -728,22 +762,11 @@ pub fn emit_component_resources_portable(
                     .push("static/fonts/glint-fonts.css".into());
             }
         }
-        if local
-            || glint
-            || extras
-            || config["plugins"].as_array().is_some_and(|plugins| {
-                plugins.iter().any(|p| {
-                    p["enabled"] == true
-                        && p["source"]
-                            .as_str()
-                            .is_some_and(|s| s.starts_with("./plugins/"))
-                })
-            })
-        {
-            local::apply(root, &config, theme.as_deref(), &manifest, &res, &mut files)?;
+        if local || glint || extras || !inputs.plugins.is_empty() {
+            local::apply(root, inputs, &manifest, &res, &mut files)?;
             extra = local::copy_public(root, theme.as_deref(), output_dir)?;
         }
-        if dynamic::plugin_enabled(&config, "short-permalinks") {
+        if dynamic::plugin_enabled(config, "short-permalinks") {
             dynamic::short_assets(&mut files, &res)?;
         }
     }
@@ -754,9 +777,9 @@ pub fn emit_component_resources_portable(
             let updated = if text.starts_with("@layer quartz-fonts{")
                 || text.starts_with("@layer glint-fonts{")
             {
-                Some(dynamic::fonts_layered_css(&config, &font_fallbacks)?)
+                Some(dynamic::fonts_layered_css(config, &font_fallbacks)?)
             } else if text.starts_with("h1,h2,h3,h4,h5,h6{font-family:") {
-                Some(dynamic::fonts_unlayered_css(&config, &font_fallbacks)?)
+                Some(dynamic::fonts_unlayered_css(config, &font_fallbacks)?)
             } else {
                 None
             };
@@ -790,13 +813,13 @@ pub fn emit_component_resources_portable(
             .ok_or(io::ErrorKind::InvalidData)?
             .extend_from_slice(include_bytes!("assets/mobile-toc.js"));
     }
-    if dynamic::plugin_enabled(&config, "canvas-page") {
+    if dynamic::plugin_enabled(config, "canvas-page") {
         files
             .get_mut(&res.component_css)
             .ok_or(io::ErrorKind::InvalidData)?
             .extend_from_slice(include_bytes!("assets/canvas-appearance.css"));
     }
-    if dynamic::plugin_enabled(&config, "obsidian-plugin-excalidraw") {
+    if dynamic::plugin_enabled(config, "obsidian-plugin-excalidraw") {
         dynamic::drawing_search(&mut files, &res)?;
         for (name, bytes) in super::embedded::DRAWING_FONTS {
             files.insert(format!("static/excalidraw/{name}"), bytes.to_vec());
@@ -821,7 +844,7 @@ pub fn emit_component_resources_portable(
                 .bytes(),
             );
     }
-    if dynamic::plugin_enabled(&config, "obsidian-flavored-markdown") {
+    if dynamic::plugin_enabled(config, "obsidian-flavored-markdown") {
         files
             .get_mut(&res.component_css)
             .ok_or(io::ErrorKind::InvalidData)?

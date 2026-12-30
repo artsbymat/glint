@@ -18,7 +18,7 @@ fn resolve(path: &Path, raw: &[u8]) -> io::Result<(Value, PipelineConfig)> {
         )
     })?;
     let mut entries = input["plugins"].clone();
-    let cfg = PipelineConfig::from_parsed(input, path, None, None, None, None)
+    let cfg = PipelineConfig::from_parsed(input, raw, path, None, None, None, None)
         .map_err(|_| io::Error::other("Cannot resolve project settings. Check the theme, plugin manifests and publication settings"))?;
     // The pipeline resolves widget layouts, then removes disabled entries.
     // Reinsert the resolved entries in their original sorted slots.

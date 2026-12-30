@@ -261,6 +261,32 @@ views:
     check();
     assert!(!host().contains("Updated canvas text"));
 
+    // A manifest edit affects both rendered widgets and browser modules.
+    let plugin = root.join("plugins/banner");
+    fs::create_dir_all(&plugin).unwrap();
+    fs::write(
+        plugin.join("widget.html"),
+        "<aside>{{options.message}}</aside>",
+    )
+    .unwrap();
+    fs::write(
+        plugin.join("script.js"),
+        "window.banner = pluginOptions.message;",
+    )
+    .unwrap();
+    fs::write(
+        &config,
+        format!("{raw}\n  - source: ./plugins/banner\n    enabled: true\n"),
+    )
+    .unwrap();
+    for message in ["Original banner", "Edited banner text"] {
+        fs::write(plugin.join("plugin.yaml"), format!(
+            "name: banner\noptions: {{message: {message}}}\nassets: {{scripts: [script.js]}}\nwidget:\n  template: widget.html\n  layout: {{position: left, priority: 10}}\n"
+        )).unwrap();
+        check();
+        assert!(host().contains(message));
+    }
+
     // Compare with the prior publication because encryption uses fresh salts.
     note(
         "locked.md",

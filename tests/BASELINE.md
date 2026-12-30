@@ -87,3 +87,20 @@ click to observing the destination heading, including Playwright polling.
 | 1440 | dark | 374,880 | 256,552 | 24.5 (20.8–32.0) |
 | 390 | light | 374,880 | 256,552 | 40.4 (28.5–41.7) |
 | 390 | dark | 374,880 | 256,552 | 30.0 (28.6–33.5) |
+
+## Phase 3 comparison
+
+Five release trials on the same 10,000-note tmpfs workload gave the following
+times. These cumulative measurements include phase 2 CLI changes. The workload
+uses built-ins only, so it checks general build cost without measuring the
+benefit of sharing local plugin manifests.
+
+| Build | Median seconds | Range | Change from phase 1 |
+| --- | ---: | ---: | ---: |
+| Cold | 3.527 | 3.376–3.589 | +3.0% |
+| Warm | 1.852 | 1.852–1.865 | +1.3% |
+| One edit | 1.857 | 1.840–1.880 | +1.9% |
+
+The release binary occupied 41,576,408 bytes. Cold peak memory was 272,332 KiB
+and output size remained 186,322,508 bytes. All three medians stayed within
+the provisional 5% budget.

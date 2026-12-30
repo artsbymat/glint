@@ -102,6 +102,13 @@ research for transformations, virtual pages and generated files. The first
 compatibility target is `preMarkdown`, `transformMarkdownAst` and
 `postMarkdown`.
 
+Resolve the project and enabled local manifests once per build. Keep disabled
+entries for asset selection. Widgets, browser modules and hooks share merged
+options, with project values taking precedence. Use the same configuration
+and manifest bytes for cache keys and retries. Resolve fresh inputs on the
+next watch rebuild. Hook dispatch owns ordering, result validation and error
+context. The Node runner owns subprocess execution and JSON transport.
+
 The host must enforce permissions. A manifest requests access and the project
 owner grants it. Deny filesystem and network access by default. Distinguish
 generated output from vault writes. Protect unpublished content, reject

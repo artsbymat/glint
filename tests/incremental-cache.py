@@ -173,6 +173,32 @@ def main():
         build(next_project, clean)
         same(output, clean)
 
+        project = run / "local-plugin"
+        plugin = project / "plugins" / "banner"
+        plugin.mkdir(parents=True)
+        (project / "content").mkdir()
+        (project / "content/index.md").write_text("Test note.\n")
+        (project / "glint.config.yaml").write_text(
+            "configuration: {}\nplugins:\n  ./plugins/banner: {title: Project}\n"
+        )
+        (plugin / "widget.html").write_text("<aside>{{options.title}} {{options.text}}</aside>")
+        (plugin / "script.js").write_text("window.banner = pluginOptions.text;")
+        output, clean, cache = project / "public", project / "clean", project / "cache"
+        for text in ["Original", "Replaced"]:
+            (plugin / "plugin.yaml").write_text(
+                f"name: banner\noptions: {{title: Default, text: {text}}}\n"
+                "widget:\n  template: widget.html\n  layout: {position: left, priority: 7}\n"
+                "assets: {scripts: [script.js]}\n"
+            )
+            build(project, output, cache)
+            build(project, clean)
+            same(output, clean)
+            assert f"Project {text}" in (output / "index.html").read_text()
+            scripts = list((output / "static/scripts").glob("plugin-banner-*.js"))
+            assert len(scripts) == 1 and text in scripts[0].read_text()
+            assert "Build cache hit" in build(project, output, cache)
+            same(output, clean)
+
         project = run / "drawings"
         content = project / "content"
         content.mkdir(parents=True)

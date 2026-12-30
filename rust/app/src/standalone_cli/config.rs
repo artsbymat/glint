@@ -194,7 +194,8 @@ fn check_fields(path: &str, actual: &Value, rule: &Value) -> io::Result<()> {
 }
 
 fn validate(path: &Path) -> io::Result<()> {
-    let parsed = parse_config(&std::fs::read(path)?)?;
+    let raw = std::fs::read(path)?;
+    let parsed = parse_config(&raw)?;
     let schema = schema()?;
     let fields = &schema["properties"];
     check_fields(
@@ -220,7 +221,7 @@ fn validate(path: &Path) -> io::Result<()> {
             check_fields(&format!("plugins.{name}"), options, option_rule)?;
         }
     }
-    let cfg = PipelineConfig::from_parsed(parsed, path, None, None, None, None)?;
+    let cfg = PipelineConfig::from_parsed(parsed, &raw, path, None, None, None, None)?;
     let warnings = validate_config_warnings(&cfg.raw_config, path.parent());
     if !warnings.is_empty() {
         return Err(io::Error::other(warnings.join("\n")));

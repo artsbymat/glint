@@ -51,7 +51,9 @@ fn inventory(root: &Path, rel: &Path, files: &mut Inventory) -> io::Result<()> {
         if kind.is_dir() {
             inventory(root, &path, files)?;
         } else if kind.is_file() {
-            files.insert(path, hash_file(&entry.path())?);
+            if let std::collections::btree_map::Entry::Vacant(slot) = files.entry(path) {
+                slot.insert(hash_file(&entry.path())?);
+            }
         } else {
             return Err(io::Error::other(
                 "Cache inventory contains a non-regular file",
@@ -61,11 +63,20 @@ fn inventory(root: &Path, rel: &Path, files: &mut Inventory) -> io::Result<()> {
     Ok(())
 }
 
-fn asset_inputs(path: Option<&Path>) -> io::Result<Option<Inventory>> {
+fn asset_inputs(path: Option<&Path>, manifests: &Inventory) -> io::Result<Option<Inventory>> {
     let Some(path) = path else { return Ok(None) };
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.is_dir() => {
-            let mut files = Inventory::new();
+            // Fingerprint the exact bytes used to resolve enabled plugins.
+            let mut files = manifests
+                .iter()
+                .filter_map(|(manifest, hash)| {
+                    manifest
+                        .strip_prefix(path)
+                        .ok()
+                        .map(|rel| (rel.to_owned(), *hash))
+                })
+                .collect();
             inventory(path, Path::new(""), &mut files)?;
             Ok(Some(files))
         }
@@ -80,7 +91,13 @@ fn asset_inputs(path: Option<&Path>) -> io::Result<Option<Inventory>> {
     }
 }
 
-fn build_key(spec: &ProjectSpec) -> io::Result<Hash> {
+fn build_key(spec: &ProjectSpec, cfg: &PipelineConfig) -> io::Result<Hash> {
+    let manifests = cfg
+        .asset_inputs
+        .plugins
+        .iter()
+        .map(|plugin| (plugin.dir.join("plugin.yaml"), plugin.manifest_hash))
+        .collect();
     let project = spec
         .config_path
         .parent()
@@ -98,7 +115,7 @@ fn build_key(spec: &ProjectSpec) -> io::Result<Hash> {
     ]
     .into_iter()
     .chain(local.iter().map(|p| Some(p.as_path())))
-    .map(asset_inputs)
+    .map(|path| asset_inputs(path, &manifests))
     .collect::<io::Result<Vec<_>>>()?;
     let timezone = std::env::var("TZ").ok();
     let footer_year = footer_year();
@@ -108,7 +125,7 @@ fn build_key(spec: &ProjectSpec) -> io::Result<Hash> {
         &(
             hash_file(&std::env::current_exe()?)?,
             std::env::consts::OS,
-            hash_file(&spec.config_path)?,
+            cfg.asset_inputs.config_hash,
             &spec.base_url_override,
             &spec.preview_base_path,
             spec.no_og,
@@ -208,6 +225,7 @@ fn validate_paths(spec: &ProjectSpec, root: &Path, output: &Path) -> io::Result<
 
 fn clean_build(
     spec: &ProjectSpec,
+    cfg: &mut PipelineConfig,
     output: &Path,
     report: impl Fn(&Path, &BuildStats, usize) -> io::Result<()>,
     reason: impl std::fmt::Display,
@@ -215,7 +233,7 @@ fn clean_build(
     println!("Build cache fallback: {reason}");
     let mut og = (!spec.no_og).then(|| OgCache::new(output));
     let stats = crate::progress::phases(|phase| {
-        build_with_phases(spec, output, None, phase, og.as_mut(), None)
+        build_resolved(spec, cfg, output, None, phase, og.as_mut(), None)
     })?;
     let mut files = HashSet::new();
     super::super::serve::collect(output, Path::new(""), &mut files)?;
@@ -225,6 +243,7 @@ fn clean_build(
 pub(crate) fn run(
     verbose: bool,
     spec: &ProjectSpec,
+    mut cfg: PipelineConfig,
     output: &Path,
     root: &Path,
     report: impl Fn(&Path, &BuildStats, usize) -> io::Result<()>,
@@ -235,27 +254,27 @@ pub(crate) fn run(
         fixed_now_ms: Some(now_ms),
         ..spec.clone()
     };
-    let cfg = PipelineConfig::load_for_build(
-        &spec.config_path,
-        spec.pack_dir.as_deref(),
-        spec.repo_root.as_deref(),
-        spec.base_url_override.as_ref(),
-        spec.preview_base_path.as_deref(),
-    )?;
     if !cfg.build_hooks.is_empty() {
         return clean_build(
             spec,
+            &mut cfg,
             output,
             report,
             "enabled Markdown hooks require a clean build",
         );
     }
     if cfg.multilingual.is_some() || spec.check_links {
-        return clean_build(spec, output, report, "configuration requires a clean build");
+        return clean_build(
+            spec,
+            &mut cfg,
+            output,
+            report,
+            "configuration requires a clean build",
+        );
     }
-    let build = match build_key(spec) {
+    let build = match build_key(spec, &cfg) {
         Ok(key) => key,
-        Err(err) => return clean_build(spec, output, report, err),
+        Err(err) => return clean_build(spec, &mut cfg, output, report, err),
     };
     fs::create_dir_all(root)?;
     let root = root.canonicalize()?;
@@ -329,15 +348,23 @@ pub(crate) fn run(
 
     let mut og = (!spec.no_og).then(|| OgCache::new(output));
     let result = crate::progress::phases(|phase| {
-        let result = build_with_phases(spec, &stage, None, phase, og.as_mut(), Some(&mut state))
-            .and_then(|stats| {
-                for rel in &state.keep {
-                    if !stage.join(rel).is_file() {
-                        copy_file(&previous_site, &stage, rel)?;
-                    }
+        let result = build_resolved(
+            spec,
+            &mut cfg,
+            &stage,
+            None,
+            phase,
+            og.as_mut(),
+            Some(&mut state),
+        )
+        .and_then(|stats| {
+            for rel in &state.keep {
+                if !stage.join(rel).is_file() {
+                    copy_file(&previous_site, &stage, rel)?;
                 }
-                Ok(stats)
-            });
+            }
+            Ok(stats)
+        });
         if let Err(err) = &result
             && restored
             && !clean_build_required(err)
@@ -346,7 +373,15 @@ pub(crate) fn run(
             state = Preview::new(&previous_site);
             state.persistent = true;
             state.changes.files = Some(files);
-            build_with_phases(spec, &stage, None, phase, og.as_mut(), Some(&mut state))
+            build_resolved(
+                spec,
+                &mut cfg,
+                &stage,
+                None,
+                phase,
+                og.as_mut(),
+                Some(&mut state),
+            )
         } else {
             result
         }
@@ -354,7 +389,7 @@ pub(crate) fn run(
     if let Err(err) = &result
         && clean_build_required(err)
     {
-        return clean_build(spec, output, report, err);
+        return clean_build(spec, &mut cfg, output, report, err);
     }
     let stats = result?;
     if verbose || !crate::terminal::out() {

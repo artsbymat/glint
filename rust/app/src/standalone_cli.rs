@@ -2,7 +2,7 @@ use crate::terminal as ui;
 use crate::units::{
     embedded,
     pipeline::PipelineConfig,
-    pipeline_emit::{OgCache, Preview, ProjectSpec, build_with_phases},
+    pipeline_emit::{OgCache, Preview, ProjectSpec, build_resolved, resolve_build},
     serve,
 };
 use clap::{Arg, ArgAction, ArgMatches, Command, ValueHint, value_parser};
@@ -404,14 +404,16 @@ pub fn run_build(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
     let verbose = m.get_flag("verbose");
     let strict_links = m.get_flag("strict-links");
     let watching = m.get_flag("serve") || m.get_flag("watch");
-    if let Ok(cfg) = PipelineConfig::load_from(&spec.config_path, None, None) {
+    let resolve = || -> io::Result<PipelineConfig> {
+        let cfg = resolve_build(&spec)?;
         for warning in crate::units::pipeline::validate_config_warnings(
             &cfg.raw_config,
             spec.config_path.parent(),
         ) {
             ui::warning(warning);
         }
-    }
+        Ok(cfg)
+    };
     let human = ui::out();
     let report = |out: &Path, stats: &crate::units::pipeline_emit::BuildStats, count: usize| {
         if human {
@@ -482,7 +484,14 @@ pub fn run_build(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
     if let Some(path) = m.get_one::<String>("cache-dir") {
         let path = absolutize(cwd, path);
         return crate::progress::timed(false, || {
-            crate::units::pipeline_emit::cache::run(verbose, &spec, &output, &path, report)
+            crate::units::pipeline_emit::cache::run(
+                verbose,
+                &spec,
+                resolve()?,
+                &output,
+                &path,
+                report,
+            )
         });
     }
     let mut cache = (!spec.no_og).then(|| OgCache::new(&output));
@@ -492,9 +501,11 @@ pub fn run_build(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
             state.begin(changes);
         }
         let stats = crate::progress::phases(|phase| {
+            let mut cfg = resolve()?;
             let incremental = session.as_ref().is_some_and(|s| s.resources.is_some());
-            let result = build_with_phases(
+            let result = build_resolved(
                 &spec,
+                &mut cfg,
                 out,
                 reload_script.clone(),
                 phase,
@@ -505,8 +516,9 @@ pub fn run_build(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
                 // The published article may have disappeared or changed outside the watcher.
                 session = Some(Preview::new(&output));
                 cache = Some(OgCache::new(&output));
-                build_with_phases(
+                build_resolved(
                     &spec,
+                    &mut cfg,
                     out,
                     reload_script,
                     phase,

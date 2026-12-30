@@ -14,8 +14,8 @@ mod short;
 mod standalone;
 mod translations;
 use super::assets::{
-    emit_component_resources_portable, emit_content_assets, emit_favicon_portable,
-    emit_pele_assets_portable, emit_static_with_defaults,
+    emit_content_assets, emit_favicon_portable, emit_pele_assets_portable, emit_resolved_resources,
+    emit_static_with_defaults,
 };
 use super::bases_render::{
     BasesFileRecord, BasesRenderContext, parse_bases_yaml, render_bases_inline_html,
@@ -2613,8 +2613,39 @@ fn resolve_now_ms() -> i64 {
         })
 }
 
+pub(crate) fn resolve_build(spec: &ProjectSpec) -> io::Result<PipelineConfig> {
+    PipelineConfig::load_for_build(
+        &spec.config_path,
+        spec.pack_dir.as_deref(),
+        spec.repo_root.as_deref(),
+        spec.base_url_override.as_ref(),
+        spec.preview_base_path.as_deref(),
+    )
+}
+
 pub(crate) fn build_with_phases(
     spec: &ProjectSpec,
+    output_dir: &Path,
+    reload_script: Option<String>,
+    phase: &dyn Fn(&'static str),
+    cache: Option<&mut OgCache>,
+    session: Option<&mut Preview>,
+) -> io::Result<BuildStats> {
+    let mut cfg = resolve_build(spec)?;
+    build_resolved(
+        spec,
+        &mut cfg,
+        output_dir,
+        reload_script,
+        phase,
+        cache,
+        session,
+    )
+}
+
+pub(crate) fn build_resolved(
+    spec: &ProjectSpec,
+    cfg: &mut PipelineConfig,
     output_dir: &Path,
     reload_script: Option<String>,
     phase: &dyn Fn(&'static str),
@@ -2626,14 +2657,8 @@ pub(crate) fn build_with_phases(
     let jobs = spec
         .jobs
         .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get().min(4)));
-    let mut cfg = PipelineConfig::load_for_build(
-        &spec.config_path,
-        spec.pack_dir.as_deref(),
-        spec.repo_root.as_deref(),
-        spec.base_url_override.as_ref(),
-        spec.preview_base_path.as_deref(),
-    )?;
-    let drawing_opts = excalidraw::options(&cfg)?;
+    cfg.encrypted_toc = false;
+    let drawing_opts = excalidraw::options(cfg)?;
     cfg.reload_script = reload_script;
     if cfg.multilingual.is_some() {
         // Build each preview into a clean staging directory. Translation groups
@@ -2719,9 +2744,10 @@ pub(crate) fn build_with_phases(
             )?;
             emitted_count += 1;
         }
-        cfg.resources = emit_component_resources_portable(
+        cfg.resources = emit_resolved_resources(
             spec.pack_dir.as_deref(),
-            &spec.config_path,
+            project,
+            &cfg.asset_inputs,
             spec.overrides_dir.as_deref(),
             output_dir,
         )?;
@@ -2942,18 +2968,18 @@ pub(crate) fn build_with_phases(
     }
     drop(md_files);
     drop(git_cache);
-    let short_links = short::assign(&cfg, &mut parsed_metas)?;
+    let short_links = short::assign(cfg, &mut parsed_metas)?;
     let mut graph: SlugGraph =
         build_slug_graph_with_languages(&all_files, &mut parsed_metas, cfg.multilingual.as_ref())?;
     graph.image_variants = image_variants;
     let parsed_markdown = parsed_metas.len();
 
     // Apply publication filters before transforming Markdown.
-    let mut encryption = encrypted::Encryption::load(&cfg)?;
+    let mut encryption = encrypted::Encryption::load(cfg)?;
     let mut kept_metas = Vec::new();
     let mut removed: HashMap<String, String> = HashMap::new();
     for mut meta in parsed_metas {
-        if let Some(reason) = excluded_by(&cfg, &meta.frontmatter, &meta.relative_path, &[])? {
+        if let Some(reason) = excluded_by(cfg, &meta.frontmatter, &meta.relative_path, &[])? {
             removed.insert(meta.slug.clone(), reason.into());
             continue;
         }
@@ -2964,7 +2990,7 @@ pub(crate) fn build_with_phases(
     }
 
     if let Some(enc) = &encryption {
-        enc.add_title_fallbacks(&mut graph, &kept_metas, &cfg);
+        enc.add_title_fallbacks(&mut graph, &kept_metas, cfg);
     }
     if let Some(settings) = &cfg.multilingual {
         let mut language_links = LanguageLinks::default();
@@ -2991,7 +3017,7 @@ pub(crate) fn build_with_phases(
             );
             let tags = notes
                 .iter()
-                .filter(|doc| !unlisted(&cfg, &doc.frontmatter))
+                .filter(|doc| !unlisted(cfg, &doc.frontmatter))
                 .flat_map(|doc| {
                     doc.frontmatter
                         .get("tags")
@@ -3008,7 +3034,7 @@ pub(crate) fn build_with_phases(
     }
     let known_tags: HashSet<String> = kept_metas
         .iter()
-        .filter(|d| !unlisted(&cfg, &d.frontmatter))
+        .filter(|d| !unlisted(cfg, &d.frontmatter))
         .flat_map(|d| {
             d.frontmatter
                 .get("tags")
@@ -3040,7 +3066,7 @@ pub(crate) fn build_with_phases(
             excalidraw::Catalog::new(
                 opts,
                 content_dir,
-                &cfg,
+                cfg,
                 &all_files,
                 &mut kept_metas,
                 encryption.as_ref(),
@@ -3083,7 +3109,7 @@ pub(crate) fn build_with_phases(
             let page = HookPage {
                 slug: &meta.slug,
                 relative_path: &meta.relative_path,
-                page_type: markdown_page_type(&cfg, &meta.slug),
+                page_type: markdown_page_type(cfg, &meta.slug),
                 frontmatter: &meta.frontmatter,
             };
             let protected = encryption
@@ -3094,7 +3120,7 @@ pub(crate) fn build_with_phases(
             // Listed posts contribute their inline tags to the generated tag pages.
             let listed = match protected {
                 Some(enc) => !enc.is_unlisted(&meta.frontmatter)?,
-                None => !unlisted(&cfg, &meta.frontmatter),
+                None => !unlisted(cfg, &meta.frontmatter),
             };
             let tr = transform_markdown_document_with_options(
                 &meta,
@@ -3112,7 +3138,7 @@ pub(crate) fn build_with_phases(
             } else {
                 Vec::new()
             };
-            let unlisted = unlisted(&cfg, &tr.frontmatter);
+            let unlisted = unlisted(cfg, &tr.frontmatter);
             let size_bytes = fs::metadata(&meta.file_path).ok().map(|m| m.len());
             let mut raw_props = meta.raw_frontmatter;
             if let Some(nt) = &meta.bases_note_tags {
@@ -3168,7 +3194,7 @@ pub(crate) fn build_with_phases(
             }
             catalog.note(doc, &tree.0);
         }
-        catalog.canvases(content_dir, &all_files, &cfg, &protected)?;
+        catalog.canvases(content_dir, &all_files, cfg, &protected)?;
     }
     for (mut doc, redirect, tree, urls, names) in transformed {
         if let Some(catalog) = &drawings {
@@ -3206,7 +3232,7 @@ pub(crate) fn build_with_phases(
         base_refs,
         content_dir,
         &all_files,
-        &cfg,
+        cfg,
         &mut docs,
         &graph,
         &known_tags,
@@ -3229,7 +3255,7 @@ pub(crate) fn build_with_phases(
         &cfg.locale,
         now_ms,
         session.as_deref(),
-        Some(&cfg),
+        Some(cfg),
     )?;
     let live: HashSet<String> = docs.iter().map(|d| d.slug.clone()).collect();
     // Markdown documents precede standalone and virtual pages in the original input order.
@@ -3337,7 +3363,7 @@ pub(crate) fn build_with_phases(
     }
     let (broken_links, private_links) = match link_check {
         Some(mut check) => {
-            reading_order::check(&mut check, &docs, &cfg)?;
+            reading_order::check(&mut check, &docs, cfg)?;
             let mut files: HashSet<String> = graph.image_variants.values().cloned().collect();
             for rel in all_files.iter().filter(|rel| {
                 ![".md", ".canvas", ".base"]
@@ -3366,7 +3392,7 @@ pub(crate) fn build_with_phases(
         content_dir,
         &all_files,
         drawings.as_ref(),
-        &cfg,
+        cfg,
         &mut docs,
         &graph.all_slugs,
         &base_pages,
@@ -3404,7 +3430,7 @@ pub(crate) fn build_with_phases(
                     .relative_path
                     .as_deref()
                     .ok_or(io::ErrorKind::InvalidData)?,
-                page_type: markdown_page_type(&cfg, &doc.slug),
+                page_type: markdown_page_type(cfg, &doc.slug),
                 frontmatter: &doc.frontmatter,
             };
             doc.body_html = cfg
@@ -3416,7 +3442,7 @@ pub(crate) fn build_with_phases(
     if cfg.plugin_options("tag-page").is_some() {
         for d in docs.iter_mut().filter(|d| {
             !d.is_folder_or_tag_virtual
-                && ListingScope::new(Some(&cfg), &d.slug, &cfg.locale)
+                && ListingScope::new(Some(cfg), &d.slug, &cfg.locale)
                     .local_slug(&d.slug)
                     .starts_with("tags/")
                 && !d.encrypted
@@ -3430,7 +3456,7 @@ pub(crate) fn build_with_phases(
             }
         }
         for i in 0..docs.len() {
-            let scope = ListingScope::new(Some(&cfg), &docs[i].slug, &cfg.locale);
+            let scope = ListingScope::new(Some(cfg), &docs[i].slug, &cfg.locale);
             if docs[i].is_folder_or_tag_virtual
                 && matches!(scope.local_slug(&docs[i].slug), "tags" | "tags/index")
             {
@@ -3449,9 +3475,9 @@ pub(crate) fn build_with_phases(
     phase("Rendering HTML");
     // 4. Emit HTML pages + 404.html
     debug_assert!(docs.iter().all(|d| d.hast.is_none()));
-    let mut index = RenderIndex::new(&docs, Some(&cfg));
-    index.translations = Translations::new(&docs, &cfg, &index.listings)?;
-    index.reading_order = reading_order::load(&docs, &cfg)?;
+    let mut index = RenderIndex::new(&docs, Some(cfg));
+    index.translations = Translations::new(&docs, cfg, &index.listings)?;
+    index.reading_order = reading_order::load(&docs, cfg)?;
     // Preserve last-write order when two pages claim the same destination.
     let unique_slugs = docs
         .iter()
@@ -3504,9 +3530,9 @@ pub(crate) fn build_with_phases(
                 return Ok(None);
             }
             if let Some(state) = session.as_deref() {
-                return state.render(idx, doc, &index, &cfg, &all_files, output_dir);
+                return state.render(idx, doc, &index, cfg, &all_files, output_dir);
             }
-            let html = render_site_doc_html(&cfg, doc, &index, &all_files, idx)?;
+            let html = render_site_doc_html(cfg, doc, &index, &all_files, idx)?;
             write_slug_file(output_dir, &format!("{}.html", doc.slug), html.as_bytes())?;
             Ok(None)
         },
@@ -3750,7 +3776,7 @@ pub(crate) fn build_with_phases(
             entry.shift_remove("richContent");
         }
     }
-    emitted_count += feeds::emit(&cfg, &docs, &index_rows, output_dir)?;
+    emitted_count += feeds::emit(cfg, &docs, &index_rows, output_dir)?;
     let page_index = call_json(publish(
         json!(["json", {"baseUrl": cfg.base_url, "rows": index_rows}]).to_string(),
     ))?;

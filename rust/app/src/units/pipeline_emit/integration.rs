@@ -1368,3 +1368,79 @@ fn reading_order_nav_rejects_unclear_lists() {
         build(false).unwrap();
     }
 }
+
+#[test]
+fn plugin_consumers_share_one_build_snapshot() {
+    let temp = Temp::new("plugin-snapshot");
+    let mut spec = fixture_spec(&repo(), &temp.0.join("content"));
+    spec.config_path = temp.0.join("glint.config.yaml");
+    spec.no_og = true;
+    spec.overrides_dir = None;
+    let dir = temp.0.join("plugins/banner");
+    fs::create_dir_all(&dir).unwrap();
+    let manifest = dir.join("plugin.yaml");
+    let configure = |message: &str, prefix: &str| {
+        fs::write(&spec.config_path, format!("configuration: {{}}\nplugins:\n  ./plugins/banner: {{message: {message}}}\n  ./plugins/missing: false\n")).unwrap();
+        fs::write(
+            &manifest,
+            format!(
+                r#"name: banner
+options: {{prefix: {prefix}, message: overridden}}
+assets: {{scripts: [browser.js]}}
+widget:
+  template: banner.html
+  layout: {{position: left, priority: 7}}
+build:
+  apiVersion: 1
+  module: hook.mjs
+  hooks: [preMarkdown]
+"#
+            ),
+        )
+        .unwrap();
+    };
+    fs::write(
+        dir.join("banner.html"),
+        "<aside>Widget {{options.prefix}} {{options.message}}</aside>",
+    )
+    .unwrap();
+    fs::write(dir.join("browser.js"), "window.banner = pluginOptions;").unwrap();
+    fs::write(dir.join("hook.mjs"), "export function preMarkdown(text, {options}) { return text + ' Hook ' + options.prefix + ' ' + options.message; }").unwrap();
+    fs::write(spec.content_dir.join("index.md"), "Example").unwrap();
+    let output = temp.0.join("public");
+    let verify = |prefix: &str, message: &str| {
+        let html = fs::read_to_string(output.join("index.html")).unwrap();
+        assert!(html.contains(&format!("Widget {prefix} {message}")));
+        assert!(html.contains(&format!("Hook {prefix} {message}")));
+        let script = fs::read_dir(output.join("static/scripts"))
+            .unwrap()
+            .flatten()
+            .find(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("plugin-banner-")
+            })
+            .unwrap();
+        let script = fs::read_to_string(script.path()).unwrap();
+        assert!(
+            script.contains(prefix) && script.contains(message) && !script.contains("overridden")
+        );
+    };
+    configure("First", "Original");
+    build_with_phases(
+        &spec,
+        &output,
+        None,
+        &|phase| {
+            if phase == "Preparing assets" {
+                configure("Second", "Updated");
+            }
+        },
+        None,
+        None,
+    )
+    .unwrap();
+    verify("Original", "First");
+    build_project_end_to_end(&spec, &output, None).unwrap();
+    verify("Updated", "Second");
+}

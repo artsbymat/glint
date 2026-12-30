@@ -278,12 +278,13 @@ struct Styles {
 
 pub(super) fn apply(
     root: &Path,
-    cfg: &Value,
-    theme: Option<&Path>,
+    inputs: &super::AssetInputs,
     manifest: &AssetsPackManifest,
     res: &HashedResources,
     files: &mut Files,
 ) -> io::Result<()> {
+    let cfg = &inputs.config;
+    let theme = inputs.theme.as_deref();
     let glint = super::super::pipeline::glint_design(cfg);
     let mut css = String::new();
     let mut scripts = String::new();
@@ -341,7 +342,7 @@ pub(super) fn apply(
         css.push_str(glint_default("assets/styles/reading-order.css").unwrap());
     }
     let (mut post, extras) = components(root, cfg, manifest, res, files, &mut scripts)?;
-    plugins(root, cfg, files, &mut css, &mut scripts)?;
+    plugins(root, &inputs.plugins, files, &mut css, &mut scripts)?;
     if let Some(dir) = theme {
         for path in [
             dir.join("style.scss"),
@@ -562,31 +563,56 @@ fn components(
     Ok((post, extras))
 }
 
-fn plugins(
-    root: &Path,
-    cfg: &Value,
-    files: &mut Files,
-    css: &mut String,
-    scripts: &mut String,
-) -> io::Result<()> {
-    for plugin in cfg["plugins"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|p| p["enabled"] == true)
-    {
-        let Some(name) = plugin["source"]
+pub(crate) struct LocalPlugin {
+    pub index: usize,
+    pub name: String,
+    pub dir: PathBuf,
+    pub spec: Value,
+    pub options: std::sync::Arc<Value>,
+    pub manifest_hash: [u8; 32],
+    pub order: f64,
+}
+
+pub(super) fn resolve_plugins(root: &Path, cfg: &Value) -> io::Result<Vec<LocalPlugin>> {
+    let mut plugins = Vec::new();
+    for (index, entry) in cfg["plugins"].as_array().into_iter().flatten().enumerate() {
+        if entry["enabled"] != true {
+            continue;
+        }
+        let Some(name) = entry["source"]
             .as_str()
             .and_then(|s| s.strip_prefix("./plugins/"))
         else {
             continue;
         };
-        let (dir, mut spec, options) = load_plugin(root, name, plugin)?;
+        let plugin = load_plugin(root, name, index, entry).map_err(|error| {
+            io::Error::new(error.kind(), format!("plugins/{name}/plugin.yaml: {error}"))
+        })?;
+        plugins.push(plugin);
+    }
+    Ok(plugins)
+}
+
+fn plugins(
+    root: &Path,
+    plugins: &[LocalPlugin],
+    files: &mut Files,
+    css: &mut String,
+    scripts: &mut String,
+) -> io::Result<()> {
+    for LocalPlugin {
+        name,
+        dir,
+        spec,
+        options,
+        ..
+    } in plugins
+    {
         for kind in ["styles", "scripts"] {
             if spec["assets"][kind].is_null() {
                 continue;
             }
-            let paths: Vec<String> = serde_json::from_value(spec["assets"][kind].take())?;
+            let paths: Vec<String> = serde_json::from_value(spec["assets"][kind].clone())?;
             for (i, rel) in paths.iter().enumerate() {
                 if rel.contains('\\')
                     || rel
@@ -597,7 +623,7 @@ fn plugins(
                 }
                 let path = dir.join(rel);
                 validate(root, &path)?;
-                if !path.starts_with(&dir) || Path::new(rel).is_absolute() {
+                if !path.starts_with(dir) || Path::new(rel).is_absolute() {
                     return Err(io::ErrorKind::InvalidInput.into());
                 }
                 match (kind, path.extension().and_then(|e| e.to_str())) {
@@ -618,11 +644,7 @@ fn plugins(
     Ok(())
 }
 
-pub(crate) fn load_plugin(
-    root: &Path,
-    name: &str,
-    plugin: &Value,
-) -> io::Result<(PathBuf, Value, Value)> {
+fn load_plugin(root: &Path, name: &str, index: usize, plugin: &Value) -> io::Result<LocalPlugin> {
     check_name(name)?;
     let dir = root.join("plugins").join(name);
     let path = dir.join("plugin.yaml");
@@ -633,7 +655,9 @@ pub(crate) fn load_plugin(
             format!("Local plugin not found: plugins/{name}/plugin.yaml"),
         ));
     }
-    let mut spec = yaml(&path)?;
+    let bytes = fs::read(&path)?;
+    let mut spec: Value =
+        serde_yaml::from_slice(&bytes).map_err(|_| io::Error::other("Invalid local asset YAML"))?;
     if !spec["assets"].is_object()
         && !(spec["assets"].is_null() && (spec["widget"].is_object() || spec["build"].is_object()))
     {
@@ -655,7 +679,15 @@ pub(crate) fn load_plugin(
     if !plugin["options"].is_null() {
         merge(&mut options, plugin["options"].clone());
     }
-    Ok((dir, spec, options))
+    Ok(LocalPlugin {
+        index,
+        name: name.into(),
+        dir,
+        spec,
+        manifest_hash: Sha256::digest(&bytes).into(),
+        options: options.into(),
+        order: plugin["order"].as_f64().unwrap_or(50.0),
+    })
 }
 
 pub(crate) fn og_path(root: &Path, cfg: &Value) -> io::Result<PathBuf> {

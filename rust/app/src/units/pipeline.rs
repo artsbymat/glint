@@ -25,6 +25,7 @@ pub struct FooterConfig {
 
 pub struct PipelineConfig {
     pub raw_config: Value,
+    pub(super) asset_inputs: super::assets::AssetInputs,
     pub(super) build_hooks: super::build_hooks::BuildHooks,
     pub(super) markup: super::markup::Markup,
     pub(super) note_properties: super::pipeline_emit::properties::PropertyOptions,
@@ -344,9 +345,10 @@ impl PipelineConfig {
         base_url_override: Option<&(String, &'static str)>,
         preview_base_path: Option<&str>,
     ) -> io::Result<Self> {
-        let config = parse_config(&std::fs::read(config_path)?)?;
+        let raw = std::fs::read(config_path)?;
         Self::from_parsed(
-            config,
+            parse_config(&raw)?,
+            &raw,
             config_path,
             pack_dir,
             repo_root,
@@ -356,7 +358,8 @@ impl PipelineConfig {
     }
 
     pub(crate) fn from_parsed(
-        mut config: Value,
+        config: Value,
+        raw: &[u8],
         config_path: &Path,
         pack_dir: Option<&Path>,
         repo_root: Option<&Path>,
@@ -377,8 +380,10 @@ impl PipelineConfig {
             }
         }
         let root = config_path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-        let markup = super::markup::Markup::load(root, &mut config)?;
-        let build_hooks = super::build_hooks::BuildHooks::load(root, &config)?;
+        let asset_inputs = super::assets::AssetInputs::resolve(root, raw, config)?;
+        let mut config = asset_inputs.config.clone();
+        let markup = super::markup::Markup::load(root, &mut config, &asset_inputs.plugins)?;
+        let build_hooks = super::build_hooks::BuildHooks::load(root, &asset_inputs.plugins)?;
         super::page_layout::validate(&config)?;
         let configured = &config["configuration"]["baseUrl"];
         let (base_url, source) = match base_url_override {
@@ -413,10 +418,6 @@ impl PipelineConfig {
         if base_url_override.is_some() {
             config["configuration"]["baseUrl"] = json!(base_url);
         }
-        super::assets::local::theme(
-            config_path.parent().ok_or(io::ErrorKind::InvalidInput)?,
-            &mut config,
-        )?;
         // Quartz absorbs the legacy remove-draft entry before disabled plugins are dropped.
         let drafts = &config["configuration"]["drafts"];
         let legacy = config["plugins"].as_array().and_then(|entries| {
@@ -517,6 +518,7 @@ impl PipelineConfig {
             generate_og: og_plugin.is_some(),
             og_webp_preset,
             raw_config: config,
+            asset_inputs,
             markup,
             build_hooks,
             resources,

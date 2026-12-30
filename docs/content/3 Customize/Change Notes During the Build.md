@@ -59,6 +59,25 @@ Build the site and open Kyoto. The box is there, and nothing changed in `Kyoto.m
 
 ![[hook-planned-stay.webp]]
 
+## Override a plugin setting
+
+Replace the switch above with a mapping to change the label for this site.
+
+```yaml title="glint.config.yaml"
+plugins:
+  ./plugins/days:
+    label: Time in town
+```
+
+Glint combines the defaults in `plugin.yaml` with your project settings once
+per build. A plugin's hooks, widget and browser scripts share those settings.
+Keep secrets out of plugin options because Glint includes them in any browser
+script the plugin supplies.
+
+Saving the manifest during a watched build applies the change on the next
+rebuild. When Markdown hooks are enabled, Glint runs a clean build even
+with `--cache-dir`. A hook can read files outside the inputs Glint tracks.
+
 ## Which hook to use
 
 Start with `preMarkdown`. You work with plain text, and readers can find what you add with search. Use `transformMarkdownAst` when you need to handle headings or links one by one. Use `postMarkdown` for HTML that search and the outline can ignore.
