@@ -53,16 +53,17 @@ inputs with their replacement paths. Keep SCSS highlighting in code samples.
 
 ## Configuration
 
-**Q13, Q21, Q24–Q26.** Generate a complete, commented English configuration
-by default. Include every built-in plugin, even disabled ones, and every
+**Q13, Q21, Q24–Q26.** Generate minimal configuration by default. The full
+English template includes comments, every built-in plugin (even disabled ones) and every
 public option. Comment out examples for optional values without a default.
 Keep minimal input valid. For the same project, both generated forms must
 resolve to identical behavior, including publication filters.
 
 | Planned command | Result |
 | --- | --- |
-| `glint create` | Full editable configuration |
-| `glint create --minimal` | Only essential project settings |
+| `glint create` | Only essential project settings |
+| `glint create --full` | Complete commented configuration |
+| `glint config migrate --dry-run` | Preview migration effects without writing files |
 | `glint config show` | Effective project configuration |
 | `glint config validate` | Diagnostics and a failing exit status on errors |
 | `glint config defaults` | Complete default configuration |
@@ -96,8 +97,8 @@ another enabled feature needs them.
 
 **Q14.1–Q14.5, Q32.** Keep one `plugin.yaml` per plugin. Styles, browser
 scripts and build modules are optional. Keep existing Node hooks working
-during the transition. A future embedded WebAssembly runtime and Rust SDK
-will support transformations, virtual pages and generated files. The first
+during the transition. An embedded WebAssembly runtime and Rust SDK are optional
+research for transformations, virtual pages and generated files. The first
 compatibility target is `preMarkdown`, `transformMarkdownAst` and
 `postMarkdown`.
 
