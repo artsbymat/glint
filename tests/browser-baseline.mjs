@@ -29,6 +29,8 @@ try {
           const bytes = (list) => list.reduce((sum, entry) => sum + entry.transferSize, 0);
           return {
             total: bytes(entries),
+            css: bytes(entries.filter((entry) => new URL(entry.name).pathname.endsWith(".css"))),
+            duplicates: entries.length - new Set(entries.map(entry => entry.name)).size,
             js: bytes(entries.filter((entry) => new URL(entry.name).pathname.endsWith(".js"))),
           };
         });

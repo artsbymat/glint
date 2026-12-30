@@ -104,3 +104,22 @@ benefit of sharing local plugin manifests.
 The release binary occupied 41,576,408 bytes. Cold peak memory was 272,332 KiB
 and output size remained 186,322,508 bytes. All three medians stayed within
 the provisional 5% budget.
+
+## Phase 4a audit at b8609e0
+
+Repeating the browser procedure before edits gave 374,880 bytes total,
+256,552 JS and 76,396 CSS in every trial. No resource URL repeated before
+network idle. Median click times were 32.4 and 27.0 ms on desktop and
+34.5 and 30.7 ms on mobile (light then dark).
+
+The postscript imports search (108,048 source bytes) and graph (23,792)
+before SPA startup even when untouched. Search binds initialization to
+both nav and render. Graph starts immediately, resets on prenav and replaces
+document handlers but binds buttons again on render. Inspect repeated
+renders separately from initial network counts. Analytics is absent.
+Excalidraw runtime files are conditional on plugin enablement, while its
+bootstrap and CSS join shared bundles when enabled. Diagram toolbar handling
+is present even without a diagram. Viewport prefetch scans all anchors and
+reads the index. Its two-request limit and data-saving check do not cover
+focus, hover or pointerdown. Per-feature CPU times, viewer transitions and
+disabled CSS isolation still need separate verification.
