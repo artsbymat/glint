@@ -16,13 +16,14 @@ const put = async (path, text) => {
 const build = () => execFileSync(binary, ["build", "--no-og"], {cwd: root})
 try {
   await cp(new URL("../fixtures/layout-and-spa", import.meta.url), join(root, "content"), {recursive:true})
-  await put("glint.config.yaml", "configuration: {theme: {name: default, fontOrigin: local}}\nplugins: {search: true}\n")
+  await put("content/notes/example.md", "---\ntitle: Example note\npublish: true\ndate: 2025-01-01\ntags: [layout]\n---\n")
+  await put("glint.config.yaml", "configuration: {theme: {name: default, fontOrigin: local}}\nplugins: {search: true, tag-list: false}\n")
   build()
   const {origin, close} = await serve(join(root, "public"))
   try {
     for (const customized of [false, true]) {
       if (customized) {
-        await put("glint.config.yaml", "configuration: {theme: {name: evening, fontOrigin: local}}\nplugins: {search: true, ./plugins/banner: true}\n")
+        await put("glint.config.yaml", "configuration: {theme: {name: evening, fontOrigin: local}}\nplugins: {search: true, tag-list: true, ./plugins/banner: true}\n")
         await put("themes/evening/theme.yaml", "name: evening\n")
         await put("themes/evening/style.css", ".search{--theme:yes;--order:theme;--priority:theme!important}")
         await put("plugins/banner/plugin.yaml", "name: banner\nversion: 1.0.0\nassets: {styles: [style.css]}\n")
@@ -57,6 +58,23 @@ try {
             document.documentElement.scrollWidth - innerWidth,
           ])
           assert.deepEqual(layout, [width <= 800 ? 1 : width <= 1200 ? 2 : 3, 0], String(width))
+        }
+        for (const path of ["/tags/", "/tags/layout", "/notes/"]) {
+          await page.goto(origin + path)
+          for (const width of [1440, 390]) {
+            await page.setViewportSize({width, height:900})
+            const row = await page.locator(".page-listing .section").first().evaluate(section => [
+              getComputedStyle(section).display,
+              getComputedStyle(section.closest("ul")).listStyleType,
+              getComputedStyle(section.querySelector(".tags")).display,
+              getComputedStyle(section.querySelector(".tags > li")).display === "list-item",
+              getComputedStyle(section.querySelector(".tags > li")).listStyleType,
+              document.documentElement.scrollWidth - innerWidth,
+            ])
+            const tags = customized ? ["flex", false, "none"] : ["block", true, "circle"]
+            if (width === 390 && !customized) tags[0] = "none"
+            assert.deepEqual(row, ["grid", "none", ...tags, 0], path)
+          }
         }
         await page.close()
       }

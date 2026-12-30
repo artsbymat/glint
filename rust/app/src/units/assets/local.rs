@@ -376,6 +376,11 @@ pub(super) fn component_css(cfg: &Value) -> io::Result<Vec<u8>> {
         let source = std::str::from_utf8(source).map_err(io::Error::other)?;
         css.push_str(&dynamic::minify_css(source));
     }
+    if dynamic::plugin_enabled(cfg, "tag-page") || dynamic::plugin_enabled(cfg, "folder-page") {
+        css.push_str(&dynamic::minify_css(include_str!(
+            "../../../baseline/resources/page-listing.css"
+        )));
+    }
     css.push('}');
     Ok(css.into_bytes())
 }
