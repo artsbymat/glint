@@ -36,6 +36,7 @@ folder in place. Use `glint create --no-interactive` to skip the prompts.
 
 The [baseline inventory](rust/app/baseline/README.md) records asset provenance and
 third-party notices.
+See the [architecture decisions](ARCHITECTURE.md) and [refactoring roadmap](ROADMAP.md) for planned changes.
 
 ## Incremental builds
 
