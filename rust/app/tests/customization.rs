@@ -377,11 +377,15 @@ fn wizard_offers_glint_palettes_and_keeps_the_default_layout() {
     default.run("create --no-interactive");
     let default: serde_json::Value =
         serde_yaml::from_str(&default.read("glint.config.yaml")).unwrap();
-    assert_eq!(config["layout"], default["layout"]);
-    assert_eq!(
-        config["configuration"]["theme"]["typography"],
-        default["configuration"]["theme"]["typography"]
-    );
+    for template in [config, default] {
+        assert!(template.get("layout").is_none());
+        assert!(
+            template["configuration"]["theme"]
+                .get("typography")
+                .is_none()
+        );
+        assert_eq!(template["configuration"]["ignorePatterns"][0], "private");
+    }
 }
 
 #[test]
@@ -2970,7 +2974,7 @@ fn passwords_stay_out_of_properties_when_encryption_is_off() {
 #[test]
 fn lightbox_is_opt_in_and_uses_the_site_language() {
     let p = Project::new("lightbox");
-    p.run("create --no-interactive");
+    p.run("create --no-interactive --full");
     let config = p.read("glint.config.yaml");
     let module = |p: &Project| {
         fs::read_dir(p.0.join("public/static/scripts"))
@@ -3049,4 +3053,47 @@ fn config_commands_check_projects_without_building() {
     p.write("other.yaml", "configuration:\n  theme:\n    typography:\n      header: {name: Inter, weights: [400]}\nplugins: {}\n");
     p.run("config validate -c other.yaml");
     assert!(!p.0.join("public").exists());
+}
+
+#[test]
+fn config_reference_covers_plugin_options_without_enabling_examples() {
+    let p = Project::new("plugin-reference");
+    let defaults = p.run("config defaults");
+    let cfg: serde_json::Value = serde_yaml::from_str(&defaults).unwrap();
+    let schema: serde_json::Value = serde_json::from_str(&p.run("config schema")).unwrap();
+    let plugins = &schema["properties"]["plugins"]["oneOf"][0]["properties"];
+    let baseline: serde_json::Value =
+        serde_yaml::from_str(glint::units::embedded::DEFAULT_CONFIG_YAML).unwrap();
+    for entry in baseline["plugins"].as_array().unwrap() {
+        let name = entry["source"].as_str().unwrap();
+        assert!(cfg["plugins"].get(name).is_some(), "{name}");
+        assert!(plugins.get(name).is_some(), "{name}");
+        assert!(defaults.contains(&format!("#   {name}:")), "{name}");
+    }
+    for name in [
+        "remove-draft",
+        "crawl-links",
+        "content-index",
+        "hard-line-breaks",
+        "obsidian-plugin-excalidraw",
+    ] {
+        assert!(cfg["plugins"].get(name).is_none());
+        assert!(plugins.get(name).is_some());
+        assert!(defaults.contains(&format!("#   {name}: false")));
+    }
+    let toc = &plugins["table-of-contents"]["oneOf"][1]["properties"];
+    assert_eq!(toc["minDepth"]["type"], "number");
+    assert_eq!(toc["minDepth"], toc["options"]["properties"]["minDepth"]);
+    assert!(toc["minDepth"].get("default").is_none());
+    for settings in [
+        "{enabled: false, mobile: 'yes'}",
+        "{options: {mobile: 'yes'}}",
+    ] {
+        p.write(
+            "glint.config.yaml",
+            &format!("configuration: {{}}\nplugins:\n  table-of-contents: {settings}\n"),
+        );
+        let err = p.fails("config validate");
+        assert!(err.contains("plugins.table-of-contents.mobile"), "{err}");
+    }
 }

@@ -45,14 +45,19 @@ def compare_templates(binary):
             subprocess.run([binary, "create", "--no-interactive", *flags],
                            check=True, cwd=project, env=env)
             (project / "glint.config.yaml").rename(project / f"{name}.yaml")
+        shutil.copytree(ROOT / "fixtures/layout-and-spa", project / "content",
+                        dirs_exist_ok=True)
+        private = project / "content/private"
+        private.mkdir()
+        (private / "hidden.md").write_text("Private test note")
         for name in ("compact", "full"):
             subprocess.run([binary, "build", "--no-og", "-c", f"{name}.yaml", "-o", name],
                            check=True, cwd=project, env=env)
         left, right = project / "compact", project / "full"
         paths = {p.relative_to(root) for root in (left, right)
                  for p in root.rglob("*") if p.is_file()}
-        if Path("index.html") not in paths:
-            raise AssertionError("Missing template home page")
+        if not {Path("index.html"), Path("second.html")} <= paths or Path("private/hidden.html") in paths:
+            raise AssertionError("Unexpected template publication set")
         for path in paths:
             if (left / path).read_bytes() != (right / path).read_bytes():
                 raise AssertionError(f"Template output differs in {path}")

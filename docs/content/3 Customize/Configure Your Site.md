@@ -18,6 +18,11 @@ Glint inherits plugin switches and layout settings when you leave them out.
 The default template records your publishing choice under `plugins`. To see
 the built-in switches and layout in a new project, use `glint create --full`.
 
+Run `glint config defaults` to inspect the full starter file without changing
+your site. The commented examples are optional. Merge the fields you need
+into your existing sections and run `glint config validate`. See
+[[Plugin Settings]] for the available switches and option keys.
+
 These are the three top-level sections you can edit.
 
 ```yaml title="glint.config.yaml"

@@ -862,10 +862,25 @@ mod tests {
             minimal["plugins"],
             serde_json::json!({"explicit-publish": false})
         );
-        let resolve = crate::units::pipeline::parse_config;
+        let compact_path = root.join("compact.yaml");
+        fs::write(&compact_path, yaml).unwrap();
+        let compact = PipelineConfig::load_from(&compact_path, None, None).unwrap();
+        let full = PipelineConfig::load_from(&root.join("glint.config.yaml"), None, None).unwrap();
+        for key in ["plugins", "layout"] {
+            assert_eq!(compact.raw_config[key], full.raw_config[key]);
+        }
+        assert_eq!(compact.page_title, full.page_title);
+        assert_eq!(compact.page_title_suffix, full.page_title_suffix);
+        assert_eq!(compact.locale, full.locale);
+        assert_eq!(compact.base_url, full.base_url);
+        assert_eq!(compact.hide_drafts, full.hide_drafts);
         assert_eq!(
-            resolve(yaml.as_bytes()).unwrap(),
-            resolve(&fs::read(root.join("glint.config.yaml")).unwrap()).unwrap()
+            compact.raw_config["configuration"]["ignorePatterns"],
+            full.raw_config["configuration"]["ignorePatterns"]
+        );
+        assert_eq!(
+            compact.raw_config["configuration"]["theme"]["typography"],
+            full.raw_config["configuration"]["theme"]["typography"]
         );
         fs::write(
             root.join("content/example.md"),

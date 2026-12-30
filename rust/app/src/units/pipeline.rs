@@ -176,11 +176,18 @@ fn sort_plugins(config: &mut Value) {
     entries.sort_by(|a, b| order(a).total_cmp(&order(b)));
 }
 
-fn expand_plugins(cfg: &mut Value) -> io::Result<()> {
-    use super::assets::local::{check_name, merge};
+pub(crate) const OPTIONAL_PLUGINS: &[&str] = &[
+    "remove-draft",
+    "content-index",
+    "crawl-links",
+    "hard-line-breaks",
+    "obsidian-plugin-excalidraw",
+];
+
+pub(crate) fn project_defaults(glint: bool) -> io::Result<Value> {
+    use super::assets::local::merge;
     let mut defaults: Value =
         serde_yaml::from_str(super::embedded::DEFAULT_CONFIG_YAML).map_err(io::Error::other)?;
-    let glint = glint_design(cfg);
     if glint {
         merge(&mut defaults["layout"], glint_defaults()["layout"].clone());
         for entry in defaults["plugins"].as_array_mut().unwrap() {
@@ -193,6 +200,12 @@ fn expand_plugins(cfg: &mut Value) -> io::Result<()> {
             }
         }
     }
+    Ok(defaults)
+}
+
+fn expand_plugins(cfg: &mut Value) -> io::Result<()> {
+    use super::assets::local::{check_name, merge};
+    let mut defaults = project_defaults(glint_design(cfg))?;
     let entries = defaults["plugins"].as_array_mut().unwrap();
     let mut seen = std::collections::HashSet::new();
     for (key, value) in cfg["plugins"].as_object_mut().unwrap() {
@@ -205,14 +218,7 @@ fn expand_plugins(cfg: &mut Value) -> io::Result<()> {
         } else {
             if let Some(local) = name.strip_prefix("./plugins/") {
                 check_name(local)?;
-            } else if !matches!(
-                name,
-                "remove-draft"
-                    | "content-index"
-                    | "crawl-links"
-                    | "hard-line-breaks"
-                    | "obsidian-plugin-excalidraw"
-            ) {
+            } else if !OPTIONAL_PLUGINS.contains(&name) {
                 let hint = suggest_plugin(name)
                     .map(|candidate| format!(" Did you mean '{candidate}'?"))
                     .unwrap_or_default();
@@ -338,7 +344,25 @@ impl PipelineConfig {
         base_url_override: Option<&(String, &'static str)>,
         preview_base_path: Option<&str>,
     ) -> io::Result<Self> {
-        let mut config = parse_config(&std::fs::read(config_path)?)?;
+        let config = parse_config(&std::fs::read(config_path)?)?;
+        Self::from_parsed(
+            config,
+            config_path,
+            pack_dir,
+            repo_root,
+            base_url_override,
+            preview_base_path,
+        )
+    }
+
+    pub(crate) fn from_parsed(
+        mut config: Value,
+        config_path: &Path,
+        pack_dir: Option<&Path>,
+        repo_root: Option<&Path>,
+        base_url_override: Option<&(String, &'static str)>,
+        preview_base_path: Option<&str>,
+    ) -> io::Result<Self> {
         for name in ["webp", "lightbox"] {
             if let Some(value) = config["configuration"]["assets"].get(name)
                 && !value.is_boolean()

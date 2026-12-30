@@ -41,8 +41,9 @@ Run `glint config validate` to check the project without building it.
 Use `glint config validate -c path/to/glint.config.yaml` for a specific file.
 `glint config defaults` prints the full starter template and
 `glint config schema` prints JSON Schema for editor completion. The schema
-covers starter settings and plugin switches. Plugin-specific options can
-require additional checks at build time.
+covers starter settings, plugin switches and built-in option hints. See the
+[plugin settings index](docs/content/3%20Customize/Plugin%20Settings.md).
+Build the site to check content-dependent settings and local plugins.
 
 The [baseline inventory](rust/app/baseline/README.md) records asset provenance and
 third-party notices.

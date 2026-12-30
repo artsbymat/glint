@@ -1,0 +1,32 @@
+# Illustrative values for optional fields. Never merge these into a build.
+configuration:
+  analytics: {provider: plausible, host: https://plausible.io}
+  prefetch: viewport
+  drafts: {enabled: true, publish: false}
+  links: {lazyLoad: true, openLinksInNewTab: true, externalLinkIcon: true}
+  contentIndex: {rssLimit: 10, rssFeeds: [tags, folders]}
+  multilingual:
+    defaultLanguage: en
+    languages:
+      - {code: en, locale: en-US, label: English}
+      - {code: id, locale: id-ID, label: Bahasa Indonesia}
+plugins:
+  obsidian-flavored-markdown: {strictLineBreaks: false}
+  syntax-highlighting: {tokenClassification: true}
+  table-of-contents: {minDepth: 1, maxDepth: 3, minEntries: 1, showByDefault: true, mobile: true}
+  latex: {customMacros: {}, katexOptions: {output: htmlAndMathml}}
+  short-permalinks: {prefix: s, property: shortlink, idLength: 8}
+  og-image: {webpPreset: fast}
+  breadcrumbs: {rootName: Home, resolveFrontmatterTitle: true, showCurrentPage: true, spacerSymbol: '❯'}
+  footer: {message: Example garden, links: {Home: /}}
+  recent-notes: {limit: 3, title: Recent notes, hideFolderPages: true, hideTagPages: true, showTags: true, linkToMore: archive}
+  comments: {optIn: true}
+  remove-draft: {publish: false}
+  obsidian-plugin-excalidraw:
+    interaction: true
+    fullscreen: true
+    presentation: true
+    embed: {interaction: true, external: true, maxDepth: 8}
+    build: {strict: true, exportFallback: false}
+    limits: {maxSourceBytes: 1048576, maxDecodedBytes: 4194304, maxElements: 1000}
+    fonts: {directory: faces, families: {}}
