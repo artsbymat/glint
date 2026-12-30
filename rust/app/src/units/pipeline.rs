@@ -196,8 +196,6 @@ fn sort_plugins(config: &mut Value) {
 pub(crate) const OPTIONAL_PLUGINS: &[&str] = &[
     "fonts",
     "remove-draft",
-    "content-index",
-    "crawl-links",
     "hard-line-breaks",
     "obsidian-plugin-excalidraw",
 ];
@@ -237,6 +235,16 @@ fn expand_plugins(cfg: &mut Value) -> io::Result<()> {
             if let Some(local) = name.strip_prefix("./plugins/") {
                 check_name(local)?;
             } else if !OPTIONAL_PLUGINS.contains(&name) {
+                if matches!(name, "content-index" | "crawl-links") {
+                    let field = if name == "content-index" {
+                        "contentIndex"
+                    } else {
+                        "links"
+                    };
+                    return Err(io::Error::other(format!(
+                        "Remove plugins.{name}. Configure this feature under configuration.{field}"
+                    )));
+                }
                 let hint = suggest_plugin(name)
                     .map(|candidate| format!(" Did you mean '{candidate}'?"))
                     .unwrap_or_default();

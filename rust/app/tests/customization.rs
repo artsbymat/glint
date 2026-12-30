@@ -3069,8 +3069,6 @@ fn config_reference_covers_plugin_options_without_enabling_examples() {
     for name in [
         "fonts",
         "remove-draft",
-        "crawl-links",
-        "content-index",
         "hard-line-breaks",
         "obsidian-plugin-excalidraw",
     ] {
@@ -3079,7 +3077,7 @@ fn config_reference_covers_plugin_options_without_enabling_examples() {
         assert!(defaults.contains(&format!("#   {name}: false")));
     }
     assert_eq!(
-        plugins["fonts"]["oneOf"][1]["properties"]["layout"]["properties"]["priority"]["type"],
+        plugins["graph"]["oneOf"][1]["properties"]["layout"]["properties"]["priority"]["type"],
         "integer"
     );
     let settings = &schema["properties"]["configuration"]["properties"];
@@ -3091,6 +3089,17 @@ fn config_reference_covers_plugin_options_without_enabling_examples() {
         settings["fonts"]["properties"]["body"]["type"],
         serde_json::json!(["string", "object"])
     );
+    for (name, field) in [("crawl-links", "links"), ("content-index", "contentIndex")] {
+        assert!(plugins.get(name).is_none());
+        p.write(
+            "old.yaml",
+            &format!("configuration: {{}}\nplugins:\n  {name}: false\n"),
+        );
+        assert!(
+            p.fails("config validate -c old.yaml")
+                .contains(&format!("configuration.{field}"))
+        );
+    }
     let toc = &plugins["table-of-contents"]["oneOf"][1]["properties"];
     assert_eq!(toc["minDepth"]["type"], "number");
     assert_eq!(toc["minDepth"], toc["options"]["properties"]["minDepth"]);

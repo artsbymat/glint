@@ -23,7 +23,7 @@ mod ofm;
 mod og;
 #[allow(dead_code)]
 mod og_render;
-mod page_layout;
+pub(crate) mod page_layout;
 #[allow(dead_code)]
 pub mod pipeline;
 #[allow(dead_code)]

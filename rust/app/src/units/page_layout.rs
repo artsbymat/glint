@@ -2,7 +2,7 @@ use super::pipeline::PipelineConfig;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, io};
 
-const REGIONS: [&str; 6] = [
+pub(crate) const REGIONS: [&str; 6] = [
     "header",
     "left",
     "right",
@@ -10,13 +10,13 @@ const REGIONS: [&str; 6] = [
     "afterBody",
     "footer",
 ];
-const PAGE_TYPES: [&str; 6] = ["content", "folder", "tag", "canvas", "bases", "404"];
+pub(crate) const PAGE_TYPES: [&str; 6] = ["content", "folder", "tag", "canvas", "bases", "404"];
 
 fn component(name: &str) -> &str {
     name.strip_prefix("@quartz-community/").unwrap_or(name)
 }
 
-pub(super) fn defaults(name: &str) -> (&'static str, i64) {
+pub(crate) fn defaults(name: &str) -> (&'static str, i64) {
     match name {
         "page-title" => ("left", 10),
         "spacer" => ("left", 25),
@@ -58,6 +58,9 @@ fn invalid(key: &str, message: &str) -> io::Error {
 
 pub(super) fn validate(config: &Value) -> io::Result<()> {
     let layout = &config["layout"];
+    if config.get("layout").is_some() && !layout.is_object() {
+        return Err(invalid("layout", "expected a mapping"));
+    }
     for key in ["groups", "byPageType"] {
         if let Some(value) = layout.get(key)
             && !value.is_object()

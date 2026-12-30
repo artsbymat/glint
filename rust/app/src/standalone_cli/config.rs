@@ -115,10 +115,23 @@ fn schema() -> io::Result<Value> {
     settings["analytics"] = json!({"type":["object","boolean"], "properties":{
         "provider":{"type":"string","enum":["google","plausible"]}, "host":{"type":"string"}, "tagId":{"type":"string"}
     }});
+    use crate::units::page_layout;
+    let list = json!({"type":"array","items":{"type":"string"}});
+    let positions = json!({"type":"object","propertyNames":{"enum":page_layout::REGIONS},"additionalProperties":list});
+    let page = json!({"type":"object","properties":{"positions":positions,"exclude":list}});
+    let group = json!({"type":"object","properties":{
+        "priority":{"type":"integer"}, "gap":{"type":"string"},
+        "direction":{"enum":["row","column","row-reverse","column-reverse"]},
+        "wrap":{"enum":["nowrap","wrap","wrap-reverse"]}
+    }});
+    root["properties"]["layout"] = json!({"type":"object","properties":{
+        "groups":{"type":"object","additionalProperties":group},
+        "byPageType":{"type":"object","propertyNames":{"enum":page_layout::PAGE_TYPES},"additionalProperties":page}
+    }});
     let plugin = json!({"oneOf":[{"type":"boolean"}, {"type":"object","properties":{
         "enabled":{"type":"boolean"}, "order":{"type":"number"},
         "layout":{"type":"object","properties":{
-            "priority":{"type":"integer"}, "position":{"type":"string"},
+            "priority":{"type":"integer"}, "position":{"type":"string","enum":page_layout::REGIONS},
             "group":{"type":["string","null"]}, "groupOptions":{"type":"object"},
             "display":{"type":"string"}, "condition":{"type":"string"}
         }}, "options":{"type":"object"}
@@ -163,6 +176,9 @@ fn schema() -> io::Result<Value> {
         if let Some(layout) = registry[name].get("layout") {
             merge(&mut props["layout"], fields(layout, true));
             props["layout"]["properties"]["priority"]["type"] = json!("integer");
+        }
+        if page_layout::defaults(name).0.is_empty() {
+            props["layout"] = json!({"type":"object","maxProperties":0});
         }
         if let Some(value) = defaults["plugins"].get(name) {
             rule["default"] = value.clone();

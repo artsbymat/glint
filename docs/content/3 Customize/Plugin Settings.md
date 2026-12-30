@@ -34,10 +34,8 @@ setup wizard can change `explicit-publish` based on your publishing choice.
 | `canvas-page` | On | — |
 | `cname` | On | — |
 | `comments` | Off | `optIn`, `options`, `provider` |
-| `content-index` | Omitted | — |
 | `content-meta` | On | — |
 | `content-page` | On | — |
-| `crawl-links` | Omitted | — |
 | `created-modified-date` | On | `defaultDateType`, `priority` |
 | `darkmode` | On | — |
 | `description` | On | — |
