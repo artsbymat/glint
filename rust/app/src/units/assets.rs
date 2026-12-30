@@ -825,17 +825,16 @@ pub(super) fn emit_resolved_resources(
             .get_mut(&res.postscript_js)
             .ok_or(io::ErrorKind::InvalidData)?
             .extend_from_slice(include_bytes!("assets/mermaid-mobile.js"));
+        // SPA navigation keeps the initial postscript, even when the first page has no Tweets.
+        files
+            .get_mut(&res.postscript_js)
+            .ok_or(io::ErrorKind::InvalidData)?
+            .extend_from_slice(include_bytes!("assets/tweets.js"));
     }
     files
         .get_mut(&res.component_css)
         .ok_or(io::ErrorKind::InvalidData)?
         .extend_from_slice(include_bytes!("assets/embeds.css"));
-
-    // SPA navigation keeps the initial postscript, even when the first page has no Tweets.
-    files
-        .get_mut(&res.postscript_js)
-        .ok_or(io::ErrorKind::InvalidData)?
-        .extend_from_slice(include_bytes!("assets/tweets.js"));
 
     files
         .get_mut(&res.component_css)

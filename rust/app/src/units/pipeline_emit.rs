@@ -2720,15 +2720,23 @@ pub(crate) fn build_resolved(
         state.keep.extend(state.assets.iter().cloned());
         emitted_count += state.assets.len();
     } else {
+        let comments = cfg.plugin_options("comments").is_some();
+        let defaults: Vec<_> = static_defaults
+            .iter()
+            .copied()
+            .filter(|(path, _)| comments || !path.starts_with("giscus/"))
+            .collect();
         emitted_count += emit_static_with_defaults(
             spec.static_dir.as_deref(),
             overrides_static.as_deref(),
             &[],
             output_dir,
-            static_defaults,
+            &defaults,
         )?
         .len();
-        emitted_count += emit_pele_assets_portable(spec.pele_dir.as_deref(), output_dir)?.len();
+        if cfg.plugin_options("obsidian-flavored-markdown").is_some() {
+            emitted_count += emit_pele_assets_portable(spec.pele_dir.as_deref(), output_dir)?.len();
+        }
         let custom_icon = overrides_static
             .as_ref()
             .is_some_and(|dir| dir.join("icon.png").is_file());
