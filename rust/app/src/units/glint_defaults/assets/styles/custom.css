@@ -311,9 +311,15 @@ a.internal,
 a.internal.tag-link,
 span.tag-link {
   background-color: transparent !important;
-  color: var(--color-accent);
-  padding: 0;
-  border-radius: 0;
+
+  &:not(:where(.canvas-file-label a, .canvas-link-label a)) {
+    color: var(--color-accent);
+  }
+
+  &:not(:where(.reading-order a)) {
+    padding: 0;
+    border-radius: 0;
+  }
 }
 
 a.internal:hover,

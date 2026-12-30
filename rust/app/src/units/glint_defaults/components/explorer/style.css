@@ -114,7 +114,7 @@ button.desktop-explorer h2 {
   overscroll-behavior: contain;
 }
 
-.explorer-content ul li {
+.explorer-content ul li:not(:where(.overflow-end)) {
   margin: 1px 0;
 }
 
