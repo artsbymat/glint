@@ -461,6 +461,16 @@ fn components(
                 .flatten()
                 .map(str::to_owned))
         };
+        if name == "tag-list" {
+            if dir.join("style.scss").exists() || dir.join("extra.scss").exists() {
+                return Err(io::Error::other(
+                    "Convert tag-list Sass to native CSS in components/tag-list/style.css",
+                ));
+            }
+            if dir.join("style.css").is_file() {
+                extras.push(dir.join("style.css"));
+            }
+        }
         let path = dir.join("style.scss");
         let rel = format!("{name}/style.scss");
         if let Some(source) = read("style.scss")?
@@ -479,9 +489,7 @@ fn components(
                 }
                 *range
             } else {
-                let original = if name == "tag-list" {
-                    include_bytes!("tag-list.css").as_slice()
-                } else {
+                let original = {
                     let rel = manifest
                         .optional_styles
                         .get(&format!("plugin:{name}"))

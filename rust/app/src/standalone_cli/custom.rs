@@ -597,14 +597,26 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
     }
     let mut exports = vec![];
     for (flag, file) in [
-        ("style", "style.scss"),
+        (
+            "style",
+            if name == "tag-list" {
+                "style.css"
+            } else {
+                "style.scss"
+            },
+        ),
         ("script", "script.js"),
         ("script", "extra.js"),
     ] {
         if (m.get_flag("style") || m.get_flag("script")) && !m.get_flag(flag) {
             continue;
         }
-        if let Some(bytes) = embedded::component_source(glint, &format!("{name}/{file}")) {
+        let source = if file == "style.css" {
+            Some(b"/* Add component rules here. */\n".as_slice())
+        } else {
+            embedded::component_source(glint, &format!("{name}/{file}"))
+        };
+        if let Some(bytes) = source {
             let target = dir.join(file);
             if target.try_exists()? {
                 return Err(io::Error::other(

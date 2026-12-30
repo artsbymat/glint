@@ -1493,7 +1493,8 @@ pub(super) fn optional_assets(
             .get_mut(&res.component_css)
             .ok_or(io::ErrorKind::InvalidData)?;
         if tag_list {
-            comp.extend_from_slice(include_bytes!("tag-list.css"));
+            let source = include_str!("../../../baseline/components/tag-list/style.css");
+            comp.extend_from_slice(minify_css(source).as_bytes());
         }
         for (_, rel) in style_owners {
             let bytes = load_optional(rel)?;

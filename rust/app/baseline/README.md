@@ -26,3 +26,21 @@ The font metric table can be regenerated with `npm ci` followed by
 
 Test inputs live under `fixtures/`. Generated sites and test output stay
 outside this baseline.
+
+## Native CSS migration inventory
+
+The initial inventory had 37 SCSS files. Component sources are largely
+ordinary CSS with license comments. The embedded design adds line comments
+and nested rules. Base styles use breakpoint and grid maps, interpolation,
+font weights, imports and a sidebar mixin. Popovers and callouts use shared
+variables. The site fixture replaces callouts and adds custom styles.
+Project, theme, local plugin and component loaders also accept external
+SCSS, including generated plugin and component files. Watch and cache tests
+exercise those paths independently of syntax highlighting.
+
+Start with the optional tag list. Assemble its native source when enabled,
+retain notices, then append component differences before global project
+rules. Hash the resulting bundle. Keep project CSS intact so selector
+whitespace, quoted strings and custom property token streams survive.
+Move other components to explicit source order before retiring the packed
+stylesheet and the old replacement metadata.

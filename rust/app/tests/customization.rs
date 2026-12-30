@@ -3230,3 +3230,28 @@ fn config_show_includes_local_widget_layout_without_manifest_options() {
         assert_eq!(widget["redactedOptions"], true);
     }
 }
+
+#[test]
+fn native_component_rules_are_additive_and_invalidate_cached_pages() {
+    let p = Project::new("native-tag-list");
+    p.run("create --no-interactive");
+    p.write(
+        "glint.config.yaml",
+        "configuration:\n  theme: {name: default, fontOrigin: local}\nplugins: {tag-list: true}\n",
+    );
+    p.run("component eject tag-list --style");
+    assert!(!p.read("components/tag-list/style.css").contains(".tags"));
+    p.run("build --no-og --cache-dir cache");
+    let before = p.read("public/index.html");
+    p.write(
+        "components/tag-list/style.css",
+        ".tags :is(a, span) { --sample: 1  2; }",
+    );
+    p.write("assets/styles/custom.css", ".tags { --global: 2; }");
+    p.run("build --no-og --cache-dir cache");
+    let css = p.asset("component-");
+    assert!(css.contains("span.tag-link"));
+    assert!(css.contains(".tags :is(a, span) { --sample: 1  2; }"));
+    assert!(css.find("--sample").unwrap() < css.find("--global").unwrap());
+    assert_ne!(before, p.read("public/index.html"));
+}
