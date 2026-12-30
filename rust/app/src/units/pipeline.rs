@@ -7,6 +7,7 @@ use latex_rs::port::latex as latex_crate;
 use og_rs::port::og;
 use paths_rs::port::{join_segments, path_to_root, simplify_slug};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::io;
 use std::path::Path;
 use url::{Position, Url};
@@ -24,6 +25,7 @@ pub struct FooterConfig {
 
 pub struct PipelineConfig {
     pub raw_config: Value,
+    plugin_indices: HashMap<String, usize>,
     pub(super) asset_inputs: super::assets::AssetInputs,
     pub(super) build_hooks: super::build_hooks::BuildHooks,
     pub(super) markup: super::markup::Markup,
@@ -344,15 +346,7 @@ impl PipelineConfig {
         self.plugin(name).map(|p| &p["options"])
     }
     fn plugin(&self, name: &str) -> Option<&Value> {
-        let source = if name.starts_with("./plugins/") {
-            name.to_owned()
-        } else {
-            format!("@quartz-community/{name}")
-        };
-        self.raw_config["plugins"]
-            .as_array()?
-            .iter()
-            .find(|p| p["source"] == source)
+        self.raw_config["plugins"].get(*self.plugin_indices.get(name)?)
     }
 
     pub fn load_from(
@@ -526,7 +520,23 @@ impl PipelineConfig {
             }
         };
 
+        // Index the resolved order once. Rendering asks for options and
+        // layouts for every component on every page.
+        let mut plugin_indices = HashMap::new();
+        for (index, entry) in config["plugins"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
+            if let Some(source) = entry["source"].as_str() {
+                let name = source.strip_prefix("@quartz-community/").unwrap_or(source);
+                plugin_indices.entry(name.to_owned()).or_insert(index);
+            }
+        }
+
         Ok(Self {
+            plugin_indices,
             note_properties,
             hide_drafts,
             base_url,
@@ -1294,4 +1304,17 @@ fn validate_config_warnings_catches_typos_and_accepts_fixture() {
             .any(|w| w.contains("explrer") && w.contains("explorer"))
     );
     assert!(warnings.iter().any(|w| w.contains("Duplicate plugin")));
+}
+
+#[test]
+fn indexed_plugin_lookup_follows_resolved_order_and_enablement() {
+    let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/garden");
+    let cfg = PipelineConfig::load_from(&project.join("glint.config.yaml"), None, None).unwrap();
+    assert!(cfg.plugin_options("explicit-publish").is_none());
+    assert_eq!(cfg.plugin_layout("graph")["priority"], 25);
+    for entry in cfg.raw_config["plugins"].as_array().unwrap() {
+        let source = entry["source"].as_str().unwrap();
+        let name = source.strip_prefix("@quartz-community/").unwrap_or(source);
+        assert_eq!(cfg.plugin(name), Some(entry));
+    }
 }
