@@ -123,3 +123,39 @@ is present even without a diagram. Viewport prefetch scans all anchors and
 reads the index. Its two-request limit and data-saving check do not cover
 focus, hover or pointerdown. Per-feature CPU times, viewer transitions and
 disabled CSS isolation still need separate verification.
+
+## Phase 4 browser comparison
+
+With the same server settings, fixture, cache isolation and five contexts per
+row, the release candidate after sharing popover requests measured 248,450
+bytes total, 152,287 JS (40.6% less), 76,396 CSS and zero repeated initial
+URLs in each trial. The binary was 41,619,272 bytes.
+
+| Width | Mode | Phase 4a median ms | Intent median ms | Intent range ms |
+| ---: | --- | ---: | ---: | ---: |
+| 1440 | light | 32.4 | 37.7 | 30.8–67.0 |
+| 1440 | dark | 27.0 | 34.6 | 32.0–41.7 |
+| 390 | light | 34.5 | 35.2 | 33.2–40.8 |
+| 390 | dark | 30.7 | 33.8 | 30.9–42.6 |
+
+The original viewport mode had already fetched the destination before the
+click. An immediate click with intent mode includes the network round trip.
+Tracing also found that mouseenter started a preview request before focus.
+Waiting for sustained hover and sharing the request reduced desktop medians
+from 51.7 and 56.3 ms in the first lazy build. Instant clicks remain slower.
+All four screenshots matched phase 4a byte for byte.
+
+Run these additional checks with the served fixture and release executable.
+
+```sh
+node tests/intent.mjs http://127.0.0.1:18234/
+node tests/lazy-widgets.mjs http://127.0.0.1:18234/
+node tests/subpath.mjs "$bin"
+```
+
+Playwright also covered responsive layout, tag and text search, SPA, nested
+popovers, graph tags, mobile TOC, Bases, Canvas movement (default theme),
+Excalidraw embeds, viewer and interaction, Lightbox, Explorer, page index
+and multilingual navigation. The graph test substitutes rendering libraries.
+The transfer measurements exclude external traffic and do not measure CPU
+time or prove disabled CSS isolation.

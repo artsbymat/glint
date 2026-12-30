@@ -1298,6 +1298,24 @@ pub(super) fn scripts(
         renames.push(pair);
     }
 
+    // Popovers run on mouseenter, before the intent timer fires. Wait for a
+    // sustained hover and share the pending request with focus and navigation.
+    if let Some((path, _)) = manifest
+        .script_owners
+        .iter()
+        .find(|(_, owner)| *owner == "core:popover")
+        && !omit.contains(path)
+        && files.contains_key(path)
+        && let Some(pair) = patch_and_rehash_script(files, path, |js| {
+            Ok(js.replace(
+                "let a=await window.quartzPrefetch?.load(r)",
+                "await new Promise(resolve=>setTimeout(resolve,65));if(ut!==this||!n.isConnected||navigator.connection?.saveData)return;let a=await window.glintPrefetch?.preview(n,r)"
+            ))
+        })?
+    {
+        renames.push(pair);
+    }
+
     let analytics = &config["configuration"]["analytics"];
     if let Some(old) = analytics_file.as_ref()
         && analytics["provider"] == "plausible"

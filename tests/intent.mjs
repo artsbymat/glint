@@ -17,6 +17,10 @@ try {
     }, saveData)
     await page.route("**/*", route => new URL(route.request().url()).origin === base.origin
       ? route.continue() : route.abort())
+    let destinations = 0
+    page.on("request", request => {
+      if (request.url() === new URL("second", base).href) destinations++
+    })
     await page.goto(base.href, { waitUntil: "networkidle" })
     assert.deepEqual(await page.evaluate(() => requests), [])
     await page.evaluate(() => {
@@ -36,6 +40,7 @@ try {
     if (!saveData) assert.equal(new URL(requests[0]).pathname, new URL("second", base).pathname)
     await link.press("Enter")
     await page.waitForURL("**/second")
+    assert.equal(destinations, 1, "Preview, focus and SPA must share one request")
     await page.goBack()
     await page.waitForURL(base.href)
     await page.close()

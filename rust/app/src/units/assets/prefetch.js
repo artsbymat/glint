@@ -68,17 +68,23 @@ function schedule(link, urgent = true) {
   drain()
 }
 
-window.glintPrefetch = { load(url) {
-  const id = key(url)
-  queue.delete(id)
-  const job = pending.get(id)
-  if (job) {
-    job.claimed = true
-    return job.page
+window.glintPrefetch = {
+  preview(link, url) {
+    if (candidate(link) === key(url)) schedule(link)
+    return this.load(url, false)
+  },
+  load(url, navigation = true) {
+    const id = key(url)
+    queue.delete(id)
+    const job = pending.get(id)
+    if (job) {
+      if (navigation) job.claimed = true
+      return job.page
+    }
+    const hit = cache.get(id)
+    if (hit?.expires > Date.now()) return hit.page
   }
-  const hit = cache.get(id)
-  if (hit?.expires > Date.now()) return hit.page
-} }
+}
 
 const anchor = event => event.target.closest?.("a[href]")
 document.addEventListener("pointerover", event => {
