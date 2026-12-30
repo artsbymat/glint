@@ -2988,6 +2988,11 @@ pub(crate) fn build_resolved(
     let mut removed: HashMap<String, String> = HashMap::new();
     for mut meta in parsed_metas {
         if let Some(reason) = excluded_by(cfg, &meta.frontmatter, &meta.relative_path, &[])? {
+            // The metadata cache is populated before publication filters run.
+            // Never serialize private frontmatter into a persistent snapshot.
+            if let Some(state) = session.as_deref_mut().filter(|s| s.persistent) {
+                state.metadata.remove(&meta.relative_path);
+            }
             removed.insert(meta.slug.clone(), reason.into());
             continue;
         }

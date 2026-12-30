@@ -11,9 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def check(site, private):
-    hidden = ["draftprobe", "lockedprobe", "synthetic-passphrase", "omittedprobe", "ignoredprobe"]
+    hidden = ["draftprobe", "lockedprobe", "synthetic-passphrase", "omittedprobe", "ignoredprobe", "privatefieldprobe"]
     if private:
-        hidden.extend(["removedprobe", "fileprobe"])
+        hidden.extend(["removedprobe", "fileprobe", "withdrawnfieldprobe"])
         if (site / "sample.txt").exists():
             raise AssertionError("Withdrawn attachment still accessible")
     elif (site / "sample.txt").read_text() != "fileprobe":
@@ -96,14 +96,14 @@ def main():
         attachment.write_text("fileprobe")
         write("index", "publish: true")
         write("quiet", "publish: true\nunlisted: true")
-        write("draft", "publish: true\ndraft: true")
+        write("draft", "publish: true\ndraft: true\ninternal: privatefieldprobe")
         write("locked", "publish: true\npassword: synthetic-passphrase")
         changed = content / "changed.md"
         changed.write_text("---\npublish: true\n---\nremovedprobe [[index]]\n")
         for output, private in [("cached", False), ("cached", True), ("clean", True)]:
             if private and output == "cached":
                 attachment.rename(content / "private/sample.txt")
-                changed.write_text("---\npublish: false\n---\nremovedprobe [[index]]\n")
+                changed.write_text("---\npublish: false\ninternal: withdrawnfieldprobe\n---\nremovedprobe [[index]]\n")
             command = [binary, "build", "-o", output]
             if output == "cached":
                 command.extend(["--cache-dir", "cache"])
@@ -117,9 +117,9 @@ def main():
                     if path.is_file():
                         data = path.read_bytes().lower()
                         markers = [b"lockedprobe", b"synthetic-passphrase", b"ignoredprobe",
-                                   b"omittedprobe", b"draftprobe"]
+                                   b"omittedprobe", b"draftprobe", b"privatefieldprobe"]
                         if private:
-                            markers.extend([b"removedprobe", b"fileprobe"])
+                            markers.extend([b"removedprobe", b"fileprobe", b"withdrawnfieldprobe"])
                         for marker in markers:
                             if marker in data:
                                 raise AssertionError("Restricted content in persistent cache")
