@@ -63,6 +63,12 @@
   overflow: hidden;
 }
 
+/* The graph script sets an inline z-index of 1 on its sidebar. Raise that
+   stacking context above the left sidebar (100) only while the graph is open. */
+.sidebar:has(.global-graph-outer.active) {
+  z-index: 101 !important;
+}
+
 .graph > .global-graph-outer.active {
   display: inline-block;
 }

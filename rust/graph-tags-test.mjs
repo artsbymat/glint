@@ -80,11 +80,22 @@ async function check(label) {
 
     await page.goto(`${origin}/trip`);
     await graph(1);
+    const overLeftSidebar = () => page.evaluate(() => {
+      const hit = document.elementFromPoint(40, 150);
+      return hit?.closest(".global-graph-outer.active") ? "graph" :
+        hit?.closest(".sidebar.left") ? "sidebar" : "other";
+    });
+    assert.equal(await overLeftSidebar(), "sidebar");
     await page.locator(".global-graph-icon").first().click();
     assert.deepEqual(await graph(2), {
       labels: ["#travel", "#travel/food", "Home", "Snacks", "Trip"],
       links: ["Snacks > #travel/food", "Trip > #travel"],
     }, `${label}: each tag appears once and the tag index is left out`);
+
+    assert.equal(await overLeftSidebar(), "graph", `${label}: overlay covers the left sidebar`);
+    await page.mouse.click(40, 150);
+    await page.locator(".global-graph-outer.active").waitFor({state: "hidden"});
+    assert.equal(await overLeftSidebar(), "sidebar");
 
     await page.goto(`${origin}/tags/travel/`);
     assert.deepEqual(await graph(1), { labels: ["#travel", "Trip"], links: ["Trip > #travel"] },
@@ -129,6 +140,9 @@ layout:
   }
   browser = await chromium.launch();
   await check("packed script");
+  await writeFile(join(work, "glint.config.yaml"),
+    files["glint.config.yaml"].replace("  enableSPA: true", "  enableSPA: true\n  theme: {name: default, fontOrigin: local}"));
+  await check("default theme");
   const copied = spawnSync(glint, ["component", "eject", "graph", "--script"], { cwd: work, encoding: "utf8" });
   assert.equal(copied.status, 0, copied.stderr);
   await check("component source");
