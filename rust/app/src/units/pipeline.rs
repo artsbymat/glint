@@ -194,6 +194,7 @@ fn sort_plugins(config: &mut Value) {
 }
 
 pub(crate) const OPTIONAL_PLUGINS: &[&str] = &[
+    "fonts",
     "remove-draft",
     "content-index",
     "crawl-links",
@@ -1009,58 +1010,20 @@ const glintLocalizedData = fetchData.then(index => {{
     }
 }
 
-const KNOWN_PLUGINS: &[&str] = &[
-    "alias-redirects",
-    "article-title",
-    "backlinks",
-    "bases-page",
-    "breadcrumbs",
-    "canvas-page",
-    "citations",
-    "cname",
-    "comments",
-    "content-index",
-    "content-meta",
-    "content-page",
-    "crawl-links",
-    "created-modified-date",
-    "darkmode",
-    "description",
-    "encrypted-pages",
-    "explicit-publish",
-    "explorer",
-    "favicon",
-    "folder-page",
-    "fonts",
-    "footer",
-    "github-flavored-markdown",
-    "graph",
-    "hard-line-breaks",
-    "latex",
-    "note-properties",
-    "obsidian-flavored-markdown",
-    "obsidian-plugin-excalidraw",
-    "obsidian-plugin-leaflet",
-    "obsidian-plugin-ttrpg-tools-maps",
-    "og-image",
-    "ox-hugo",
-    "page-title",
-    "quartz-fonts",
-    "reader-mode",
-    "reading-order",
-    "recent-notes",
-    "remove-draft",
-    "roam",
-    "search",
-    "short-permalinks",
-    "spacer",
-    "stacked-pages",
-    "syntax-highlighting",
-    "table-of-contents",
-    "tag-list",
-    "tag-page",
-    "unlisted-pages",
-];
+fn known_plugins() -> &'static [String] {
+    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    NAMES.get_or_init(|| {
+        let registry = project_defaults(false).expect("valid embedded plugin registry");
+        registry["plugins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|entry| entry["source"].as_str())
+            .chain(OPTIONAL_PLUGINS.iter().copied())
+            .map(String::from)
+            .collect()
+    })
+}
 
 fn edit_distance(a: &str, b: &str) -> usize {
     let b_bytes = b.as_bytes();
@@ -1078,9 +1041,9 @@ fn edit_distance(a: &str, b: &str) -> usize {
 }
 
 fn suggest_plugin(name: &str) -> Option<&'static str> {
-    KNOWN_PLUGINS
+    known_plugins()
         .iter()
-        .copied()
+        .map(String::as_str)
         .map(|cand| (edit_distance(name, cand), cand))
         .filter(|(dist, _)| *dist <= 3)
         .min_by_key(|(dist, _)| *dist)
@@ -1126,7 +1089,7 @@ pub(crate) fn validate_config_warnings(config: &Value, project_root: Option<&Pat
                 continue;
             }
             let slug = src.strip_prefix("@quartz-community/").unwrap_or(src);
-            if !KNOWN_PLUGINS.contains(&slug) {
+            if !known_plugins().iter().any(|name| name == slug) {
                 let hint = suggest_plugin(slug)
                     .map(|cand| format!(" — did you mean '@quartz-community/{cand}'?"))
                     .unwrap_or_default();

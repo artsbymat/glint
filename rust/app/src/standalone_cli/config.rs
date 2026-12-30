@@ -92,17 +92,36 @@ fn schema() -> io::Result<Value> {
         json!({"type":["boolean","string"],"enum": [true, false, "hover", "viewport", "off"]});
     settings["drafts"]["type"] = json!(["boolean", "object"]);
     settings["ignorePatterns"]["items"] = json!({"type":"string"});
-    for role in ["header", "body", "code"] {
+    settings["fonts"] = json!({"type":["boolean","object"],"properties":{
+        "enabled":{"type":"boolean"},
+        "fontOrigin":{"type":"string","enum":["googleFonts","local","selfHosted"]}
+    }});
+    settings["theme"]["properties"]["fontOrigin"]["enum"] = json!(["googleFonts", "local"]);
+    settings["contentIndex"]["properties"]["rssFeeds"]["items"] =
+        json!({"type":"string","enum":["tags","folders","languages"]});
+    settings["multilingual"]["properties"]["languages"]["items"] = fields(
+        &examples["configuration"]["multilingual"]["languages"][0],
+        false,
+    );
+    for role in ["title", "header", "body", "code"] {
         let font = &mut settings["theme"]["properties"]["typography"]["properties"][role];
         font["type"] = json!(["string", "object"]);
         font["properties"] = json!({"name":{"type":"string"}});
+        settings["fonts"]["properties"][role] =
+            json!({"type":["string","object"],"properties":{"name":{"type":"string"}}});
     }
+    let mut font_options = settings["fonts"]["properties"].clone();
+    font_options.as_object_mut().unwrap().remove("enabled");
     settings["analytics"] = json!({"type":["object","boolean"], "properties":{
         "provider":{"type":"string","enum":["google","plausible"]}, "host":{"type":"string"}, "tagId":{"type":"string"}
     }});
     let plugin = json!({"oneOf":[{"type":"boolean"}, {"type":"object","properties":{
         "enabled":{"type":"boolean"}, "order":{"type":"number"},
-        "layout":{"type":"object"}, "options":{"type":"object"}
+        "layout":{"type":"object","properties":{
+            "priority":{"type":"integer"}, "position":{"type":"string"},
+            "group":{"type":["string","null"]}, "groupOptions":{"type":"object"},
+            "display":{"type":"string"}, "condition":{"type":"string"}
+        }}, "options":{"type":"object"}
     }}]});
     let mut names = json!({});
     let registry = plugin_reference(true)?;
@@ -123,6 +142,7 @@ fn schema() -> io::Result<Value> {
             merge(&mut options, fields(value, false));
         }
         match name {
+            "fonts" => options["properties"] = font_options.clone(),
             "syntax-highlighting" => {
                 options["properties"]["theme"]["type"] = json!(["string", "object"])
             }
@@ -141,7 +161,8 @@ fn schema() -> io::Result<Value> {
         }
         props["options"] = options;
         if let Some(layout) = registry[name].get("layout") {
-            props["layout"] = fields(layout, true);
+            merge(&mut props["layout"], fields(layout, true));
+            props["layout"]["properties"]["priority"]["type"] = json!("integer");
         }
         if let Some(value) = defaults["plugins"].get(name) {
             rule["default"] = value.clone();

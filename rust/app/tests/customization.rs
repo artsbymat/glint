@@ -3067,6 +3067,7 @@ fn config_reference_covers_plugin_options_without_enabling_examples() {
         assert!(defaults.contains(&format!("#   {name}:")), "{name}");
     }
     for name in [
+        "fonts",
         "remove-draft",
         "crawl-links",
         "content-index",
@@ -3077,6 +3078,19 @@ fn config_reference_covers_plugin_options_without_enabling_examples() {
         assert!(plugins.get(name).is_some());
         assert!(defaults.contains(&format!("#   {name}: false")));
     }
+    assert_eq!(
+        plugins["fonts"]["oneOf"][1]["properties"]["layout"]["properties"]["priority"]["type"],
+        "integer"
+    );
+    let settings = &schema["properties"]["configuration"]["properties"];
+    assert_eq!(
+        settings["multilingual"]["properties"]["languages"]["items"]["properties"]["code"]["type"],
+        "string"
+    );
+    assert_eq!(
+        settings["fonts"]["properties"]["body"]["type"],
+        serde_json::json!(["string", "object"])
+    );
     let toc = &plugins["table-of-contents"]["oneOf"][1]["properties"];
     assert_eq!(toc["minDepth"]["type"], "number");
     assert_eq!(toc["minDepth"], toc["options"]["properties"]["minDepth"]);

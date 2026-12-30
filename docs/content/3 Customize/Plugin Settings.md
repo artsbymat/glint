@@ -46,6 +46,7 @@ setup wizard can change `explicit-publish` based on your publishing choice.
 | `explorer` | On | — |
 | `favicon` | On | — |
 | `folder-page` | On | — |
+| `fonts` | Omitted | `body`, `code`, `fontOrigin`, `header`, `title` |
 | `footer` | On | `links`, `message` |
 | `github-flavored-markdown` | On | — |
 | `graph` | On | — |
