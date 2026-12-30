@@ -33,11 +33,7 @@ plugins:
     enabled: true
     strictLineBreaks: true
   github-flavored-markdown: true
-  table-of-contents:
-    mobile: true
-    layout:
-      position: right
-      priority: 10
+  table-of-contents: true
   description: true
   latex: true
   explicit-publish: false
