@@ -439,7 +439,7 @@ fn canvas(
         let geo=call_json(navigation(json!(["edge",{"from":from,"to":to,"fromSide":edge["fromSide"],"toSide":edge["toSide"]}]).to_string()))?;
         let path = geo["d"].as_str().ok_or(io::ErrorKind::InvalidData)?;
         let id = html_escape(edge["id"].as_str().unwrap_or_default());
-        let stroke = color(edge).unwrap_or("var(--gray)");
+        let stroke = color(edge).unwrap_or("var(--color-text-muted)");
         let _ = write!(edges, r#"<g class="canvas-edge" data-edge-id="{id}""#);
         if movable {
             for (attribute, key) in [

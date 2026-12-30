@@ -4,12 +4,12 @@
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--gray);
+  color: var(--color-text-muted);
 }
 
 .graph > .graph-outer {
-  border: 1px solid var(--lightgray);
-  background: color-mix(in srgb, var(--lightgray) 16%, var(--light));
+  border: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--color-border) 16%, var(--color-background));
   box-sizing: border-box;
   border-radius: 10px;
   height: 220px;
@@ -20,15 +20,15 @@
 }
 
 .graph > .graph-outer:hover {
-  border-color: var(--gray);
+  border-color: var(--color-text-muted);
 }
 
 .graph > .graph-outer > .global-graph-icon {
   cursor: pointer;
-  color: var(--darkgray);
+  color: var(--color-text);
   opacity: 0.7;
-  background: var(--light);
-  border: 1px solid var(--lightgray);
+  background: var(--color-background);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
   width: 26px;
   height: 26px;
@@ -45,8 +45,8 @@
 
 .graph > .graph-outer > .global-graph-icon:hover {
   opacity: 1;
-  color: var(--secondary);
-  border-color: var(--secondary);
+  color: var(--color-accent);
+  border-color: var(--color-accent);
 }
 
 .graph > .global-graph-outer {
@@ -68,8 +68,8 @@
 }
 
 .graph > .global-graph-outer > .global-graph-container {
-  border: 1px solid var(--lightgray);
-  background-color: var(--light);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-background);
   box-sizing: border-box;
   border-radius: 12px;
   width: 80vw;
@@ -93,20 +93,20 @@
 }
 
 :where(.graph-view.color-fill) {
-  color: var(--gray);
+  color: var(--color-text-muted);
 }
 :where(.graph-view.color-fill-focused) {
-  color: var(--secondary);
+  color: var(--color-accent);
 }
 :where(.graph-view.color-fill-tag) {
-  color: var(--tertiary);
+  color: var(--color-accent-hover);
 }
 :where(.graph-view.color-line) {
-  color: var(--lightgray);
+  color: var(--color-border);
 }
 :where(.graph-view.color-line-highlight) {
-  color: var(--gray);
+  color: var(--color-text-muted);
 }
 :where(.graph-view.color-text) {
-  color: var(--dark);
+  color: var(--color-heading);
 }

@@ -136,7 +136,25 @@ impl Layout {
                         let value = if let Some(key) =
                             v.strip_prefix("var(--").and_then(|s| s.strip_suffix(')'))
                         {
-                            tokens[key].as_str().unwrap_or("")
+                            let palette_key = match key {
+                                "color-background" => "light",
+                                "color-border" => "lightgray",
+                                "color-text-muted" => "gray",
+                                "color-text" => "darkgray",
+                                "color-heading" => "dark",
+                                "color-accent" => "secondary",
+                                "color-accent-hover" => "tertiary",
+                                "color-highlight" => "highlight",
+                                "color-mark" => "textHighlight",
+                                "color-link" => "secondary",
+                                "color-surface" => "lightgray",
+                                _ => {
+                                    return Err(io::Error::other(
+                                        "og/style.css: expected a semantic theme color",
+                                    ));
+                                }
+                            };
+                            tokens[palette_key].as_str().unwrap_or("")
                         } else {
                             v
                         };

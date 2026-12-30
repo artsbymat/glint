@@ -21,7 +21,7 @@ ul.toc-content.overflow.collapsed {
 button.toc-header {
   text-align: left;
   cursor: pointer;
-  color: var(--dark);
+  color: var(--color-heading);
   background-color: #0000;
   border: none;
   align-items: center;
@@ -36,7 +36,7 @@ button.toc-header h3 {
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--gray);
+  color: var(--color-text-muted);
   display: inline-block;
 }
 
@@ -61,7 +61,7 @@ ul.toc-content.overflow {
   padding: 0;
   list-style: none;
   position: relative;
-  border-left: 1px solid var(--lightgray);
+  border-left: 1px solid var(--color-border);
 }
 
 @media (width > 1200px) {
@@ -72,7 +72,7 @@ ul.toc-content.overflow {
 
 ul.toc-content.overflow > li > a {
   display: block;
-  color: var(--darkgray);
+  color: var(--color-text);
   opacity: 0.78;
   font-size: 0.85rem;
   line-height: 1.45;
@@ -89,13 +89,13 @@ ul.toc-content.overflow > li > a {
 
 ul.toc-content.overflow > li > a:hover {
   opacity: 1;
-  color: var(--dark);
+  color: var(--color-heading);
 }
 
 ul.toc-content.overflow > li > a.in-view {
   opacity: 1;
-  color: var(--secondary);
-  border-left-color: var(--secondary);
+  color: var(--color-accent);
+  border-left-color: var(--color-accent);
   font-weight: 600;
 }
 

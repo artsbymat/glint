@@ -28,19 +28,19 @@ Permission to use, copy, modify, and/or distribute this software for any purpose
 THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 */
 .note-properties {
-  border: 1px solid var(--lightgray);
+  border: 1px solid var(--color-border);
   border-radius: 5px;
   margin: 0.5rem 0 1rem;
   font-size: 0.9rem;
 }
 .note-properties[open] > .note-properties-header {
-  border-bottom: 1px solid var(--lightgray);
+  border-bottom: 1px solid var(--color-border);
 }
 .note-properties .note-properties-header {
   cursor: pointer;
   -webkit-user-select: none;
   user-select: none;
-  color: var(--darkgray);
+  color: var(--color-text);
   align-items: center;
   gap: 0.5rem;
   padding: 0.4rem 0.8rem;
@@ -52,7 +52,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   display: none;
 }
 .note-properties .note-properties-header .collapse-indicator {
-  color: var(--darkgray);
+  color: var(--color-text);
   display: flex;
 }
 .note-properties .note-properties-header .collapse-indicator svg {
@@ -64,13 +64,13 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   transform: rotate(-90deg);
 }
 .note-properties .note-properties-count {
-  color: var(--gray);
+  color: var(--color-text-muted);
   margin-left: auto;
   font-size: 0.75rem;
   font-weight: 400;
 }
 .note-properties .note-properties-row {
-  border-bottom: 1px solid var(--lightgray);
+  border-bottom: 1px solid var(--color-border);
   display: flex;
 }
 .note-properties .note-properties-row:last-child {
@@ -78,7 +78,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 }
 .note-properties .note-properties-key {
   box-sizing: border-box;
-  color: var(--gray);
+  color: var(--color-text-muted);
   word-break: break-word;
   flex: 0 0 35%;
   align-items: center;
@@ -102,7 +102,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   padding: 0.35rem 0.8rem;
 }
 .note-properties .note-properties-empty {
-  color: var(--gray);
+  color: var(--color-text-muted);
   font-style: italic;
 }
 .note-properties .note-properties-boolean {
@@ -115,7 +115,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   font-size: 0.85em;
 }
 .note-properties .note-properties-link {
-  color: var(--secondary);
+  color: var(--color-accent);
   text-decoration: none;
 }
 .note-properties .note-properties-link:hover {
@@ -127,7 +127,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   display: flex;
 }
 .note-properties .multi-select-pill {
-  background: var(--highlight);
+  background: var(--color-highlight);
   border-radius: 3px;
   max-width: 100%;
   padding: 0.1rem 0.4rem;
@@ -165,19 +165,19 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   --fade-bottom: 0.75em;
 }
 .note-properties .note-properties-tag {
-  color: var(--secondary);
+  color: var(--color-accent);
   text-decoration: none;
 }
 .note-properties .multi-select-pill:has(a.note-properties-tag):hover {
-  background: var(--secondary);
+  background: var(--color-accent);
 }
 .note-properties
   .multi-select-pill:has(a.note-properties-tag):hover
   .note-properties-tag {
-  color: var(--light);
+  color: var(--color-background);
 }
 .note-properties .note-properties-object code {
-  background: var(--highlight);
+  background: var(--color-highlight);
   word-break: break-all;
   border-radius: 3px;
   padding: 0.1rem 0.3rem;

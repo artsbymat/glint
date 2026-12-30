@@ -5746,7 +5746,7 @@ async function zr() {
           if (G && !c.firstElementChild?.matches("progress")) {
             const progress = document.createElement("progress");
             progress.setAttribute("aria-label", "Preparing search");
-            progress.style.cssText = "display:block;width:calc(100% - 2rem);margin:1rem;accent-color:var(--secondary)";
+            progress.style.cssText = "display:block;width:calc(100% - 2rem);margin:1rem;accent-color:var(--color-accent)";
             if (searchFraction !== undefined) progress.value = searchFraction;
             searchProgress = progress;
             c.replaceChildren(progress);

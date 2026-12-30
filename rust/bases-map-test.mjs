@@ -70,7 +70,7 @@ try {
   // The dark map follows the theme colors.
   const paper = await page.evaluate(() => {
     const probe = document.body.appendChild(document.createElement("i"))
-    probe.style.color = "var(--light)"
+    probe.style.color = "var(--color-background)"
     return getComputedStyle(probe).color.replaceAll(" ","")
   })
   const [style] = await calls("style")

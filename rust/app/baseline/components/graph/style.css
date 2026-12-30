@@ -32,7 +32,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   font-size: 1rem;
 }
 .graph > .graph-outer {
-  border: 1px solid var(--lightgray);
+  border: 1px solid var(--color-border);
   box-sizing: border-box;
   border-radius: 5px;
   height: 250px;
@@ -42,7 +42,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 }
 .graph > .graph-outer > .global-graph-icon {
   cursor: pointer;
-  color: var(--dark);
+  color: var(--color-heading);
   opacity: 0.5;
   background: 0 0;
   border: none;
@@ -57,7 +57,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   right: 0;
 }
 .graph > .graph-outer > .global-graph-icon:hover {
-  background-color: var(--lightgray);
+  background-color: var(--color-surface);
 }
 .graph > .global-graph-outer {
   z-index: 9999;
@@ -75,8 +75,8 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   display: inline-block;
 }
 .graph > .global-graph-outer > .global-graph-container {
-  border: 1px solid var(--lightgray);
-  background-color: var(--light);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-background);
   box-sizing: border-box;
   border-radius: 5px;
   width: 80vw;
@@ -96,20 +96,20 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   height: 100%;
 }
 :where(.graph-view.color-fill) {
-  color: var(--gray);
+  color: var(--color-text-muted);
 }
 :where(.graph-view.color-fill-focused) {
-  color: var(--secondary);
+  color: var(--color-accent);
 }
 :where(.graph-view.color-fill-tag) {
-  color: var(--tertiary);
+  color: var(--color-accent-hover);
 }
 :where(.graph-view.color-line) {
-  color: var(--lightgray);
+  color: var(--color-border);
 }
 :where(.graph-view.color-line-highlight) {
-  color: var(--gray);
+  color: var(--color-text-muted);
 }
 :where(.graph-view.color-text) {
-  color: var(--dark);
+  color: var(--color-heading);
 }

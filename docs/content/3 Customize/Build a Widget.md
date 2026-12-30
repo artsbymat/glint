@@ -27,8 +27,8 @@ This makes the folder `plugins/banner/`. Three of its files matter here.
 .travel-banner {
   margin-bottom: 1.5rem;
   padding: 0.75rem 1rem;
-  border-left: 4px solid var(--secondary);
-  background: var(--highlight);
+  border-left: 4px solid var(--color-accent);
+  background: var(--color-highlight);
 }
 ```
 

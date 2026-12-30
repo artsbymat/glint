@@ -158,7 +158,7 @@ function readColor(name) {
 }
 
 function tintDarkStyle(style) {
-  const [paper, accent, gray, ink] = ["--light", "--secondary", "--gray", "--darkgray"].map(readColor);
+  const [paper, accent, gray, ink] = ["--color-background", "--color-accent", "--color-text-muted", "--color-text"].map(readColor);
   const blend = (color, amount) =>
     `rgb(${paper.map((value, i) => Math.round(value + (color[i] - value) * amount)).join(",")})`;
   const fills = { water: blend(accent, 0.16), landcover: blend(gray, 0.08), landuse: blend(gray, 0.05), building: blend(gray, 0.1) };

@@ -475,8 +475,8 @@ fn dynamic_browser_assets() {
     };
     let css = read("index-");
     for token in [
-        "--secondary:#ff0000",
-        "--secondary:#334455",
+        "--color-accent:#ff0000",
+        "--color-accent:#334455",
         "--accent-h:0;--accent-s:100%;--accent-l:50%",
         r#"--titleFont:"Test Sans""#,
         r#"--headerFont:"Test Sans""#,
@@ -848,7 +848,7 @@ fn glint_builds_bases_map_view_standalone_and_embed() {
         .and_then(|rest| rest.split('}').next())
         .unwrap();
     assert!(
-        badge_css.contains("background-color:var(--bases-marker-color,var(--secondary))"),
+        badge_css.contains("background-color:var(--bases-marker-color,var(--color-accent))"),
         "map pins must show their configured marker color"
     );
     let marker_css = bases

@@ -164,7 +164,25 @@ fn write_palette_vars(
         if idx > 0 {
             out.push(';');
         }
-        let _ = write!(out, "--{key}:{val}");
+        let token = match key {
+            "light" => "background",
+            "lightgray" => "border",
+            "gray" => "text-muted",
+            "darkgray" => "text",
+            "dark" => "heading",
+            "secondary" => "accent",
+            "tertiary" => "accent-hover",
+            "highlight" => "highlight",
+            "textHighlight" => "mark",
+            _ => unreachable!("internal palette key"),
+        };
+        let _ = write!(out, "--color-{token}:{val}");
+        if key == "secondary" {
+            let _ = write!(out, ";--color-link:{val}");
+        }
+        if key == "lightgray" {
+            let _ = write!(out, ";--color-surface:{val}");
+        }
     }
     Ok(secondary.to_string())
 }
@@ -178,27 +196,27 @@ fn write_obsidian_theme_vars(
     use std::fmt::Write;
     let _ = write!(
         out,
-        "{selector}{{--background-primary:var(--light);--background-primary-alt:var(--light);\
---background-secondary:var(--lightgray);--background-secondary-alt:var(--lightgray);\
---background-modifier-border:var(--lightgray);--background-modifier-border-hover:var(--gray);\
---background-modifier-border-focus:var(--secondary);--text-normal:var(--darkgray);\
---text-muted:var(--gray);--text-faint:var(--gray);--text-accent:var(--secondary);\
---text-accent-hover:var(--tertiary);--text-on-accent:var(--light);\
---text-on-accent-inverted:var(--dark);--text-highlight-bg:var(--textHighlight);\
---interactive-normal:var(--light);--interactive-hover:var(--lightgray);\
---interactive-accent:var(--secondary);--interactive-accent-hover:var(--tertiary);\
---color-base-00:var(--light);--color-base-05:var(--light);--color-base-10:var(--light);\
---color-base-20:var(--lightgray);--color-base-25:var(--lightgray);--color-base-30:var(--lightgray);\
---color-base-35:var(--lightgray);--color-base-40:var(--gray);--color-base-50:var(--gray);\
---color-base-60:var(--gray);--color-base-70:var(--darkgray);--color-base-100:var(--dark);\
+        "{selector}{{--background-primary:var(--color-background);--background-primary-alt:var(--color-background);\
+--background-secondary:var(--color-border);--background-secondary-alt:var(--color-border);\
+--background-modifier-border:var(--color-border);--background-modifier-border-hover:var(--color-text-muted);\
+--background-modifier-border-focus:var(--color-accent);--text-normal:var(--color-text);\
+--text-muted:var(--color-text-muted);--text-faint:var(--color-text-muted);--text-accent:var(--color-accent);\
+--text-accent-hover:var(--color-accent-hover);--text-on-accent:var(--color-background);\
+--text-on-accent-inverted:var(--color-heading);--text-highlight-bg:var(--color-mark);\
+--interactive-normal:var(--color-background);--interactive-hover:var(--color-border);\
+--interactive-accent:var(--color-accent);--interactive-accent-hover:var(--color-accent-hover);\
+--color-base-00:var(--color-background);--color-base-05:var(--color-background);--color-base-10:var(--color-background);\
+--color-base-20:var(--color-border);--color-base-25:var(--color-border);--color-base-30:var(--color-border);\
+--color-base-35:var(--color-border);--color-base-40:var(--color-text-muted);--color-base-50:var(--color-text-muted);\
+--color-base-60:var(--color-text-muted);--color-base-70:var(--color-text);--color-base-100:var(--color-heading);\
 --font-text:var(--bodyFont);--font-monospace:var(--codeFont);--font-interface:{iface_value};\
---nav-item-color:var(--darkgray);--nav-item-color-hover:var(--dark);\
---nav-item-color-active:var(--secondary);--nav-item-background-hover:var(--lightgray);\
---nav-item-background-active:var(--highlight);--tag-background:var(--highlight);\
---tag-color:var(--secondary);--tag-background-hover:var(--lightgray);\
---icon-color:var(--darkgray);--icon-color-hover:var(--dark);--icon-color-active:var(--secondary);\
---divider-color:var(--lightgray);--link-color:var(--secondary);\
---link-color-hover:var(--tertiary);--accent-h:{h};--accent-s:{s};--accent-l:{l}}}"
+--nav-item-color:var(--color-text);--nav-item-color-hover:var(--color-heading);\
+--nav-item-color-active:var(--color-accent);--nav-item-background-hover:var(--color-border);\
+--nav-item-background-active:var(--color-highlight);--tag-background:var(--color-highlight);\
+--tag-color:var(--color-accent);--tag-background-hover:var(--color-border);\
+--icon-color:var(--color-text);--icon-color-hover:var(--color-heading);--icon-color-active:var(--color-accent);\
+--divider-color:var(--color-border);--link-color:var(--color-accent);\
+--link-color-hover:var(--color-accent-hover);--accent-h:{h};--accent-s:{s};--accent-l:{l}}}"
     );
 }
 
@@ -254,7 +272,8 @@ fn build_theme_tokens_css(config: &Value, fallbacks: &Fallbacks) -> io::Result<S
 }
 
 pub(super) fn stylesheet(config: &Value, fallbacks: &Fallbacks) -> io::Result<String> {
-    let mut out = String::from("@layer glint-base{");
+    let mut out =
+        String::from("@layer reset, base, components, plugins, theme, overrides;@layer base{");
     if owner_enabled("core:popover", config) {
         out.push_str(&minify_css(include_str!(
             "../../../baseline/styles/popover.css"
@@ -328,7 +347,7 @@ pub(super) fn fonts_layered_css(config: &Value, fallbacks: &Fallbacks) -> io::Re
     }
     let faces = &fallbacks.css;
     Ok(format!(
-        "@layer glint-fonts{{:root{{--titleFont:{title};--bodyFont:{body};--headerFont:{header};--codeFont:{code};--font-text:{body};--font-interface:{iface};--font-monospace:{code}{heading_vars}}}}}{faces}"
+        "@layer base{{:root{{--titleFont:{title};--bodyFont:{body};--headerFont:{header};--codeFont:{code};--font-text:{body};--font-interface:{iface};--font-monospace:{code}{heading_vars}}}}}{faces}"
     ))
 }
 
@@ -990,7 +1009,7 @@ mod tests {
         let rebuilt = stylesheet(&default_cfg, &Fallbacks::default()).unwrap();
         assert!(rebuilt.contains("html{scroll-behavior:smooth"));
         assert!(rebuilt.contains(".callout"));
-        assert!(rebuilt.contains("--secondary:#284b63"));
+        assert!(rebuilt.contains("--color-accent:#284b63"));
 
         let custom_cfg = serde_json::json!({
             "configuration": {
@@ -1007,8 +1026,8 @@ mod tests {
             }
         });
         let layered = stylesheet(&custom_cfg, &Fallbacks::default()).unwrap();
-        assert!(layered.starts_with("@layer glint-base{"));
-        assert!(layered.contains("--secondary:#ff0000;"));
+        assert!(layered.starts_with("@layer reset, base, components, plugins, theme, overrides;"));
+        assert!(layered.contains("--color-accent:#ff0000;"));
         assert!(layered.contains("--headerFont:\"Space Grotesk\""));
         assert!(layered.contains("--titleFont:\"Space Grotesk\""));
         assert!(layered.contains("--font-interface:\"Plus Jakarta Sans\""));

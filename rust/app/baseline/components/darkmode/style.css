@@ -42,7 +42,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 .darkmode svg {
   width: 20px;
   height: 20px;
-  fill: var(--darkgray);
+  fill: var(--color-text);
   transition: opacity 0.1s;
   position: absolute;
   top: calc(50% - 10px);

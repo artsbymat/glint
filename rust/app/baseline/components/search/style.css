@@ -37,7 +37,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   }
 }
 .search > .search-button {
-  border: 1px var(--lightgray) solid;
+  border: 1px var(--color-border) solid;
   font-family: inherit;
   font-size: inherit;
   height: 2rem;
@@ -52,7 +52,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   display: flex;
 }
 .search > .search-button > p {
-  color: var(--darkgray);
+  color: var(--color-text);
   text-wrap: unset;
   display: inline;
 }
@@ -63,7 +63,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   margin: 0 0.5rem;
 }
 .search > .search-button svg .search-path {
-  stroke: var(--darkgray);
+  stroke: var(--color-text);
   stroke-width: 1.5px;
   transition: stroke 0.5s;
 }
@@ -109,9 +109,9 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   box-sizing: border-box;
   width: 100%;
   font-family: var(--bodyFont);
-  color: var(--dark);
-  border: 1px solid var(--lightgray);
-  background: var(--light);
+  color: var(--color-heading);
+  border: 1px solid var(--color-border);
+  background: var(--color-background);
   border-radius: 7px;
   grid-area: input;
   margin-bottom: 2em;
@@ -127,8 +127,8 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 .search > .search-container > .search-space > .search-prompt > .search-layout,
 .search > .search-container > .search-space > .search-preview {
   box-sizing: border-box;
-  border: 1px solid var(--lightgray);
-  background: var(--light);
+  border: 1px solid var(--color-border);
+  background: var(--color-background);
   border-radius: 7px;
   height: 63vh;
   display: none;
@@ -210,14 +210,14 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   }
 }
 .search .search-layout .highlight {
-  background: color-mix(in srgb, var(--tertiary) 60%, #fff0);
+  background: color-mix(in srgb, var(--color-accent-hover) 60%, #fff0);
   border-radius: 5px;
   scroll-margin-top: 2rem;
 }
 .search .search-preview > .preview-container {
   box-sizing: border-box;
   height: 100%;
-  color: var(--dark);
+  color: var(--color-heading);
   padding: 0 2rem;
   font-family: inherit;
   font-weight: 400;
@@ -226,7 +226,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   overflow-y: auto;
 }
 .search .search-preview > .preview-container .highlight {
-  background: color-mix(in srgb, var(--tertiary) 60%, #fff0);
+  background: color-mix(in srgb, var(--color-accent-hover) 60%, #fff0);
   border-radius: 5px;
   scroll-margin-top: 2rem;
 }
@@ -244,7 +244,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 }
 .search .search-layout > .results-container .result-card {
   cursor: pointer;
-  border-bottom: 1px solid var(--lightgray);
+  border-bottom: 1px solid var(--color-border);
   box-sizing: border-box;
   text-transform: none;
   text-align: left;
@@ -253,7 +253,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   font-size: 100%;
   line-height: 1.15;
   font-weight: inherit;
-  color: var(--dark);
+  color: var(--color-heading);
   outline: none;
   margin: 0;
   padding: 1em;
@@ -265,10 +265,10 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 .search .search-layout > .results-container .result-card:hover,
 .search .search-layout > .results-container .result-card:focus,
 .search .search-layout > .results-container .result-card.focus {
-  background: var(--lightgray);
+  background: var(--color-surface);
 }
 .search .search-layout > .results-container .result-card > h3 {
-  color: var(--secondary);
+  color: var(--color-accent);
   margin: 0;
 }
 .search .search-layout > .results-container .result-card > ul.tags {
@@ -282,8 +282,8 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   display: inline-block;
 }
 .search .search-layout > .results-container .result-card > ul > li > p {
-  background-color: var(--highlight);
-  color: var(--secondary);
+  background-color: var(--color-highlight);
+  color: var(--color-accent);
   border-radius: 8px;
   margin: 0;
   padding: 0.2rem 0.4rem;
@@ -298,10 +298,10 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   > ul
   > li
   > p.match-tag {
-  color: var(--tertiary);
+  color: var(--color-accent-hover);
 }
 .search .search-layout > .results-container .result-card > p {
-  color: var(--gray);
+  color: var(--color-text-muted);
   margin-top: 0.5em;
   margin-bottom: 0;
   font-size: 0.9em;
@@ -313,7 +313,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   pointer-events: none;
   box-sizing: border-box;
   font-family: var(--bodyFont);
-  color: var(--gray);
+  color: var(--color-text-muted);
   opacity: 0.6;
   white-space: pre;
   border: 1px solid #0000;
@@ -329,8 +329,8 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 }
 .search .search-prompt > .tag-suggestions {
   z-index: calc(var(--search-z-index, 999) + 1);
-  background: var(--light);
-  border: 1px solid var(--lightgray);
+  background: var(--color-background);
+  border: 1px solid var(--color-border);
   border-radius: 5px;
   max-height: 240px;
   position: absolute;
@@ -345,21 +345,21 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 .search .search-prompt > .tag-suggestions > .tag-suggestion-item {
   cursor: pointer;
   font-family: var(--bodyFont);
-  color: var(--dark);
+  color: var(--color-heading);
   padding: 0.4em 1em;
   font-size: 0.95em;
   transition: background 0.15s;
 }
 .search .search-prompt > .tag-suggestions > .tag-suggestion-item:hover,
 .search .search-prompt > .tag-suggestions > .tag-suggestion-item.active {
-  background: var(--lightgray);
+  background: var(--color-surface);
 }
 .search .search-prompt > .tag-suggestions > .tag-suggestion-item.active {
-  color: var(--secondary);
+  color: var(--color-accent);
   font-weight: 600;
 }
 .search-scroll-target {
-  background: color-mix(in srgb, var(--tertiary) 40%, #fff0);
+  background: color-mix(in srgb, var(--color-accent-hover) 40%, #fff0);
   border-radius: 3px;
   padding: 0.1em 0;
   transition: background 1s;

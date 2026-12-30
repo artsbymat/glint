@@ -256,7 +256,7 @@ if (!customElements.get("glint-drawing")) {
       }
       this.controls = document.createElement("div")
       this.controls.className = "drawing-controls"
-      this.controls.style.cssText = "position:absolute;bottom:8px;right:8px;display:flex;gap:4px;background:var(--light,white);color:var(--dark,black);padding:5px;border-radius:8px"
+      this.controls.style.cssText = "position:absolute;bottom:8px;right:8px;display:flex;gap:4px;background:var(--color-background,white);color:var(--color-heading,black);padding:5px;border-radius:8px"
       this.append(this.controls)
       this.tabIndex = 0
       const activate = active => {

@@ -764,6 +764,10 @@ pub(super) fn emit_resolved_resources(
     if !config["configuration"]["multilingual"].is_null() {
         dynamic::multilingual_scripts(&mut files, &res)?;
     }
+    files
+        .get_mut(&res.component_css)
+        .ok_or(io::ErrorKind::InvalidData)?
+        .extend_from_slice(b"@layer components{");
     if config["plugins"].as_array().is_some_and(|plugins| {
         plugins.iter().any(|plugin| {
             is_community_plugin_source(&plugin["source"], "table-of-contents")
@@ -833,7 +837,11 @@ pub(super) fn emit_resolved_resources(
         .ok_or(io::ErrorKind::InvalidData)?
         .extend_from_slice(include_bytes!("assets/tweets.js"));
 
-    // Keep pack verification and component offsets based on the adopted sources.
+    files
+        .get_mut(&res.component_css)
+        .ok_or(io::ErrorKind::InvalidData)?
+        .push(b'}');
+    // Normalize embedded resources after verifying the adopted sources.
     let mut renamed_resources = HashMap::new();
     for (path, bytes) in &mut files {
         if !path.ends_with(".css") && !path.ends_with(".js") {
@@ -844,18 +852,36 @@ pub(super) fn emit_resolved_resources(
             .resource_after_owners
             .get(path)
             .is_some_and(|owner| owner == "plugin:obsidian-flavored-markdown");
-        if mermaid || text.contains("quartz") {
+        let packed =
+            path.starts_with("static/resource-") || path.starts_with("static/scripts/script-");
+        if mermaid || packed || text.contains("quartz") {
             let mut renamed = text
                 .replace("quartz-root", "glint-root")
                 .replace("quartz-body", "glint-body")
                 .replace("data-quartz-", "data-glint-")
-                .replace("@layer quartz-base", "@layer glint-base")
-                .replace("@layer quartz-fonts", "@layer glint-fonts")
+                .replace("@layer quartz-base", "@layer components")
+                .replace("@layer quartz-fonts", "@layer base")
                 .replace("quartz-fonts.css", "glint-fonts.css")
                 .replace("__quartzSpa", "__glintSpa")
                 .replace("__quartzPrefetchMode", "__glintPrefetchMode")
                 .replace("quartzPrefetch", "glintPrefetch")
                 .replace("quartzStaticUrl", "glintStaticUrl");
+            if packed {
+                // Translate only built-in resources. Never rewrite project CSS or scripts.
+                for (old, token) in [
+                    ("--textHighlight", "--color-mark"),
+                    ("--lightgray", "--color-border"),
+                    ("--secondary", "--color-accent"),
+                    ("--highlight", "--color-highlight"),
+                    ("--darkgray", "--color-text"),
+                    ("--tertiary", "--color-accent-hover"),
+                    ("--light", "--color-background"),
+                    ("--gray", "--color-text-muted"),
+                    ("--dark", "--color-heading"),
+                ] {
+                    renamed = renamed.replace(old, token);
+                }
+            }
             if mermaid {
                 // Inline Mermaid uses the Expand button. Keep zoom inside the dialog.
                 renamed = renamed.replace(

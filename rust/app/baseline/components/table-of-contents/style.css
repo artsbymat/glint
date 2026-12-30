@@ -45,7 +45,7 @@ ul.toc-content.overflow.collapsed {
 button.toc-header {
   text-align: left;
   cursor: pointer;
-  color: var(--dark);
+  color: var(--color-heading);
   background-color: #0000;
   border: none;
   align-items: center;
@@ -76,7 +76,7 @@ ul.toc-content.overflow {
   position: relative;
 }
 ul.toc-content.overflow > li > a {
-  color: var(--dark);
+  color: var(--color-heading);
   opacity: 0.8;
   transition:
     opacity 0.5s,

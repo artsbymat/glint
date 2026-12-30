@@ -794,7 +794,7 @@ fn replace_bases_in_hast(
             let alias = extract_attr(raw, "data-embed-alias").unwrap_or_default();
             if !visited.insert(target_slug.to_string()) {
                 node["value"] = json!(format!(
-                    r#"<div class="transclude internal-embed markdown-embed inline-embed is-loaded" data-url="{}" data-block="{}" data-embed-alias="{}"><p style="color: var(--secondary);">Circular transclusion detected: {}</p></div>"#,
+                    r#"<div class="transclude internal-embed markdown-embed inline-embed is-loaded" data-url="{}" data-block="{}" data-embed-alias="{}"><p style="color: var(--color-accent);">Circular transclusion detected: {}</p></div>"#,
                     html_escape(target_slug),
                     html_escape(&block),
                     html_escape(&alias),

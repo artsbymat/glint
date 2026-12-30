@@ -5,7 +5,7 @@
   padding: 0;
   display: flex;
   font-size: 0.85rem;
-  color: var(--gray);
+  color: var(--color-text-muted);
 }
 
 .breadcrumb-element p {
@@ -23,12 +23,12 @@
 }
 
 .breadcrumb-element a {
-  color: var(--gray);
+  color: var(--color-text-muted);
   font-weight: 500;
   text-decoration: none;
   transition: color 0.15s ease;
 }
 
 .breadcrumb-element a:hover {
-  color: var(--secondary);
+  color: var(--color-accent);
 }

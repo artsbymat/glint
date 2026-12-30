@@ -906,7 +906,7 @@ function Qe(e) {
       (o.style.display = "flex"),
       (o.style.alignItems = "center"),
       (o.style.justifyContent = "center"),
-      (o.style.color = "var(--gray)"),
+      (o.style.color = "var(--color-text-muted)"),
       (o.style.fontSize = "0.9rem"));
   }
   n();
@@ -1024,12 +1024,12 @@ function Qe(e) {
         return 2 + Math.sqrt(Ju.get(D.id) || 0);
       }
       var Z = getComputedStyle(document.documentElement),
-        Qu = p(Z.getPropertyValue("--secondary").trim(), "#c792ea"),
-        ru = p(Z.getPropertyValue("--tertiary").trim(), "#82aaff"),
-        ou = p(Z.getPropertyValue("--gray").trim(), "#6c6c6c"),
-        et = p(Z.getPropertyValue("--lightgray").trim(), "#d4d4d4"),
-        ut = p(Z.getPropertyValue("--dark").trim(), "#1a1a1a"),
-        tt = p(Z.getPropertyValue("--light").trim(), "#f5f5f5"),
+        Qu = p(Z.getPropertyValue("--color-accent").trim(), "#c792ea"),
+        ru = p(Z.getPropertyValue("--color-accent-hover").trim(), "#82aaff"),
+        ou = p(Z.getPropertyValue("--color-text-muted").trim(), "#6c6c6c"),
+        et = p(Z.getPropertyValue("--color-border").trim(), "#d4d4d4"),
+        ut = p(Z.getPropertyValue("--color-heading").trim(), "#1a1a1a"),
+        tt = p(Z.getPropertyValue("--color-background").trim(), "#f5f5f5"),
         nt = Z.getPropertyValue("--bodyFont").trim() || "inherit",
         rt = B(d),
         oe = function (D, _) {

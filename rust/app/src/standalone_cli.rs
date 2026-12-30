@@ -860,7 +860,7 @@ mod tests {
         for removed in ["stacked-pages", "citations", "ox-hugo", "roam", "core"] {
             assert!(config["plugins"].get(removed).is_none());
         }
-        assert!(root.join("themes/default/theme.yaml").is_file());
+        assert!(!root.join("themes/default").exists());
         assert_eq!(config["layout"]["groups"]["toolbar"]["priority"], 25);
         assert_eq!(config["plugins"]["tag-list"], false);
         assert_eq!(config["plugins"]["recent-notes"], false);

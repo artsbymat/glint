@@ -8,7 +8,7 @@
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--gray);
+  color: var(--color-text-muted);
 }
 
 .backlinks > ul.overflow {
@@ -27,7 +27,7 @@
 .backlinks > ul.overflow > li > a.internal {
   display: block;
   background-color: transparent;
-  color: var(--darkgray);
+  color: var(--color-text);
   font-size: 0.875rem;
   line-height: 1.45;
   padding: 0.22rem 0;
@@ -40,5 +40,5 @@
 .backlinks > ul.overflow > li > a:hover,
 .backlinks > ul.overflow > li > a.internal:hover {
   background-color: transparent;
-  color: var(--secondary);
+  color: var(--color-accent);
 }

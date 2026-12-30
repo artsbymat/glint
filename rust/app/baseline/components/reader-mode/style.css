@@ -42,8 +42,8 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 .readermode svg {
   width: 20px;
   height: 20px;
-  fill: var(--darkgray);
-  stroke: var(--darkgray);
+  fill: var(--color-text);
+  stroke: var(--color-text);
   transition: opacity 0.1s;
   position: absolute;
   top: calc(50% - 10px);
@@ -67,7 +67,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   }
   .page > #quartz-body .sidebar.left:has(.explorer) {
     box-sizing: border-box;
-    background-color: var(--light);
+    background-color: var(--color-background);
     margin: 0;
     padding: 1rem 0;
     position: sticky;

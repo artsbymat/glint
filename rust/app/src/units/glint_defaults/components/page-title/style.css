@@ -8,13 +8,13 @@
 }
 
 .page-title a {
-  color: var(--dark);
+  color: var(--color-heading);
   text-decoration: none;
   transition: color 0.15s ease;
 }
 
 .page-title a:hover {
-  color: var(--secondary);
+  color: var(--color-accent);
 }
 
 .spacer {

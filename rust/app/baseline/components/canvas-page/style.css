@@ -34,10 +34,10 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   margin: 0;
 }
 .canvas-container {
-  background-color: var(--light);
+  background-color: var(--color-background);
   background-image: radial-gradient(
     circle,
-    var(--lightgray) 1px,
+    var(--color-border) 1px,
     transparent 1px
   );
   cursor: grab;
@@ -77,8 +77,8 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   left: 0;
 }
 .canvas-node {
-  border: 2px solid var(--canvas-node-color, var(--lightgray));
-  background: var(--light);
+  border: 2px solid var(--canvas-node-color, var(--color-border));
+  background: var(--color-background);
   border-radius: 6px;
   flex-direction: column;
   transition: box-shadow 0.15s;
@@ -91,7 +91,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   box-shadow: 0 2px 8px #00000026;
 }
 .canvas-node-content {
-  color: var(--darkgray);
+  color: var(--color-text);
   word-wrap: break-word;
   flex: 1;
   min-height: 0;
@@ -122,7 +122,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   overflow: hidden;
 }
 .canvas-node-file .canvas-file-label a {
-  color: var(--canvas-node-color, var(--secondary));
+  color: var(--canvas-node-color, var(--color-accent));
   align-items: center;
   gap: 4px;
   text-decoration: none;
@@ -130,7 +130,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 }
 .canvas-node-file .canvas-file-label a:before {
   content: "";
-  background: var(--canvas-node-color, var(--secondary));
+  background: var(--canvas-node-color, var(--color-accent));
   flex-shrink: 0;
   width: 12px;
   height: 12px;
@@ -175,7 +175,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   height: auto;
 }
 .canvas-node-file .canvas-embed-content pre {
-  background: var(--lightgray);
+  background: var(--color-surface);
   border-radius: 4px;
   padding: 0.5em;
   overflow-x: auto;
@@ -184,13 +184,13 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   font-size: 0.85em;
 }
 .canvas-node-file .canvas-file-subpath {
-  color: var(--gray);
+  color: var(--color-text-muted);
   margin-left: auto;
   font-size: 0.75rem;
 }
 .canvas-node-file .canvas-node-content > .canvas-file-link {
   height: 100%;
-  color: var(--secondary);
+  color: var(--color-accent);
   justify-content: center;
   align-items: center;
   gap: 6px;
@@ -221,7 +221,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   overflow: hidden;
 }
 .canvas-node-link .canvas-link-label a {
-  color: var(--canvas-node-color, var(--secondary));
+  color: var(--canvas-node-color, var(--color-accent));
   align-items: center;
   gap: 4px;
   text-decoration: none;
@@ -229,7 +229,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 }
 .canvas-node-link .canvas-link-label a:before {
   content: "";
-  background: var(--canvas-node-color, var(--secondary));
+  background: var(--canvas-node-color, var(--color-accent));
   flex-shrink: 0;
   width: 12px;
   height: 12px;
@@ -250,13 +250,13 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   overflow: hidden;
 }
 .canvas-node-link .canvas-iframe-wrapper iframe {
-  background: var(--light);
+  background: var(--color-background);
   border: none;
   width: 100%;
   height: 100%;
 }
 .canvas-node-link .canvas-iframe-wrapper .canvas-iframe-fallback {
-  background: var(--light);
+  background: var(--color-background);
   justify-content: center;
   align-items: center;
   font-size: 0.85rem;
@@ -265,19 +265,19 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   inset: 0;
 }
 .canvas-node-link .canvas-iframe-wrapper .canvas-iframe-fallback a {
-  color: var(--secondary);
+  color: var(--color-accent);
   text-decoration: underline;
 }
 .canvas-node-group {
   border-style: dashed;
-  border-color: var(--canvas-node-color, var(--gray));
+  border-color: var(--canvas-node-color, var(--color-text-muted));
   background: 0 0;
   border-radius: 12px;
   overflow: visible;
 }
 .canvas-node-group .canvas-group-label {
-  background: var(--light);
-  color: var(--canvas-node-color, var(--darkgray));
+  background: var(--color-background);
+  color: var(--canvas-node-color, var(--color-text));
   padding: 0 8px;
   font-size: 0.85rem;
   font-weight: 600;
@@ -296,11 +296,11 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   pointer-events: stroke;
 }
 .canvas-edge-label-bg {
-  fill: var(--light);
+  fill: var(--color-background);
   fill-opacity: 0.85;
 }
 .canvas-edge-label {
-  fill: var(--darkgray);
+  fill: var(--color-text);
   pointer-events: none;
   font-size: 0.8rem;
 }
@@ -315,11 +315,11 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   right: 12px;
 }
 .canvas-controls button {
-  border: 1px solid var(--lightgray);
-  background: var(--light);
+  border: 1px solid var(--color-border);
+  background: var(--color-background);
   width: 32px;
   height: 32px;
-  color: var(--darkgray);
+  color: var(--color-text);
   cursor: pointer;
   border-radius: 6px;
   justify-content: center;
@@ -329,13 +329,13 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   display: flex;
 }
 .canvas-controls button:hover {
-  background: var(--lightgray);
+  background: var(--color-surface);
 }
 .canvas-controls button svg {
   pointer-events: none;
 }
 .canvas-controls .canvas-zoom-group {
-  border: 1px solid var(--lightgray);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
   flex-direction: column;
   display: flex;
@@ -346,7 +346,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   border-radius: 0;
 }
 .canvas-controls .canvas-zoom-group button:first-child {
-  border-bottom: 1px solid var(--lightgray);
+  border-bottom: 1px solid var(--color-border);
 }
 .page[data-frame="canvas"] {
   --canvas-sidebar-width: 300px;
@@ -368,8 +368,8 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   height: 100vh;
   width: var(--canvas-sidebar-width);
   box-sizing: border-box;
-  background: var(--light);
-  border-right: 1px solid var(--lightgray);
+  background: var(--color-background);
+  border-right: 1px solid var(--color-border);
   top: 0;
   left: calc(-1 * var(--canvas-sidebar-width));
   z-index: 20;
@@ -379,11 +379,11 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   box-shadow: 8px 0 24px #0000001f;
 }
 .page[data-frame="canvas"] .canvas-sidebar-toggle {
-  border: 1px solid var(--lightgray);
-  background: var(--light);
+  border: 1px solid var(--color-border);
+  background: var(--color-background);
   width: 32px;
   height: 32px;
-  color: var(--darkgray);
+  color: var(--color-text);
   cursor: pointer;
   z-index: 30;
   border-radius: 6px;
@@ -398,7 +398,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   left: 12px;
 }
 .page[data-frame="canvas"] .canvas-sidebar-toggle:hover {
-  background: var(--lightgray);
+  background: var(--color-surface);
 }
 .page[data-frame="canvas"] .canvas-sidebar-toggle svg {
   pointer-events: none;
@@ -508,13 +508,13 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   width: 100vw;
   height: 100vh;
   min-height: unset;
-  background-color: var(--light);
+  background-color: var(--color-background);
 }
 .canvas-container:fullscreen {
   width: 100vw;
   height: 100vh;
   min-height: unset;
-  background-color: var(--light);
+  background-color: var(--color-background);
 }
 .canvas-container:-webkit-full-screen .canvas-controls {
   position: fixed;

@@ -305,7 +305,9 @@ pub(super) fn template(m: &ArgMatches, root: &Path, interactive: bool) -> io::Re
             entry["enabled"] = explicit.into();
         }
     }
-    if let Some((_, data)) = PALETTES.iter().find(|(id, _)| *id == selected) {
+    if selected != "default"
+        && let Some((_, data)) = PALETTES.iter().find(|(id, _)| *id == selected)
+    {
         safe_dir(&base)?;
         let dir = base.join(&selected);
         safe_dir(&dir)?;

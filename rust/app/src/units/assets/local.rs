@@ -348,7 +348,7 @@ fn module(files: &mut Files, name: &str, code: String) -> String {
 // Preserve the original cascade order without depending on packed byte ranges.
 pub(super) fn component_css(cfg: &Value) -> io::Result<Vec<u8>> {
     let glint = super::super::pipeline::glint_design(cfg);
-    let mut css = String::from("@layer glint-base{");
+    let mut css = String::from("@layer components{");
     for name in [
         "breadcrumbs",
         "article-title",
@@ -390,13 +390,13 @@ pub(super) fn apply(
     let cfg = &inputs.config;
     let theme = inputs.theme.as_deref();
     let glint = super::super::pipeline::glint_design(cfg);
-    let mut css = String::new();
+    let mut css = String::from("@layer components{");
     let mut scripts = String::new();
     let glint_style = glint
         .then(|| glint_default("assets/styles/custom.css"))
         .flatten();
     if let Some(source) = glint_style {
-        let css = dynamic::minify_css(source);
+        let css = format!("@layer theme{{{}}}", dynamic::minify_css(source));
         files
             .get_mut(&res.index_css)
             .ok_or(io::ErrorKind::InvalidData)?
@@ -446,7 +446,9 @@ pub(super) fn apply(
         css.push_str(glint_default("assets/styles/reading-order.css").unwrap());
     }
     let (mut post, extras) = components(root, cfg, manifest, res, files, &mut scripts)?;
+    css.push_str("}@layer plugins{");
     plugins(root, &inputs.plugins, files, &mut css, &mut scripts)?;
+    css.push_str("}@layer theme{");
     if let Some(dir) = theme {
         for path in [
             dir.join("style.scss"),
@@ -470,6 +472,7 @@ pub(super) fn apply(
             }
         }
     }
+    css.push_str("}@layer overrides{");
     for path in extras {
         css.push_str(&style(root, &path)?);
     }
@@ -495,6 +498,7 @@ pub(super) fn apply(
         }
         css.push_str(&style(root, &path)?);
     }
+    css.push('}');
     let js = root.join("assets/scripts");
     for path in list(root, &js)? {
         if path.extension().is_some_and(|s| s == "js") && !(glint && path == Path::new("custom.js"))

@@ -28,17 +28,17 @@
     border: none;
     border-radius: 8px;
     background: transparent;
-    color: var(--darkgray);
+    color: var(--color-text);
     cursor: pointer;
   }
 
   .mobile-toc-toggle[aria-expanded="true"] {
-    background: var(--highlight);
-    color: var(--secondary);
+    background: var(--color-highlight);
+    color: var(--color-accent);
   }
 
   .mobile-toc-toggle:focus-visible {
-    outline: 2px solid var(--secondary);
+    outline: 2px solid var(--color-accent);
     outline-offset: 2px;
   }
 
@@ -97,7 +97,7 @@
     font-weight: 700;
     letter-spacing: 0.05em;
     text-transform: uppercase;
-    color: var(--gray);
+    color: var(--color-text-muted);
   }
 
   .mobile-toc-panel .toc-content.overflow > li > a {
@@ -108,7 +108,7 @@
   }
 
   .mobile-toc-panel a:focus-visible {
-    outline: 2px solid var(--secondary);
+    outline: 2px solid var(--color-accent);
     outline-offset: -2px;
   }
 }

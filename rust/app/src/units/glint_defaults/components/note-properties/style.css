@@ -1,6 +1,6 @@
 .note-properties {
-  border: 1px solid var(--lightgray);
-  background: color-mix(in srgb, var(--lightgray) 18%, var(--light));
+  border: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--color-border) 18%, var(--color-background));
   border-radius: 10px;
   margin: 0.85rem 0 1.25rem;
   font-size: 0.875rem;
@@ -8,14 +8,14 @@
 }
 
 .note-properties[open] > .note-properties-header {
-  border-bottom: 1px solid var(--lightgray);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .note-properties .note-properties-header {
   cursor: pointer;
   -webkit-user-select: none;
   user-select: none;
-  color: var(--darkgray);
+  color: var(--color-text);
   align-items: center;
   gap: 0.5rem;
   padding: 0.55rem 0.9rem;
@@ -31,7 +31,7 @@
 }
 
 .note-properties .note-properties-header .collapse-indicator {
-  color: var(--gray);
+  color: var(--color-text-muted);
   display: flex;
 }
 
@@ -46,13 +46,13 @@
 }
 
 .note-properties .note-properties-count {
-  color: var(--gray);
+  color: var(--color-text-muted);
   font-size: 0.75rem;
   font-weight: 500;
 }
 
 .note-properties .note-properties-row {
-  border-bottom: 1px solid color-mix(in srgb, var(--lightgray) 65%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 65%, transparent);
   display: flex;
 }
 
@@ -62,7 +62,7 @@
 
 .note-properties .note-properties-key {
   box-sizing: border-box;
-  color: var(--gray);
+  color: var(--color-text-muted);
   word-break: break-word;
   flex: 0 0 28%;
   align-self: flex-start;
@@ -101,7 +101,7 @@
 }
 
 .note-properties .note-properties-empty {
-  color: var(--gray);
+  color: var(--color-text-muted);
   font-style: italic;
 }
 
@@ -117,7 +117,7 @@
 }
 
 .note-properties .note-properties-link {
-  color: var(--secondary);
+  color: var(--color-accent);
   text-decoration: none;
 }
 
@@ -177,7 +177,7 @@
 }
 
 .note-properties .note-properties-tag {
-  color: var(--secondary);
+  color: var(--color-accent);
   text-decoration: none;
 }
 
@@ -188,11 +188,11 @@
 .note-properties
   .multi-select-pill:has(a.note-properties-tag):hover
   .note-properties-tag {
-  color: var(--tertiary);
+  color: var(--color-accent-hover);
 }
 
 .note-properties .note-properties-object code {
-  background: var(--highlight);
+  background: var(--color-highlight);
   word-break: break-all;
   border-radius: 4px;
   padding: 0.1rem 0.35rem;

@@ -294,7 +294,8 @@ fn design_modes_use_their_own_assets_and_config_discovery() {
     let p = Project::new("design-modes");
     p.run("create --no-interactive");
     let config = p.read("glint.config.yaml");
-    let palette = p.read("themes/default/theme.yaml");
+    assert!(!p.0.join("themes/default").exists());
+    let palette = include_str!("../src/units/assets/palettes/default.yaml");
     assert!(palette.contains("#fdf6e3"));
     assert!(p.read("content/index.md").contains("Welcome to Glint"));
     for path in ["components", "assets", "themes/default/og"] {
@@ -486,7 +487,10 @@ fn native_html_og_uses_css_and_invalidates_cache() {
     let first = card();
     assert!(first == original);
     let css = "themes/default/og/style.css";
-    p.write(css, &p.read(css).replace("var(--light)", "#124578"));
+    p.write(
+        css,
+        &p.read(css).replace("var(--color-background)", "#124578"),
+    );
     p.run("build");
     let second = card();
     assert!(first != second);

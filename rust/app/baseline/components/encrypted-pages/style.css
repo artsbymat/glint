@@ -44,11 +44,11 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   display: flex;
 }
 .encrypted-page-icon {
-  color: var(--gray, #6b7280);
+  color: var(--color-text-muted, #6b7280);
   opacity: 0.6;
 }
 .encrypted-page-label {
-  color: var(--darkgray, #4b5563);
+  color: var(--color-text, #4b5563);
   margin: 0;
   font-size: 0.95rem;
   line-height: 1.5;
@@ -59,9 +59,9 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   display: flex;
 }
 .encrypted-page-input {
-  border: 1px solid var(--lightgray, #d1d5db);
-  background: var(--light, #fff);
-  color: var(--dark, #111);
+  border: 1px solid var(--color-border, #d1d5db);
+  background: var(--color-background, #fff);
+  color: var(--color-heading, #111);
   border-radius: 4px;
   outline: none;
   flex: 1;
@@ -71,7 +71,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
   transition: border-color 0.15s;
 }
 .encrypted-page-input:focus {
-  border-color: var(--secondary, #3b82f6);
+  border-color: var(--color-accent, #3b82f6);
 }
 .encrypted-page-input:disabled {
   opacity: 0.6;
@@ -79,8 +79,8 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 }
 .encrypted-page-submit {
   cursor: pointer;
-  background: var(--secondary, #3b82f6);
-  color: var(--light, #fff);
+  background: var(--color-accent, #3b82f6);
+  color: var(--color-background, #fff);
   white-space: nowrap;
   border: none;
   border-radius: 4px;
