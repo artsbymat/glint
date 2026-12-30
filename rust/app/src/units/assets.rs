@@ -794,6 +794,7 @@ pub(super) fn emit_resolved_resources(
             }
         }
     }
+    dynamic::lazy_widgets(&mut files, &res, &manifest)?;
     if !config["configuration"]["multilingual"].is_null() {
         dynamic::multilingual_scripts(&mut files, &res)?;
     }
@@ -828,21 +829,22 @@ pub(super) fn emit_resolved_resources(
             .get_mut(&res.component_css)
             .ok_or(io::ErrorKind::InvalidData)?
             .extend_from_slice(include_bytes!("assets/excalidraw.css"));
-        // Client-side navigation and popovers need the element on every page.
-        // It runs before the imports, so a failing site script cannot stop it.
+        let drawing = concat!(
+            "const DRAWING_LABELS=",
+            include_str!("assets/excalidraw-labels.json"),
+            ";\n",
+            include_str!("assets/excalidraw.js")
+        );
+        let path = format!(
+            "./static/scripts/drawing-{}.js",
+            &sha256_hex(drawing.as_bytes())[..8]
+        );
+        files.insert(path[2..].to_owned(), drawing.as_bytes().to_vec());
+        let loader = include_str!("assets/lazy-drawing.js").replace("__MODULE__", &path);
         files
             .get_mut(&res.postscript_js)
             .ok_or(io::ErrorKind::InvalidData)?
-            .splice(
-                0..0,
-                concat!(
-                    "const DRAWING_LABELS=",
-                    include_str!("assets/excalidraw-labels.json"),
-                    ";\n",
-                    include_str!("assets/excalidraw.js")
-                )
-                .bytes(),
-            );
+            .splice(0..0, loader.bytes());
     }
     if dynamic::plugin_enabled(config, "obsidian-flavored-markdown") {
         files

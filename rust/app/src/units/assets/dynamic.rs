@@ -1735,3 +1735,52 @@ mod tests {
         assert_eq!(files[&res.postscript_js], orig_post);
     }
 }
+
+pub(super) fn lazy_widgets(
+    files: &mut HashMap<String, Vec<u8>>,
+    res: &HashedResources,
+    manifest: &AssetsPackManifest,
+) -> io::Result<()> {
+    let invalid = || io::Error::other("Missing widget initialization in browser pack");
+    let mut post = String::from_utf8(files.remove(&res.postscript_js).ok_or_else(invalid)?)
+        .map_err(io::Error::other)?;
+    let mut loaders = String::new();
+    for (path, owner) in &manifest.script_owners {
+        if !matches!(owner.as_str(), "plugin:search" | "plugin:graph")
+            || !post.contains(path)
+            || !files.contains_key(path)
+        {
+            continue;
+        }
+        post = post
+            .split_inclusive('\n')
+            .filter(|line| !line.contains(path))
+            .collect();
+        let search = owner == "plugin:search";
+        let mut module = path.clone();
+        if search {
+            // The first import happens after the initial navigation event.
+            if let Some((_, new)) = patch_and_rehash_script(files, path, |js| {
+                let hook = r#"document.addEventListener("nav",xu)"#;
+                if !js.contains(hook) {
+                    return Err(invalid());
+                }
+                Ok(js.replace(hook, &format!("xu();{hook}")))
+            })? {
+                module = new;
+            }
+        }
+        let loader = include_str!("lazy-widget.js")
+            .replace("__SEARCH__", &search.to_string())
+            .replace("__MODULE__", &format!("./{module}"));
+        if search {
+            loaders.insert_str(0, &loader);
+        } else {
+            loaders.push_str(&loader);
+        }
+    }
+
+    loaders.push_str(&post);
+    files.insert(res.postscript_js.clone(), loaders.into_bytes());
+    Ok(())
+}
