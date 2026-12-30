@@ -43,17 +43,15 @@ fn hash_file(path: &Path) -> io::Result<Hash> {
     Ok(digest.finalize().into())
 }
 
-fn inventory(root: &Path, rel: &Path, files: &mut Inventory) -> io::Result<()> {
+fn collect_files(root: &Path, rel: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
     for entry in fs::read_dir(root.join(rel))? {
         let entry = entry?;
         let path = rel.join(entry.file_name());
         let kind = entry.file_type()?;
         if kind.is_dir() {
-            inventory(root, &path, files)?;
+            collect_files(root, &path, files)?;
         } else if kind.is_file() {
-            if let std::collections::btree_map::Entry::Vacant(slot) = files.entry(path) {
-                slot.insert(hash_file(&entry.path())?);
-            }
+            files.push(path);
         } else {
             return Err(io::Error::other(
                 "Cache inventory contains a non-regular file",
@@ -63,12 +61,39 @@ fn inventory(root: &Path, rel: &Path, files: &mut Inventory) -> io::Result<()> {
     Ok(())
 }
 
+fn hash_files<P: AsRef<Path> + Send>(
+    root: &Path,
+    paths: Vec<P>,
+    jobs: usize,
+) -> io::Result<Vec<(P, Hash)>> {
+    parallel::map(
+        paths,
+        jobs,
+        || (),
+        |_, _, path| {
+            let hash = hash_file(&root.join(path.as_ref()))?;
+            Ok((path, hash))
+        },
+    )
+}
+
+// Keep traversal and duplicate checks serial. Hash independent regular files
+// with the same bounded workers as the renderer, then preserve sorted keys.
+fn inventory(root: &Path, mut known: Inventory, jobs: usize) -> io::Result<Inventory> {
+    let mut paths = Vec::new();
+    collect_files(root, Path::new(""), &mut paths)?;
+    paths.retain(|path| !known.contains_key(path));
+    let entries = hash_files(root, paths, jobs)?;
+    known.extend(entries);
+    Ok(known)
+}
+
 fn asset_inputs(path: Option<&Path>, manifests: &Inventory) -> io::Result<Option<Inventory>> {
     let Some(path) = path else { return Ok(None) };
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.is_dir() => {
             // Fingerprint the exact bytes used to resolve enabled plugins.
-            let mut files = manifests
+            let files = manifests
                 .iter()
                 .filter_map(|(manifest, hash)| {
                     manifest
@@ -77,8 +102,7 @@ fn asset_inputs(path: Option<&Path>, manifests: &Inventory) -> io::Result<Option
                         .map(|rel| (rel.to_owned(), *hash))
                 })
                 .collect();
-            inventory(path, Path::new(""), &mut files)?;
-            Ok(Some(files))
+            inventory(path, files, 1).map(Some)
         }
         Ok(meta) if meta.is_file() => {
             Ok(Some(BTreeMap::from([(PathBuf::new(), hash_file(path)?)])))
@@ -142,7 +166,7 @@ fn slot(root: &Path, second: bool) -> PathBuf {
     root.join(if second { "snapshot-b" } else { "snapshot-a" })
 }
 
-fn read_snapshot(root: &Path, current: &Current, build: Hash) -> io::Result<Snapshot> {
+fn read_snapshot(root: &Path, current: &Current, build: Hash, jobs: usize) -> io::Result<Snapshot> {
     let slot = slot(root, current.slot);
     let data = fs::read(slot.join("state.json"))?;
     if Hash::from(Sha256::digest(&data)) != current.state {
@@ -152,8 +176,7 @@ fn read_snapshot(root: &Path, current: &Current, build: Hash) -> io::Result<Snap
     if snapshot.build != build || snapshot.preview.resources.is_none() {
         return Err(io::Error::other("Cache build inputs differ"));
     }
-    let mut actual = Inventory::new();
-    inventory(&slot.join("site"), Path::new(""), &mut actual)?;
+    let actual = inventory(&slot.join("site"), Inventory::new(), jobs)?;
     if snapshot.outputs != actual {
         return Err(io::Error::other("Cached output inventory differs"));
     }
@@ -294,16 +317,15 @@ pub(crate) fn run(
             None
         }
     };
-    let previous =
-        current
-            .as_ref()
-            .and_then(|current| match read_snapshot(&root, current, build) {
-                Ok(snapshot) => Some(snapshot),
-                Err(err) => {
-                    println!("Build cache fallback: {err}");
-                    None
-                }
-            });
+    let previous = current.as_ref().and_then(|current| {
+        match read_snapshot(&root, current, build, spec.worker_count()) {
+            Ok(snapshot) => Some(snapshot),
+            Err(err) => {
+                println!("Build cache fallback: {err}");
+                None
+            }
+        }
+    });
     if verbose || !crate::terminal::out() {
         println!(
             "Build cache {}",
@@ -317,10 +339,9 @@ pub(crate) fn run(
     let stage = next.join("site");
     let files: Vec<String> =
         serde_json::from_value(discover(&spec.content_dir, &cfg.raw_config)?["all"].take())?;
-    let inputs: BTreeMap<_, _> = files
-        .iter()
-        .map(|rel| Ok((rel.clone(), hash_file(&spec.content_dir.join(rel))?)))
-        .collect::<io::Result<_>>()?;
+    let inputs: BTreeMap<_, _> = hash_files(&spec.content_dir, files.clone(), spec.worker_count())?
+        .into_iter()
+        .collect();
     let mut changes = super::super::serve::ChangedPaths::default();
     let restored = previous.is_some();
     let previous_site = slot(&root, !next_slot).join("site");
@@ -398,12 +419,16 @@ pub(crate) fn run(
             state.parsed, state.transformed, state.rendered
         );
     }
-    let mut outputs = Inventory::new();
-    inventory(&stage, Path::new(""), &mut outputs)?;
+    let outputs = inventory(&stage, Inventory::new(), spec.worker_count())?;
     prepare_clean_output_dir(spec, output)?;
-    for rel in outputs.keys() {
-        copy_file(&stage, output, rel)?;
-    }
+    // The inventory contains unique relative paths. Wait for every copy
+    // before reporting success or committing the next snapshot.
+    parallel::map(
+        outputs.keys().collect(),
+        spec.worker_count(),
+        || (),
+        |_, _, rel| copy_file(&stage, output, rel),
+    )?;
 
     report(output, &stats, outputs.len())?;
 

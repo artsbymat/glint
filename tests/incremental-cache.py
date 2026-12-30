@@ -52,8 +52,10 @@ def main():
                 check=True,
             )
 
-        def build(project, output, cache=None, *, succeeds=True):
+        def build(project, output, cache=None, *, succeeds=True, jobs=None):
             command = [args.binary, "build", "-o", output]
+            if jobs is not None:
+                command += ["--jobs", str(jobs)]
             if not args.og:
                 command += ["--no-og"]
             if cache is not None:
@@ -87,7 +89,7 @@ def main():
         git(first, "add", "content", "glint.config.yaml")
         git(first, "commit", "--quiet", "-m", "Synthetic input")
         cache = run / "original-cache"
-        cold = build(first, first / "public", cache)
+        cold = build(first, first / "public", cache, jobs=1)
         assert "Build cache miss" in cold
 
         next_project = run / "second-checkout"
@@ -103,7 +105,7 @@ def main():
         (content / "Target.md").write_text(
             (content / "Target.md").read_text().replace("Original target text.", "Updated target text.")
         )
-        warm = build(next_project, output, restored)
+        warm = build(next_project, output, restored, jobs=4)
         assert "Build cache hit" in warm and "Build cache fallback" not in warm
         work = re.search(r"parsed (\d+), transformed (\d+), rendered (\d+)", warm)
         assert work and tuple(map(int, work.groups())) == (1, 3, 3), warm

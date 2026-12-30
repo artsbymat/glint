@@ -71,6 +71,13 @@ pub struct ProjectSpec {
     pub repo_root: Option<PathBuf>,
 }
 
+impl ProjectSpec {
+    fn worker_count(&self) -> usize {
+        self.jobs
+            .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get().min(4)))
+    }
+}
+
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct SiteDoc {
     pub slug: String,
@@ -2654,9 +2661,7 @@ pub(crate) fn build_resolved(
 ) -> io::Result<BuildStats> {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     let _trim = TrimHeap;
-    let jobs = spec
-        .jobs
-        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get().min(4)));
+    let jobs = spec.worker_count();
     cfg.encrypted_toc = false;
     let drawing_opts = excalidraw::options(cfg)?;
     cfg.reload_script = reload_script;
