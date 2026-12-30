@@ -1,0 +1,89 @@
+# Glint build and browser baseline
+
+The reference binary was built at `f6df4ac` with rustc 1.100.0 on Linux
+x86-64 using the locked release profile. It occupied 41,301,608 bytes.
+Use the same filesystem, hardware and build options for comparisons.
+Keep generated reports and screenshots outside the checkout.
+
+## Reproduce the measurements
+
+Run from the repository root. The Linux build harness uses Python 3 and
+`wait4` for per-process peak resident memory. Run benchmarks separately
+from tests and other workloads.
+
+```sh
+cargo build --locked --release --manifest-path rust/app/Cargo.toml --bin glint
+bin="$PWD/rust/app/target/release/glint"
+python3 tests/publication-baseline.py "$bin"
+python3 tests/build-baseline.py "$bin" --sizes 100 1000 --compare
+python3 tests/build-baseline.py "$bin" --sizes 10000
+mkdir -p rust/.test-output
+TMPDIR="$PWD/rust/.test-output" python3 tests/build-baseline.py "$bin" --sizes 50000
+```
+
+Each trial creates a fresh vault from [the benchmark configuration](../fixtures/benchmark/glint.config.yaml).
+Each note has three distinct outgoing wikilinks, seed 42, fixed dates and no
+attachments. The cold build starts with an empty Glint cache and destination.
+The warm build reuses both, then the edit appends one line to the first note.
+OS filesystem caches are left intact. Timings include process startup and
+exclude input generation and inventory. Social previews are skipped for
+timing and enabled for publication checks. For binaries supporting
+`create --full`, add `--templates` to the publication check to compare the
+two generated sites byte for byte with a fixed clock. The JSON lines report minimum,
+median and maximum for seconds, peak KiB and output bytes over five trials.
+
+## Build results
+
+Times are median seconds with the observed range in parentheses. Peak memory
+and output size are cold medians. The first three sizes used tmpfs. The stress
+test uses a disk-backed directory because of the larger cache.
+
+| Notes | Cold | Warm | One edit | Peak KiB | Output bytes |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 0.118 (0.089–0.125) | 0.089 (0.087–0.090) | 0.063 (0.062–0.095) | 51,660 | 2,994,701 |
+| 1,000 | 0.425 (0.421–0.441) | 0.241 (0.215–0.246) | 0.224 (0.216–0.250) | 90,532 | 19,614,998 |
+| 10,000 | 3.425 (3.338–3.470) | 1.828 (1.799–1.844) | 1.823 (1.788–1.832) | 272,028 | 186,322,508 |
+
+The 50,000-note stress run overlapped other tests. Its cold median was
+22.624 seconds (18.874–52.585), warm median 22.202 (16.678–30.609)
+and edit median 26.206 (11.477–44.789). Cold peak memory was 1,141,768 KiB
+and output occupied 929,526,478 bytes. Use these results for capacity
+planning only. Repeat on an idle disk before attributing delays to Glint.
+
+At 1,000 notes, disabling backlinks, search or graph individually yielded
+cold medians of 0.428, 0.407 and 0.418 seconds. Their output sizes fell by
+355,737, 1,128,118 and 2,679,843 bytes respectively. The time ranges overlap.
+Use the 10,000-note case for the provisional 5% regression check and repeat
+noisy comparisons before drawing conclusions.
+
+## Browser measurements
+
+Install the locked development dependencies and Playwright Chromium.
+In one terminal, start a loopback server from a temporary project.
+
+```sh
+bin="$PWD/rust/app/target/release/glint"
+project=$(mktemp -d)
+cp fixtures/benchmark/glint.config.yaml "$project/"
+cp -R fixtures/layout-and-spa "$project/content"
+(cd "$project" && "$bin" build --serve --port 18234 --no-og -o layout)
+```
+
+In a second terminal at the repository root, run the browser harness.
+
+```sh
+node tests/browser-baseline.mjs http://127.0.0.1:18234/ "$(mktemp -d)"
+```
+
+Each viewport and color mode gets five fresh Chromium contexts with external
+requests blocked. Keep the same Glint server and browser version for consistent
+compression. Transfer sizes come from same-origin Resource Timing entries at
+network idle, including headers. Navigation measures the interval from a link
+click to observing the destination heading, including Playwright polling.
+
+| Width | Mode | Median total bytes | Median JS bytes | Navigation ms (median and range) |
+| ---: | --- | ---: | ---: | ---: |
+| 1440 | light | 374,880 | 256,552 | 29.6 (28.4–43.4) |
+| 1440 | dark | 374,880 | 256,552 | 24.5 (20.8–32.0) |
+| 390 | light | 374,880 | 256,552 | 40.4 (28.5–41.7) |
+| 390 | dark | 374,880 | 256,552 | 30.0 (28.6–33.5) |
