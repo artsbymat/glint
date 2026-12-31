@@ -21,14 +21,14 @@ This makes the folder `plugins/banner/`. Three of its files matter here.
 <aside class="travel-banner">{{options.message}}</aside>
 ```
 
-`style.scss` is how it looks:
+`style.css` is how it looks:
 
-```scss title="plugins/banner/style.scss"
+```css title="plugins/banner/style.css"
 .travel-banner {
   margin-bottom: 1.5rem;
   padding: 0.75rem 1rem;
-  border-left: 4px solid var(--secondary);
-  background: var(--highlight);
+  border-left: 4px solid var(--color-accent);
+  background: var(--color-highlight);
 }
 ```
 

@@ -33,11 +33,7 @@ plugins:
     enabled: true
     strictLineBreaks: true
   github-flavored-markdown: true
-  table-of-contents:
-    mobile: true
-    layout:
-      position: right
-      priority: 10
+  table-of-contents: true
   description: true
   latex: true
   explicit-publish: false
@@ -49,6 +45,7 @@ plugins:
   og-image: true
   cname: false
   canvas-page: true
+  slides: true
   obsidian-plugin-excalidraw: true
   content-page: true
   folder-page: true

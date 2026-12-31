@@ -33,9 +33,35 @@ cd my-site
 
 The setup wizard can start with a new note, copy an existing folder, or link a
 folder in place. Use `glint create --no-interactive` to skip the prompts.
+By default the generated configuration inherits plugin and layout settings
+and records the publishing choice. Use `glint create --full` to list plugin
+switches and layout settings. New projects start with analytics off.
+
+Run `glint config validate` to check the project without building it.
+Use `glint config validate -c path/to/glint.config.yaml` for a specific file.
+`glint config defaults` prints the full starter template and
+`glint config schema` prints JSON Schema for editor completion. The schema
+covers starter settings, plugin switches and built-in option hints. See the
+[plugin settings index](docs/content/3%20Customize/Plugin%20Settings.md).
+Build the site to check content-dependent settings and local plugins.
+
+Use `glint config show` to inspect resolved settings and publication rules.
+For a project using a plugin list, run `glint config migrate --dry-run`
+to see how a mapping would affect plugin order, options and layout.
+Both commands accept `-c FILE` and print redacted YAML without writing
+project files. See [the migration guide](docs/content/3%20Customize/Configure%20Your%20Site.md#preview-a-plugin-migration)
+before changing an existing project.
 
 The [baseline inventory](rust/app/baseline/README.md) records asset provenance and
 third-party notices.
+See the [architecture decisions](ARCHITECTURE.md) and [open work](ROADMAP.md).
+
+## Color palettes
+
+Set `configuration.theme.name` in `glint.config.yaml` to `default`, `catppuccin`,
+`nord` or `tokyo-night`. All four share the same layout, fonts and controls.
+The [theme guide](docs/content/3%20Customize/Change%20the%20Theme.md) covers
+light and dark colors and local overrides.
 
 ## Incremental builds
 
@@ -77,3 +103,26 @@ alternate links point to the deployed site. See the
 The project uses the [MIT License](LICENSE). Third-party notices are kept with
 the relevant code and assets. Initial commit dates reflect a reconstructed
 development history.
+
+## Link prefetch
+
+By default Glint fetches local HTML on keyboard focus or after 65 ms of
+hover. Set `configuration.prefetch` to `false` or `"off"` to disable it,
+or `viewport` to also fetch visible links. The default mode is `hover`.
+Data saving and slow 2G connections suppress speculative requests.
+
+## Upgrading an existing garden
+
+Run `glint config migrate --dry-run` from the project directory before
+building a project that uses plugin lists or prefixed names. Review the
+preview, especially publication filters and omitted plugins. Apply the
+mapping manually, then run `glint config validate` and `glint config show`.
+Use `glint config schema` for editor settings and `glint create --full`
+for a new project with an annotated configuration.
+
+Convert Sass expressions, imports and mixins to native CSS. Put project
+rules in `assets/styles/custom.css` and additive component rules in
+`components/<name>/style.css`. The default theme ships in the binary.
+See the [migration table and semantic colors](ARCHITECTURE.md#styles-and-themes)
+before updating custom themes. Check both color modes and review the
+generated site before publishing.

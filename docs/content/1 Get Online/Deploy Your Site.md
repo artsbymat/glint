@@ -1,5 +1,5 @@
 ---
-description: Put a Glint project online with GitHub Pages, Cloudflare Pages, Vercel or your own server.
+description: Put a Glint project online with GitHub Pages, Cloudflare Workers or Pages, Netlify, Vercel or your own server.
 aliases:
   - start/publishing-online
   - customize/incremental-builds
@@ -85,7 +85,7 @@ jobs:
         id: deploy
 ```
 
-Create an empty repository on GitHub. In **Settings → Pages**, set the source to **GitHub Actions**. Then push the project:
+Create an empty repository on GitHub. Open **Settings**, select **Pages** and set the source to **GitHub Actions**. Then push the project:
 
 ```sh
 git init -b main
@@ -99,6 +99,39 @@ Open the **Actions** tab and wait for the green check. The site is at `https://<
 
 From now on, publishing is a commit and a push.
 
+## Cloudflare Workers
+
+If **Set up your application** shows **Deploy command** and **Preview command**, you are creating a Worker. Wrangler reads the output directory from a file in your repository. If you see **Build output directory**, skip to [Cloudflare Pages](#cloudflare-pages).
+
+Save `wrangler.jsonc` next to `glint.config.yaml`. Replace `travel-notes` with the **Project name** you plan to use in Cloudflare.
+
+```json title="wrangler.jsonc"
+{
+  "name": "travel-notes",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./public",
+    "not_found_handling": "404-page"
+  }
+}
+```
+
+Commit and push both `wrangler.jsonc` and [the build script](#1-add-the-build-script). In **Workers & Pages**, connect your Git repository and fill in **Set up your application**.
+
+| Setting | Value |
+| :--- | :--- |
+| Project name | `travel-notes` (use the same name as in `wrangler.jsonc`) |
+| Build command | `bash scripts/build-site.sh` |
+| Deploy command | `npx wrangler deploy` |
+| Preview command | `npx wrangler preview` |
+| Enable Preview builds | Turn on to preview changes on other branches |
+
+Click **Deploy**. Glint builds the site in `public/`, then Wrangler uploads that folder. Open the address Cloudflare shows for your Worker.
+
+Open **Settings**, select **Build** and set the build variable `GLINT_BASE_URL` to the production address, such as `https://travel-notes.<your-subdomain>.workers.dev` or your custom domain. Rebuild the site so Glint uses that address for absolute links.
+
+See the Cloudflare [build settings](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/) and [static site routing](https://developers.cloudflare.com/workers/static-assets/routing/static-site-generation/).
+
 ## Cloudflare Pages
 
 Create a Pages project from your repository in **Workers & Pages** and enter:
@@ -109,6 +142,25 @@ Create a Pages project from your repository in **Workers & Pages** and enter:
 | Build command | `bash scripts/build-site.sh` |
 | Build output directory | `public` |
 | Environment variable | `GLINT_BASE_URL=https://<project>.pages.dev` |
+
+## Netlify
+
+Save `netlify.toml` next to `glint.config.yaml` in the root of your repository.
+
+```toml title="netlify.toml"
+[build]
+  command = 'bash scripts/build-site.sh --base-url "$URL"'
+  publish = "public"
+```
+
+Netlify sets `URL` to your main site address, such as `https://travel-notes.netlify.app`. If you connect a custom domain later, rebuild the site so Glint uses the new address for absolute links.
+
+1. Commit and push `netlify.toml` and [the build script](#1-add-the-build-script).
+2. In the Netlify team dashboard, select **Add new project** and import your repository from GitHub.
+3. Choose your production branch, usually `main`. Check that the build command matches the one above and the publish directory is `public`.
+4. Deploy the project. When the build finishes, open the site address shown in Netlify.
+
+Each push to your production branch now rebuilds the site. You can change the [build settings](https://docs.netlify.com/build/configure-builds/file-based-configuration/) in `netlify.toml`.
 
 ## Vercel
 

@@ -3442,7 +3442,7 @@ pub fn render_with_fonts(
             };
             let tint = color(&edge["tint"], "transparent");
             let stroke = if tint == "transparent" {
-                "var(--gray, #868e96)"
+                "var(--color-text-muted, #868e96)"
             } else {
                 &tint
             };

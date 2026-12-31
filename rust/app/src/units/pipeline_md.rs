@@ -1930,7 +1930,8 @@ fn apply_mermaid_expand(node: &mut Value) {
             "properties": {
                 "className": ["expand-button"],
                 "aria-label": "Expand mermaid diagram",
-                "data-view-component": true
+                "data-view-component": true,
+                "disabled": true
             },
             "children": [{
                 "type": "element",
@@ -2702,6 +2703,25 @@ pub fn transform_markdown_document_with_options(
     if let Some((runner, page)) = hooks {
         mdast = runner.markdown_ast(page, mdast)?;
     }
+    if active("slides")
+        && doc.frontmatter.get("slides").is_some_and(Value::is_boolean)
+        && let Some(blocks) = mdast["children"].as_array_mut()
+    {
+        let lines: Vec<_> = markdown.lines().collect();
+        for block in blocks {
+            if block["type"] != "thematicBreak" {
+                continue;
+            }
+            if let Some(line) = block["position"]["start"]["line"].as_u64()
+                && let Some([before, "---", after]) =
+                    lines.get((line as usize).saturating_sub(2)..=line as usize)
+                && before.trim().is_empty()
+                && after.trim().is_empty()
+            {
+                block["data"]["hProperties"]["data-slide-break"] = json!("true");
+            }
+        }
+    }
     if enabled_plugin("obsidian-plugin-excalidraw").is_some() {
         preserve_drawing_selectors(&mut mdast);
     }
@@ -3067,7 +3087,7 @@ mod tests {
                 .contains(r#"<div class="el-pre"><div class="mermaid-diagram">"#)
         );
         assert!(mermaid_doc.body_html.contains(
-            r#"<button class="expand-button" aria-label="Expand mermaid diagram" data-view-component>"#
+            r#"<button class="expand-button" aria-label="Expand mermaid diagram" data-view-component disabled>"#
         ));
         assert!(
             mermaid_doc

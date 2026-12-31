@@ -40,16 +40,16 @@ function closeActivePopovers() {
 }
 
 function ensureMaplibreStylesheet() {
-  if (document.querySelector(`link[data-glint-maplibre-css]`)) return Promise.resolve();
+  if (document.querySelector("style[data-glint-maplibre-css]")) return Promise.resolve();
   return new Promise((resolve, reject) => {
-    const link = document.createElement("link");
-    link.rel = "stylesheet";
-    link.href = MAPLIBRE_CSS_URL;
-    link.dataset.persist = "true";
-    link.dataset.glintMaplibreCss = "true";
-    link.onload = () => resolve();
-    link.onerror = () => reject(new Error("Failed to load MapLibre CSS"));
-    document.head.appendChild(link);
+    // Keep late-loaded MapLibre defaults below the site's theme and overrides.
+    const style = document.createElement("style");
+    style.dataset.persist = "true";
+    style.dataset.glintMaplibreCss = "true";
+    style.onload = () => resolve();
+    style.onerror = () => reject(new Error("Failed to load MapLibre CSS"));
+    style.textContent = `@import url("${MAPLIBRE_CSS_URL}") layer(components.maplibre);`;
+    document.head.appendChild(style);
   });
 }
 
@@ -158,7 +158,7 @@ function readColor(name) {
 }
 
 function tintDarkStyle(style) {
-  const [paper, accent, gray, ink] = ["--light", "--secondary", "--gray", "--darkgray"].map(readColor);
+  const [paper, accent, gray, ink] = ["--color-background", "--color-accent", "--color-text-muted", "--color-text"].map(readColor);
   const blend = (color, amount) =>
     `rgb(${paper.map((value, i) => Math.round(value + (color[i] - value) * amount)).join(",")})`;
   const fills = { water: blend(accent, 0.16), landcover: blend(gray, 0.08), landuse: blend(gray, 0.05), building: blend(gray, 0.1) };

@@ -55,7 +55,38 @@ async function check(label) {
     await page.goto(`${origin}/area/nested/open`);
     await page.locator('.explorer-ul a[href="/garden/area/nested/open"]').waitFor();
     assert.deepEqual(indexes, ["/garden/static/pageIndex.json"], `${label}: opening a page skips note text`);
-    assert.deepEqual(await results("needleword"), ["Open note"], `${label}: search finds note text`);
+    const { promise: indexReady, resolve: releaseIndex } = Promise.withResolvers();
+    await page.route("**/contentIndex.json", async (route) => {
+      await indexReady;
+      // Keep the first note large enough to yield before the next note.
+      const response = await route.fetch();
+      const notes = await response.json();
+      Object.values(notes)[0].content += " synthetic".repeat(80000);
+      indexes.push(new URL(route.request().url()).pathname);
+      await route.fulfill({ response, json: notes });
+    }, { times: 1 });
+    const progress = page.getByRole("progressbar", { name: "Preparing search" });
+    const [titles] = await Promise.all([
+      results("needleword"),
+      (async () => {
+        try {
+          await progress.waitFor();
+          assert.equal(await progress.getAttribute("value"), null);
+          await progress.evaluate((bar) => {
+            window.searchProgressValues = [];
+            new MutationObserver(() => window.searchProgressValues.push(bar.value))
+              .observe(bar, { attributeFilter: ["value"] });
+          });
+        } finally {
+          releaseIndex();
+        }
+      })(),
+    ]);
+    assert.deepEqual(titles, ["Open note"], `${label}: search finds note text`);
+    const values = await page.evaluate(() => window.searchProgressValues);
+    assert.ok(values.some(value => value > 0 && value < 1), `${label}: indexing advances the progress bar`);
+    assert.equal(values.at(-1), 1, `${label}: indexing completes the progress bar`);
+    assert.equal(await page.locator(".results-container progress").count(), 0);
     for (const query of ["needlew", "NEEDLE", "cafe", "réad", "part", "two-part", "生", "last"]) {
       assert.deepEqual(await results(query), ["Open note"], `${label}: ${query} finds note text`);
     }
@@ -82,6 +113,15 @@ async function check(label) {
     await page.goto(origin);
     await page.locator(".explorer-ul .folder-container").first().waitFor();
     assert.deepEqual(await results("Open note"), ["Open note"], `${label}: titles stay searchable without note text`);
+    assert.deepEqual(errors, []);
+
+    await page.route("**/contentIndex.json", (route) => route.fulfill({ json: null }), { times: 1 });
+    await page.goto(origin);
+    await page.locator(".explorer-ul .folder-container").first().waitFor();
+    await page.locator(".search-button").first().click();
+    await page.locator(".search-bar").fill("needleword");
+    await page.getByRole("status").filter({ hasText: "Could not prepare search" }).waitFor();
+    assert.equal(await page.locator(".results-container progress").count(), 0);
     assert.deepEqual(errors, []);
   } finally {
     await context.close();

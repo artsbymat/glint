@@ -109,7 +109,7 @@ const checks = {
     const before = await content(page)
     const stored = () => page.evaluate(() => [...Object.keys(localStorage),...Object.keys(sessionStorage)].filter(key => /excalidraw|glint:/i.test(key)))
     assert.deepEqual(await page.locator("glint-drawing > .drawing-controls").locator("button,select,input").evaluateAll(all => all.map(el => el.getAttribute("aria-label"))),
-      ["Drawing theme","Zoom out","Fit drawing","Zoom in","Fullscreen"])
+      ["Drawing theme","Zoom in","Reset zoom to 100%","Zoom out","Fit drawing","Fullscreen"])
     // Drag from the label, from an element with an inert link, and from the paper.
     const centre = async id => {
       const box = await page.locator(`[data-element="${id}"]`).first().boundingBox()

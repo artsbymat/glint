@@ -28,11 +28,13 @@ try {
   }
   const item = (page,id) => page.locator(`glint-drawing > svg > g[data-element="${id}"], glint-drawing > svg > a > g[data-element="${id}"]`)
   const view = locator => locator.getAttribute("viewBox")
-  const wheel = async (page,locator,delta=120) => {
+  const wheel = async (page,locator,camera,delta=120) => {
+    const previous = camera && await view(camera)
     const {x,y,width,height} = await locator.boundingBox()
     await page.mouse.move(x+width/2,y+height/2)
     await page.mouse.wheel(0,delta)
-    await page.waitForTimeout(120)
+    if (camera) await page.waitForFunction(([svg,old]) => svg.getAttribute("viewBox") !== old,
+      [await camera.elementHandle(),previous])
   }
 
   await Promise.all([
@@ -93,8 +95,8 @@ try {
       const nested = item(page,"drawLive").locator("svg[data-nested]")
       const still = item(page,"drawStil").locator("svg[data-original]")
       let before = await view(outer)
-      await wheel(page,note)
-      assert.notEqual(await view(outer),before,"The wheel zooms the drawing over an inactive note")
+      await wheel(page,note,outer)
+      assert.notEqual(await view(outer),before,"The wheel pans the drawing over an inactive note")
       assert.equal(await note.evaluate(el => el.scrollTop),0)
       await host.locator(":scope > .drawing-controls").getByRole("button",{name:"Fit drawing"}).click()
       before = await view(outer)
@@ -110,7 +112,7 @@ try {
       const home = await view(nested)
       const other = await view(still)
       await nested.click()
-      await wheel(page,nested,-120)
+      await wheel(page,nested,nested,-120)
       const zoomed = await view(nested)
       assert.notEqual(zoomed,home)
       const {x,y,width,height} = await nested.boundingBox()
@@ -124,7 +126,7 @@ try {
       await page.keyboard.press("0")
       assert.equal(await view(nested),home)
       await page.keyboard.press("Escape")
-      await wheel(page,nested)
+      await wheel(page,nested,outer)
       assert.equal(await view(nested),home)
       assert.notEqual(await view(outer),before)
       await still.click()

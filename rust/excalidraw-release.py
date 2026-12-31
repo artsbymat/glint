@@ -34,8 +34,6 @@ with tempfile.TemporaryDirectory() as tmp:
         original = cfg.read_text() if cfg.exists() else "configuration: {}\nplugins:\n  canvas-page: true\n"
         for mode in ["absent", "false", "true"]:
             entry = f"  obsidian-plugin-excalidraw: {mode}\n"
-            if "plugins:\n  - source:" in original:
-                entry = f"  - source: obsidian-plugin-excalidraw\n    enabled: {mode}\n"
             cfg.write_text(original.rstrip() + "\n" + ("" if mode == "absent" else entry))
             out = project / mode
             run("build", "--no-og", "-d", project / "content", "-c", cfg, "-o", out)
@@ -51,7 +49,12 @@ with tempfile.TemporaryDirectory() as tmp:
             index = Path("static/contentIndex.json")
             assert json.loads((out / index).read_text()) == json.loads((project / "absent" / index).read_text()), name
             script = next(out.glob("postscript-*.js")).read_text()
-            assert ('customElements.define("glint-drawing"' in script) == (mode == "true"), name
+            definition = 'customElements.define("glint-drawing"'
+            assert definition not in script, name
+            modules = list(out.glob("static/scripts/drawing-*.js"))
+            assert len(modules) == int(mode == "true"), name
+            if modules:
+                assert modules[0].read_text().count(definition) == 1, name
             home = (out / "index.html").read_text()
             if name in ("site", "multilingual"):
                 assert "graph-container" in home and "search-button" in home, name

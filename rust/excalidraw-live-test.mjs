@@ -19,7 +19,7 @@ try {
   const url = await new Promise((resolve,reject)=>{
     const timer = setTimeout(()=>reject(Error("Server timeout")),15000)
     const check = chunk=>{
-      const match = String(chunk).match(/http:\/\/127\.0\.0\.1:\d+/)
+      const match = String(chunk).match(/http:\/\/(?:127\.0\.0\.1|localhost):\d+/)
       if (match) {clearTimeout(timer); resolve(match[0])}
     }
     child.stdout.on("data",check)

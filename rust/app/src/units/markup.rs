@@ -1,4 +1,4 @@
-use super::assets::local::{component_names, load_plugin, merge, validate};
+use super::assets::local::{LocalPlugin, component_names, merge, validate};
 use layout_rs::port::{render_fragment, render_frame, render_page};
 use serde_json::{Value, json};
 use std::{
@@ -21,7 +21,7 @@ const COMPONENT: &str = "{{{open}}}{{{content}}}{{{close}}}";
 pub(crate) fn names() -> BTreeSet<&'static str> {
     component_names()
         .into_iter()
-        .filter(|name| *name != "encrypted-pages")
+        .filter(|name| !matches!(*name, "encrypted-pages" | "slides"))
         .chain([
             "404",
             "canvas-controls",
@@ -152,7 +152,7 @@ fn escape_into(out: &mut String, text: &str) {
 
 struct Widget {
     template: Template,
-    options: Value,
+    options: std::sync::Arc<Value>,
 }
 
 #[derive(Default)]
@@ -196,7 +196,11 @@ fn html_node(html: String) -> Value {
 }
 
 impl Markup {
-    pub(super) fn load(root: &Path, config: &mut Value) -> io::Result<Self> {
+    pub(super) fn load(
+        root: &Path,
+        config: &mut Value,
+        plugins: &[LocalPlugin],
+    ) -> io::Result<Self> {
         let mut markup = Self::default();
         if let Some(labels) = config["configuration"].get("labels") {
             if !labels
@@ -282,18 +286,11 @@ impl Markup {
                 }
             }
         }
-        for plugin in config["plugins"].as_array_mut().into_iter().flatten() {
-            let Some(source) = plugin["source"]
-                .as_str()
-                .filter(|s| s.starts_with("./plugins/"))
-                .map(str::to_owned)
-            else {
-                continue;
-            };
-            if plugin["enabled"] != true {
-                continue;
-            }
-            let (dir, spec, options) = load_plugin(root, &source["./plugins/".len()..], plugin)?;
+        for local in plugins {
+            let plugin = &mut config["plugins"][local.index];
+            let source = format!("./plugins/{}", local.name);
+            let dir = &local.dir;
+            let spec = &local.spec;
             if spec["widget"].is_null() {
                 continue;
             }
@@ -328,7 +325,13 @@ impl Markup {
                 }
                 plugin["layout"] = combined;
             }
-            markup.widgets.insert(source, Widget { template, options });
+            markup.widgets.insert(
+                source,
+                Widget {
+                    template,
+                    options: local.options.clone(),
+                },
+            );
         }
         Ok(markup)
     }
@@ -363,7 +366,7 @@ impl Markup {
             .filter(move |(name, _)| placement.shows(name, is_index))
             .map(move |(name, widget)| {
                 let mut state = state.clone();
-                state["options"] = widget.options.clone();
+                state["options"] = (*widget.options).clone();
                 let html = widget.template.render(&state, &BTreeMap::new());
                 (name.as_str(), html_node(html))
             })

@@ -29,7 +29,6 @@ pub struct HashedResources {
 #[serde(rename_all = "camelCase")]
 pub(super) struct AssetsPackManifest {
     config_sha256: String,
-    overrides: HashMap<String, String>,
     named: HashMap<String, String>,
     #[serde(default)]
     pub(super) prescript_owners: Vec<String>,
@@ -325,6 +324,20 @@ pub(super) mod dynamic;
 mod font_fallbacks;
 pub(crate) mod local;
 
+pub(crate) const FONT_ROLES: [&str; 11] = [
+    "header",
+    "body",
+    "code",
+    "title",
+    "interface",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+];
+
 pub(super) fn font_name(font: &serde_json::Value) -> Option<&str> {
     font.as_str()
         .or_else(|| font["name"].as_str())
@@ -523,19 +536,7 @@ fn self_host_fonts(
 
 fn font_url(config: &serde_json::Value) -> Option<String> {
     let mut merged: Vec<MergedGoogleFont<'_>> = Vec::new();
-    for role in [
-        "header",
-        "body",
-        "code",
-        "title",
-        "interface",
-        "h1",
-        "h2",
-        "h3",
-        "h4",
-        "h5",
-        "h6",
-    ] {
+    for role in FONT_ROLES {
         let Some(spec) = resolve_font_spec(config, role) else {
             continue;
         };
@@ -628,9 +629,49 @@ fn read_verified_pack_file(
     Ok(data)
 }
 
+// Preserve disabled entries for asset selection. The rendering pipeline
+// filters them out after resolving widget layouts and publication rules.
+pub(super) struct AssetInputs {
+    pub config: serde_json::Value,
+    pub plugins: Vec<local::LocalPlugin>,
+    theme: Option<PathBuf>,
+    pub config_hash: [u8; 32],
+}
+
+impl AssetInputs {
+    pub(super) fn resolve(
+        root: &Path,
+        raw: &[u8],
+        mut config: serde_json::Value,
+    ) -> io::Result<Self> {
+        local::check_legacy_paths(&root.join("overrides"))?;
+        let plugins = local::resolve_plugins(root, &config)?;
+        let theme = local::theme(root, &mut config)?;
+        Ok(Self {
+            config,
+            plugins,
+            theme,
+            config_hash: Sha256::digest(raw).into(),
+        })
+    }
+}
+
 pub fn emit_component_resources_portable(
     pack_dir: Option<&Path>,
     config_path: &Path,
+    overrides_dir: Option<&Path>,
+    output_dir: &Path,
+) -> io::Result<HashedResources> {
+    let root = config_path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    let raw = fs::read(config_path)?;
+    let inputs = AssetInputs::resolve(root, &raw, super::pipeline::parse_config(&raw)?)?;
+    emit_resolved_resources(pack_dir, root, &inputs, overrides_dir, output_dir)
+}
+
+pub(super) fn emit_resolved_resources(
+    pack_dir: Option<&Path>,
+    root: &Path,
+    inputs: &AssetInputs,
     overrides_dir: Option<&Path>,
     output_dir: &Path,
 ) -> io::Result<HashedResources> {
@@ -652,75 +693,36 @@ pub fn emit_component_resources_portable(
             read_verified_pack_file(pack_dir, rel, expected, false)?,
         );
     }
-    let raw = fs::read(config_path)?;
-    let changed = sha256_hex(&raw) != manifest.config_sha256;
-    let mut edited = false;
-    let styles_path = overrides_dir
-        .map(|o| o.join("styles"))
-        .filter(|s| s.is_dir());
-    if let Some(ovr) = overrides_dir
-        && styles_path.is_some()
-    {
-        for (rel, hash) in &manifest.overrides {
-            match fs::read(ovr.join(rel)) {
-                Ok(bytes) => edited |= sha256_hex(&bytes) != *hash,
-                Err(e) if e.kind() == io::ErrorKind::NotFound => edited = true,
-                Err(e) => return Err(e),
-            }
-        }
-        if let Some(ref styles) = styles_path
-            && !edited
-        {
-            let mut paths = Vec::new();
-            walk_files(styles, ovr, &mut paths)?;
-            edited = paths.iter().any(|p| {
-                p.extension()
-                    .is_some_and(|ext| ext == "scss" || ext == "css")
-                    && !manifest
-                        .overrides
-                        .contains_key(p.to_string_lossy().as_ref())
-            });
-        }
+    let changed = hex::encode(inputs.config_hash) != manifest.config_sha256;
+    if let Some(dir) = overrides_dir {
+        local::check_legacy_paths(dir)?;
     }
-    let root = config_path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     let local = local::DIRS.iter().any(|name| root.join(name).is_dir());
     let mut extra = 0;
-    let mut config = super::pipeline::parse_config(&raw)?;
-    let glint = super::pipeline::glint_design(&config);
+    let config = &inputs.config;
+    let glint = super::pipeline::glint_design(config);
     let lightbox = config["configuration"]["assets"]["lightbox"] == true;
-    let extras = lightbox || dynamic::plugin_enabled(&config, "reading-order");
-    let customize = changed || edited || local || glint || extras;
-    let theme = if customize {
-        local::theme(root, &mut config)?
-    } else {
-        None
-    };
-    let font_fallbacks = font_fallbacks::Fallbacks::for_config(&config)?;
+    let extras = lightbox || dynamic::plugin_enabled(config, "reading-order");
+    files.insert(res.component_css.clone(), local::component_css(config)?);
+    let customize = changed || local || glint || extras;
+    let theme = &inputs.theme;
+    let font_fallbacks = font_fallbacks::Fallbacks::for_config(config)?;
+    files.insert(
+        res.index_css.clone(),
+        dynamic::stylesheet(config, &font_fallbacks)?.into_bytes(),
+    );
     if customize {
-        let css = files
-            .get_mut(&res.index_css)
-            .ok_or(io::ErrorKind::InvalidData)?;
-        if styles_path.is_none() {
-            dynamic::use_stock_styles(css)?;
-        }
-        *css = dynamic::stylesheet(
-            std::str::from_utf8(css).map_err(io::Error::other)?,
-            &config,
-            if edited { styles_path.as_deref() } else { None },
-            &font_fallbacks,
-        )?
-        .into_bytes();
         if changed || theme.is_some() {
-            dynamic::scripts(&mut files, &mut res, &config, &manifest)?;
-            dynamic::optional_assets(&mut files, &mut res, &config, &manifest, |rel| {
+            dynamic::scripts(&mut files, &mut res, config, &manifest)?;
+            dynamic::optional_assets(&mut files, &mut res, config, &manifest, |rel| {
                 let expected = manifest
                     .optional_files
                     .get(rel)
                     .ok_or(io::ErrorKind::InvalidData)?;
                 read_verified_pack_file(pack_dir, rel, expected, true)
             })?;
-            if font_origin(&config) == "selfHosted"
-                && let Some(url) = font_url(&config)
+            if font_origin(config) == "selfHosted"
+                && let Some(url) = font_url(config)
             {
                 let allow_download = config["configuration"]["theme"]["cdnCaching"] == false;
                 self_host_fonts(&url, allow_download, &mut files)?;
@@ -728,22 +730,11 @@ pub fn emit_component_resources_portable(
                     .push("static/fonts/glint-fonts.css".into());
             }
         }
-        if local
-            || glint
-            || extras
-            || config["plugins"].as_array().is_some_and(|plugins| {
-                plugins.iter().any(|p| {
-                    p["enabled"] == true
-                        && p["source"]
-                            .as_str()
-                            .is_some_and(|s| s.starts_with("./plugins/"))
-                })
-            })
-        {
-            local::apply(root, &config, theme.as_deref(), &manifest, &res, &mut files)?;
+        if local || glint || extras || !inputs.plugins.is_empty() {
+            local::apply(root, inputs, &manifest, &res, &mut files)?;
             extra = local::copy_public(root, theme.as_deref(), output_dir)?;
         }
-        if dynamic::plugin_enabled(&config, "short-permalinks") {
+        if dynamic::plugin_enabled(config, "short-permalinks") {
             dynamic::short_assets(&mut files, &res)?;
         }
     }
@@ -754,9 +745,9 @@ pub fn emit_component_resources_portable(
             let updated = if text.starts_with("@layer quartz-fonts{")
                 || text.starts_with("@layer glint-fonts{")
             {
-                Some(dynamic::fonts_layered_css(&config, &font_fallbacks)?)
+                Some(dynamic::fonts_layered_css(config, &font_fallbacks)?)
             } else if text.starts_with("h1,h2,h3,h4,h5,h6{font-family:") {
-                Some(dynamic::fonts_unlayered_css(&config, &font_fallbacks)?)
+                Some(dynamic::fonts_unlayered_css(config, &font_fallbacks)?)
             } else {
                 None
             };
@@ -771,9 +762,14 @@ pub fn emit_component_resources_portable(
             }
         }
     }
+    dynamic::lazy_widgets(&mut files, &res, &manifest)?;
     if !config["configuration"]["multilingual"].is_null() {
         dynamic::multilingual_scripts(&mut files, &res)?;
     }
+    files
+        .get_mut(&res.component_css)
+        .ok_or(io::ErrorKind::InvalidData)?
+        .extend_from_slice(b"@layer components{");
     if config["plugins"].as_array().is_some_and(|plugins| {
         plugins.iter().any(|plugin| {
             is_community_plugin_source(&plugin["source"], "table-of-contents")
@@ -790,13 +786,46 @@ pub fn emit_component_resources_portable(
             .ok_or(io::ErrorKind::InvalidData)?
             .extend_from_slice(include_bytes!("assets/mobile-toc.js"));
     }
-    if dynamic::plugin_enabled(&config, "canvas-page") {
+    let canvas = dynamic::plugin_enabled(config, "canvas-page");
+    let drawings = dynamic::plugin_enabled(config, "obsidian-plugin-excalidraw");
+    let viewer_import = if canvas || drawings {
+        let code = include_bytes!("assets/viewer.js");
+        let name = format!("viewer-{}.js", &sha256_hex(code)[..12]);
+        files.insert(format!("static/scripts/{name}"), code.to_vec());
+        files
+            .get_mut(&res.component_css)
+            .ok_or(io::ErrorKind::InvalidData)?
+            .extend_from_slice(include_bytes!("assets/viewer.css"));
+        format!("import {{viewer}} from './{name}';\n")
+    } else {
+        String::new()
+    };
+    if canvas {
+        // Project scripts may already have replaced the packed Canvas module.
+        for (old, owner) in &manifest.script_owners {
+            if owner != "plugin:canvas-page" || files.remove(old).is_none() {
+                continue;
+            }
+            let code = viewer_import.clone() + include_str!("assets/canvas-viewer.js");
+            let path = format!(
+                "static/scripts/canvas-{}.js",
+                &sha256_hex(code.as_bytes())[..12]
+            );
+            let post = files
+                .get_mut(&res.postscript_js)
+                .ok_or(io::ErrorKind::InvalidData)?;
+            *post = std::str::from_utf8(post)
+                .map_err(io::Error::other)?
+                .replace(old, &path)
+                .into_bytes();
+            files.insert(path, code.into_bytes());
+        }
         files
             .get_mut(&res.component_css)
             .ok_or(io::ErrorKind::InvalidData)?
             .extend_from_slice(include_bytes!("assets/canvas-appearance.css"));
     }
-    if dynamic::plugin_enabled(&config, "obsidian-plugin-excalidraw") {
+    if drawings {
         dynamic::drawing_search(&mut files, &res)?;
         for (name, bytes) in super::embedded::DRAWING_FONTS {
             files.insert(format!("static/excalidraw/{name}"), bytes.to_vec());
@@ -805,23 +834,25 @@ pub fn emit_component_resources_portable(
             .get_mut(&res.component_css)
             .ok_or(io::ErrorKind::InvalidData)?
             .extend_from_slice(include_bytes!("assets/excalidraw.css"));
-        // Client-side navigation and popovers need the element on every page.
-        // It runs before the imports, so a failing site script cannot stop it.
+        let drawing = viewer_import
+            + concat!(
+                "const DRAWING_LABELS=",
+                include_str!("assets/excalidraw-labels.json"),
+                ";\n",
+                include_str!("assets/excalidraw.js")
+            );
+        let path = format!(
+            "./static/scripts/drawing-{}.js",
+            &sha256_hex(drawing.as_bytes())[..8]
+        );
+        files.insert(path[2..].to_owned(), drawing.as_bytes().to_vec());
+        let loader = include_str!("assets/lazy-drawing.js").replace("__MODULE__", &path);
         files
             .get_mut(&res.postscript_js)
             .ok_or(io::ErrorKind::InvalidData)?
-            .splice(
-                0..0,
-                concat!(
-                    "const DRAWING_LABELS=",
-                    include_str!("assets/excalidraw-labels.json"),
-                    ";\n",
-                    include_str!("assets/excalidraw.js")
-                )
-                .bytes(),
-            );
+            .splice(0..0, loader.bytes());
     }
-    if dynamic::plugin_enabled(&config, "obsidian-flavored-markdown") {
+    if dynamic::plugin_enabled(config, "obsidian-flavored-markdown") {
         files
             .get_mut(&res.component_css)
             .ok_or(io::ErrorKind::InvalidData)?
@@ -830,19 +861,42 @@ pub fn emit_component_resources_portable(
             .get_mut(&res.postscript_js)
             .ok_or(io::ErrorKind::InvalidData)?
             .extend_from_slice(include_bytes!("assets/mermaid-mobile.js"));
+        // SPA navigation keeps the initial postscript, even when the first page has no Tweets.
+        files
+            .get_mut(&res.postscript_js)
+            .ok_or(io::ErrorKind::InvalidData)?
+            .extend_from_slice(include_bytes!("assets/tweets.js"));
     }
     files
         .get_mut(&res.component_css)
         .ok_or(io::ErrorKind::InvalidData)?
         .extend_from_slice(include_bytes!("assets/embeds.css"));
 
-    // SPA navigation keeps the initial postscript, even when the first page has no Tweets.
     files
-        .get_mut(&res.postscript_js)
+        .get_mut(&res.component_css)
         .ok_or(io::ErrorKind::InvalidData)?
-        .extend_from_slice(include_bytes!("assets/tweets.js"));
-
-    // Keep pack verification and component offsets based on the adopted sources.
+        .push(b'}');
+    if dynamic::plugin_enabled(config, "slides") {
+        let dir = root.join("components/slides");
+        // The component loader imports a local replacement as an ES module.
+        if !dir.join("script.js").is_file() {
+            let postscript = files
+                .get_mut(&res.postscript_js)
+                .ok_or(io::ErrorKind::InvalidData)?;
+            postscript.splice(..0, include_bytes!("assets/slides.js").iter().copied());
+        }
+        // Keep both sets of slide rules above the unlayered article typography.
+        let css = files
+            .get_mut(&res.component_css)
+            .ok_or(io::ErrorKind::InvalidData)?;
+        css.extend_from_slice(include_bytes!("assets/slides.css"));
+        let path = dir.join("style.css");
+        if path.is_file() {
+            local::validate(root, &path)?;
+            css.extend_from_slice(local::style(root, &path)?.as_bytes());
+        }
+    }
+    // Normalize embedded resources after verifying the adopted sources.
     let mut renamed_resources = HashMap::new();
     for (path, bytes) in &mut files {
         if !path.ends_with(".css") && !path.ends_with(".js") {
@@ -853,23 +907,47 @@ pub fn emit_component_resources_portable(
             .resource_after_owners
             .get(path)
             .is_some_and(|owner| owner == "plugin:obsidian-flavored-markdown");
-        if mermaid || text.contains("quartz") {
+        let packed =
+            path.starts_with("static/resource-") || path.starts_with("static/scripts/script-");
+        if mermaid || packed || text.contains("quartz") {
             let mut renamed = text
                 .replace("quartz-root", "glint-root")
                 .replace("quartz-body", "glint-body")
                 .replace("data-quartz-", "data-glint-")
-                .replace("@layer quartz-base", "@layer glint-base")
-                .replace("@layer quartz-fonts", "@layer glint-fonts")
+                .replace("@layer quartz-base", "@layer components")
+                .replace("@layer quartz-fonts", "@layer base")
                 .replace("quartz-fonts.css", "glint-fonts.css")
                 .replace("__quartzSpa", "__glintSpa")
                 .replace("__quartzPrefetchMode", "__glintPrefetchMode")
                 .replace("quartzPrefetch", "glintPrefetch")
                 .replace("quartzStaticUrl", "glintStaticUrl");
+            if packed {
+                // Translate only built-in resources. Never rewrite project CSS or scripts.
+                for (old, token) in [
+                    ("--textHighlight", "--color-mark"),
+                    ("--lightgray", "--color-border"),
+                    ("--secondary", "--color-accent"),
+                    ("--highlight", "--color-highlight"),
+                    ("--darkgray", "--color-text"),
+                    ("--tertiary", "--color-accent-hover"),
+                    ("--light", "--color-background"),
+                    ("--gray", "--color-text-muted"),
+                    ("--dark", "--color-heading"),
+                ] {
+                    renamed = renamed.replace(old, token);
+                }
+            }
             if mermaid {
                 // Inline Mermaid uses the Expand button. Keep zoom inside the dialog.
                 renamed = renamed.replace(
                     "mountAsync:r})=>r(t,e)",
                     "mountAsync:r})=>r(t,e,{zoom:false})",
+                );
+                // Lazy diagram rendering can finish after SPA navigation. Expose
+                // the control only once its SVG and click handler are ready.
+                renamed = renamed.replace(
+                    r#"n.addEventListener("click",a),y(i,o)"#,
+                    r#"n.addEventListener("click",a),n.disabled=false,y(i,o)"#,
                 );
                 // The content fills the dialog width, but zoom should pivot on the SVG.
                 renamed = renamed
@@ -1006,14 +1084,14 @@ mod tests {
 
         let static_files = emit_static(
             &repo.join("rust/app/src/units/brand"),
-            Some(&fixture.join("overrides/static")),
+            Some(&fixture.join("static")),
             &[],
             &out,
         )
         .unwrap();
         assert!(static_files.iter().any(|p| p.ends_with("example.txt")));
         assert_eq!(
-            fs::read(fixture.join("overrides/static/example.txt")).unwrap(),
+            fs::read(fixture.join("static/example.txt")).unwrap(),
             fs::read(out.join("static/example.txt")).unwrap()
         );
         assert_eq!(
@@ -1156,24 +1234,7 @@ mod tests {
             )
         );
 
-        let manifest: serde_json::Value = serde_json::from_slice(
-            crate::units::embedded::lookup(crate::units::embedded::PACKED_ASSETS, "manifest.json")
-                .unwrap(),
-        )
-        .unwrap();
-        let index_key = manifest["named"]["index.css"].as_str().unwrap();
-        let packed_css = std::str::from_utf8(
-            crate::units::embedded::lookup(crate::units::embedded::PACKED_ASSETS, index_key)
-                .unwrap(),
-        )
-        .unwrap();
-        let css = dynamic::stylesheet(
-            packed_css,
-            &split_cfg,
-            None,
-            &font_fallbacks::Fallbacks::default(),
-        )
-        .unwrap();
+        let css = dynamic::stylesheet(&split_cfg, &font_fallbacks::Fallbacks::default()).unwrap();
         assert!(css.contains(r#"--titleFont:"Playfair Display""#));
         assert!(css.contains(r#"--headerFont:"Outfit""#));
         assert!(css.contains(r#"--bodyFont:"Lora""#));

@@ -126,6 +126,8 @@ glint-drawing svg a:is(:hover, :focus-visible) > g { filter: drop-shadow(0 0 3px
 
 glint-drawing { isolation: isolate; }
 glint-drawing > svg {
+  --drawing-filter: initial;
+  --drawing-bg: var(--drawing-paper);
   font: normal 16px/normal sans-serif;
   letter-spacing: normal;
   text-transform: none;
@@ -146,8 +148,7 @@ glint-drawing svg .drawing-vector { filter: var(--drawing-filter, none); }
 glint-drawing svg a:is(:hover, :focus-visible) > g.drawing-vector {
   filter: var(--drawing-filter, brightness(1)) drop-shadow(0 0 3px #38a);
 }
-:root[saved-theme=dark] glint-drawing:not([data-theme]) > svg[data-original=auto],
-glint-drawing:not([data-theme]) > svg[data-original=dark],
+:root[saved-theme=dark] glint-drawing:not([data-theme]) > svg,
 glint-drawing[data-theme=dark] > svg,
 glint-drawing[data-theme=original] > svg[data-original=dark] {
   --drawing-filter: invert(93%) hue-rotate(180deg);
@@ -158,7 +159,7 @@ glint-drawing select { color: inherit; background: inherit; font: inherit; }
 .drawing-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .drawing-slides { display: none; align-items: center; gap: 4px; }
 glint-drawing[data-slide] .drawing-slides { display: flex; }
-glint-drawing[data-slide] .drawing-controls > :is(button, select) { display: none; }
+glint-drawing[data-slide] .drawing-options > :is(button, select) { display: none; }
 glint-drawing [aria-disabled=true] { opacity: .4; }
 glint-drawing[data-slide] { outline: none; }
 /* Upstream hides frame borders and the presentation path while presenting. */
@@ -168,10 +169,10 @@ glint-drawing[data-slide] > svg :is([data-frame], [data-deck]) { visibility: hid
   inset: auto;
   margin: 0;
   padding: 4px;
-  border: 1px solid var(--lightgray, #ccc);
+  border: 1px solid var(--color-border, #ccc);
   border-radius: 8px;
-  background: var(--light, white);
-  color: var(--dark, black);
+  background: var(--color-background, white);
+  color: var(--color-heading, black);
 }
 .drawing-menu button {
   display: block;
@@ -184,7 +185,7 @@ glint-drawing[data-slide] > svg :is([data-frame], [data-deck]) { visibility: hid
   text-align: start;
   cursor: pointer;
 }
-.drawing-menu button:is(:hover, :focus-visible) { background: var(--lightgray, #eee); }
+.drawing-menu button:is(:hover, :focus-visible) { background: var(--color-surface, #eee); }
 .drawing-target {
   fill: none;
   stroke: #38a;
@@ -195,7 +196,7 @@ glint-drawing[data-slide] > svg :is([data-frame], [data-deck]) { visibility: hid
 }
 @keyframes drawing-target { 0%, 60% { opacity: 1; } to { opacity: 0; } }
 @media (hover: hover) {
-  glint-drawing:not(:hover, :focus-within) .drawing-controls { opacity: .4; }
+  glint-drawing:not(:hover, :focus-within) .drawing-options { opacity: .4; }
 }
 .popover glint-drawing > svg { width: 100% !important; height: auto !important; max-height: 17rem !important; }
 .popover glint-drawing + a { display: none; }
@@ -214,8 +215,8 @@ glint-drawing[data-slide] > svg :is([data-frame], [data-deck]) { visibility: hid
   overflow: auto;
   overscroll-behavior: contain;
   padding: 0 12px;
-  background: var(--light, white);
-  color: var(--dark, black);
+  background: var(--color-background, white);
+  color: var(--color-heading, black);
   font: 16px/1.5 var(--bodyFont, sans-serif);
 }
 .drawing-note[inert] { overflow: hidden; }
@@ -238,8 +239,8 @@ glint-drawing :is([data-nested], .drawing-note):is([data-active], :focus-visible
   overflow: hidden;
   width: 100%;
   height: 100%;
-  background: var(--light, white);
-  color: var(--dark, black);
+  background: var(--color-background, white);
+  color: var(--color-heading, black);
   font: 12px/20px sans-serif;
 }
 .drawing-frame iframe { flex: 1; min-height: 0; width: 100%; border: 0; margin: 0; }
@@ -261,28 +262,28 @@ glint-drawing :is([data-nested], .drawing-note):is([data-active], :focus-visible
   mask: var(--drawing-icon) center / contain no-repeat;
 }
 
-glint-drawing tspan.highlight { fill: var(--secondary); text-decoration: underline; }
+glint-drawing tspan.highlight { fill: var(--color-accent); text-decoration: underline; }
 
-.drawing-canvas-paper { fill: var(--light, #fff); }
-.drawing-canvas-dot { fill: var(--lightgray, #ddd); }
+.drawing-canvas-paper { fill: var(--color-background, #fff); }
+.drawing-canvas-dot { fill: var(--color-border, #ddd); }
 .drawing-canvas-card,
 .drawing-canvas-group {
-  stroke: var(--canvas-node-color, var(--gray, #868e96));
+  stroke: var(--canvas-node-color, var(--color-text-muted, #868e96));
   stroke-width: 1;
 }
 .drawing-canvas-card {
-  fill: color-mix(in srgb, var(--canvas-node-color, var(--light, white)) 9%, var(--light, white));
+  fill: color-mix(in srgb, var(--canvas-node-color, var(--color-background, white)) 9%, var(--color-background, white));
 }
 .drawing-canvas-group {
-  fill: color-mix(in srgb, var(--canvas-node-color, var(--gray, #868e96)) 7%, transparent);
+  fill: color-mix(in srgb, var(--canvas-node-color, var(--color-text-muted, #868e96)) 7%, transparent);
 }
 glint-drawing svg .drawing-canvas-label {
-  fill: var(--darkgray, #444);
+  fill: var(--color-text, #444);
   stroke: none;
 }
 glint-drawing svg .drawing-canvas-edge-label {
-  fill: var(--dark, #222);
-  stroke: var(--light, #fff);
+  fill: var(--color-heading, #222);
+  stroke: var(--color-background, #fff);
   stroke-width: 12px;
   stroke-linejoin: round;
   paint-order: stroke;
@@ -292,7 +293,7 @@ glint-drawing svg .drawing-canvas-edge-label {
   box-sizing: border-box;
   padding: 12px;
   overflow: hidden;
-  color: var(--dark, #222);
+  color: var(--color-heading, #222);
   font: 14px/1.5 var(--bodyFont, sans-serif);
 }
 .drawing-canvas-text p { margin: 0 0 .6em; }
@@ -302,3 +303,10 @@ svg[data-drawing-canvas] [data-canvas-node] .drawing-note {
 svg[data-drawing-canvas] [data-canvas-node] .drawing-note .embed-title {
   display: none;
 }
+glint-drawing > .drawing-controls {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.drawing-controls > :is(.drawing-options, .viewer-tools) { pointer-events: auto; }
+.drawing-options:not(:has(button,select:not([hidden]))) { display: none !important; }

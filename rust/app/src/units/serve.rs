@@ -747,15 +747,15 @@ mod tests {
         fs::create_dir(&input).unwrap();
         fs::write(
             root.join("glint.config.yaml"),
-            "configuration: {ignorePatterns: []}\nplugins: []",
+            "configuration: {ignorePatterns: []}\nplugins: {}",
         )
         .unwrap();
         let config_path = root.join("glint.config.yaml");
         let ovr_path = root.join("overrides");
         let initial = snapshot(&config_path, Some(&ovr_path), &input).unwrap();
-        let styles = root.join("overrides/styles");
+        let styles = root.join("assets/styles");
         fs::create_dir_all(&styles).unwrap();
-        let custom = styles.join("custom.scss");
+        let custom = styles.join("custom.css");
         fs::write(&custom, "a{}").unwrap();
         let added = snapshot(&config_path, Some(&ovr_path), &input).unwrap();
         assert_ne!(initial, added);

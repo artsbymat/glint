@@ -1,0 +1,26 @@
+configuration:
+  pageTitle: Example Garden
+  baseUrl: example.invalid/garden
+  locale: en-US
+  enableSPA: true
+  enablePopovers: true
+  ignorePatterns: [private, templates, .obsidian]
+  theme: {name: default, fontOrigin: local}
+  contentIndex: {enableSiteMap: true, enableRSS: true}
+plugins:
+  explicit-publish: false
+  unlisted-pages: true
+  encrypted-pages: true
+  search:
+    layout: {position: left, group: toolbar, priority: 20}
+  darkmode:
+    layout: {position: left, group: toolbar, priority: 30}
+  graph:
+    enabled: true
+    layout: {position: right, priority: 25}
+  note-properties:
+    includeAll: true
+    excludedProperties: [permalink, cover]
+layout:
+  groups:
+    toolbar: {direction: row, priority: 25, gap: 0.5rem}

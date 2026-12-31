@@ -2,12 +2,12 @@ use super::assets::{HashedResources, load_hashed_resources_portable};
 use super::latex_render::LatexConfig;
 use super::locales::label;
 use super::og_render::OgWebpPreset;
-use build_plan_rs::port::parse_fixture;
 use chrono::{DateTime, Datelike, Local};
 use latex_rs::port::latex as latex_crate;
 use og_rs::port::og;
 use paths_rs::port::{join_segments, path_to_root, simplify_slug};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::io;
 use std::path::Path;
 use url::{Position, Url};
@@ -25,6 +25,8 @@ pub struct FooterConfig {
 
 pub struct PipelineConfig {
     pub raw_config: Value,
+    plugin_indices: HashMap<String, usize>,
+    pub(super) asset_inputs: super::assets::AssetInputs,
     pub(super) build_hooks: super::build_hooks::BuildHooks,
     pub(super) markup: super::markup::Markup,
     pub(super) note_properties: super::pipeline_emit::properties::PropertyOptions,
@@ -48,6 +50,10 @@ pub struct PipelineConfig {
     pub generate_og: bool,
     pub(super) og_webp_preset: OgWebpPreset,
     pub footer: Option<FooterConfig>,
+}
+
+pub(crate) fn public_plugin_name(source: &str) -> &str {
+    source.strip_prefix("@quartz-community/").unwrap_or(source)
 }
 
 pub(crate) fn glint_design(config: &Value) -> bool {
@@ -76,8 +82,7 @@ fn apply_glint_layout(config: &mut Value) {
         let Some(name) = entry["source"].as_str() else {
             continue;
         };
-        let mut layout =
-            defaults["plugins"][name.strip_prefix("@quartz-community/").unwrap_or(name)].clone();
+        let mut layout = defaults["plugins"][public_plugin_name(name)].clone();
         if layout.is_null() {
             continue;
         }
@@ -130,25 +135,42 @@ pub fn extract_footer_config(config: &Value, repo_root: &Path) -> Option<FooterC
 }
 
 pub(crate) fn parse_config(raw: &[u8]) -> io::Result<Value> {
-    // Mapping deserialization rejects duplicate keys before JSON can overwrite them.
+    parse_project(raw, false)
+}
+
+/// Only read-only inspection may resolve a legacy list for comparison.
+pub(crate) fn parse_project(raw: &[u8], inspect_legacy: bool) -> io::Result<Value> {
     let yaml: serde_yaml::Value = serde_yaml::from_slice(raw)
         .map_err(|_| io::Error::other("Invalid YAML or duplicate configuration key"))?;
-    let mut config = if yaml["plugins"].is_mapping() {
-        let mut cfg = serde_json::to_value(yaml)?;
-        if !cfg["configuration"].is_object() {
-            return Err(io::Error::other("Expected a configuration mapping"));
+    let mut config = serde_json::to_value(yaml)?;
+    if !config["configuration"].is_object() {
+        return Err(io::Error::other("Expected a configuration mapping"));
+    }
+    if config.get("plugins").is_none() {
+        config["plugins"] = json!({});
+    }
+    if config["plugins"].is_object() {
+        if !inspect_legacy
+            && config["plugins"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .any(|k| k.starts_with("@quartz-community/"))
+        {
+            return Err(io::Error::other(
+                "Use short plugin names without @quartz-community/. Preview with glint config migrate --dry-run",
+            ));
         }
-        expand_plugins(&mut cfg)?;
-        cfg
-    } else {
-        let text = std::str::from_utf8(raw).map_err(io::Error::other)?;
-        let parsed = parse_fixture(text.to_owned()).map_err(io::Error::other)?;
-        let mut config = serde_json::from_str(&parsed)?;
+        expand_plugins(&mut config)?;
+    } else if inspect_legacy && config["plugins"].is_array() {
         if glint_design(&config) {
             apply_glint_layout(&mut config);
         }
-        config
-    };
+    } else {
+        return Err(io::Error::other(
+            "Expected a plugins mapping. For a legacy list, run glint config migrate --dry-run",
+        ));
+    }
     if let Some(entries) = config["plugins"].as_array_mut() {
         for entry in entries {
             if let Some(name) = entry["source"].as_str()
@@ -176,11 +198,17 @@ fn sort_plugins(config: &mut Value) {
     entries.sort_by(|a, b| order(a).total_cmp(&order(b)));
 }
 
-fn expand_plugins(cfg: &mut Value) -> io::Result<()> {
-    use super::assets::local::{check_name, merge};
+pub(crate) const OPTIONAL_PLUGINS: &[&str] = &[
+    "fonts",
+    "remove-draft",
+    "hard-line-breaks",
+    "obsidian-plugin-excalidraw",
+];
+
+pub(crate) fn project_defaults(glint: bool) -> io::Result<Value> {
+    use super::assets::local::merge;
     let mut defaults: Value =
         serde_yaml::from_str(super::embedded::DEFAULT_CONFIG_YAML).map_err(io::Error::other)?;
-    let glint = glint_design(cfg);
     if glint {
         merge(&mut defaults["layout"], glint_defaults()["layout"].clone());
         for entry in defaults["plugins"].as_array_mut().unwrap() {
@@ -193,10 +221,16 @@ fn expand_plugins(cfg: &mut Value) -> io::Result<()> {
             }
         }
     }
+    Ok(defaults)
+}
+
+fn expand_plugins(cfg: &mut Value) -> io::Result<()> {
+    use super::assets::local::{check_name, merge};
+    let mut defaults = project_defaults(glint_design(cfg))?;
     let entries = defaults["plugins"].as_array_mut().unwrap();
     let mut seen = std::collections::HashSet::new();
     for (key, value) in cfg["plugins"].as_object_mut().unwrap() {
-        let name = key.strip_prefix("@quartz-community/").unwrap_or(key);
+        let name = public_plugin_name(key);
         if !seen.insert(name) {
             return Err(io::Error::other("Duplicate plugin name"));
         }
@@ -205,16 +239,22 @@ fn expand_plugins(cfg: &mut Value) -> io::Result<()> {
         } else {
             if let Some(local) = name.strip_prefix("./plugins/") {
                 check_name(local)?;
-            } else if !matches!(
-                name,
-                "remove-draft"
-                    | "content-index"
-                    | "crawl-links"
-                    | "hard-line-breaks"
-                    | "obsidian-plugin-excalidraw"
-            ) {
+            } else if !OPTIONAL_PLUGINS.contains(&name) {
+                if matches!(name, "content-index" | "crawl-links") {
+                    let field = if name == "content-index" {
+                        "contentIndex"
+                    } else {
+                        "links"
+                    };
+                    return Err(io::Error::other(format!(
+                        "Remove plugins.{name}. Configure this feature under configuration.{field}"
+                    )));
+                }
+                let hint = suggest_plugin(name)
+                    .map(|candidate| format!(" Did you mean '{candidate}'?"))
+                    .unwrap_or_default();
                 return Err(io::Error::other(format!(
-                    "Unknown plugin {name}. Use ./plugins/name for a local plugin"
+                    "Unknown plugin {name}.{hint} Use ./plugins/name for a local plugin"
                 )));
             }
             entries.push(json!({"source": name}));
@@ -309,15 +349,7 @@ impl PipelineConfig {
         self.plugin(name).map(|p| &p["options"])
     }
     fn plugin(&self, name: &str) -> Option<&Value> {
-        let source = if name.starts_with("./plugins/") {
-            name.to_owned()
-        } else {
-            format!("@quartz-community/{name}")
-        };
-        self.raw_config["plugins"]
-            .as_array()?
-            .iter()
-            .find(|p| p["source"] == source)
+        self.raw_config["plugins"].get(*self.plugin_indices.get(name)?)
     }
 
     pub fn load_from(
@@ -335,7 +367,27 @@ impl PipelineConfig {
         base_url_override: Option<&(String, &'static str)>,
         preview_base_path: Option<&str>,
     ) -> io::Result<Self> {
-        let mut config = parse_config(&std::fs::read(config_path)?)?;
+        let raw = std::fs::read(config_path)?;
+        Self::from_parsed(
+            parse_config(&raw)?,
+            &raw,
+            config_path,
+            pack_dir,
+            repo_root,
+            base_url_override,
+            preview_base_path,
+        )
+    }
+
+    pub(crate) fn from_parsed(
+        config: Value,
+        raw: &[u8],
+        config_path: &Path,
+        pack_dir: Option<&Path>,
+        repo_root: Option<&Path>,
+        base_url_override: Option<&(String, &'static str)>,
+        preview_base_path: Option<&str>,
+    ) -> io::Result<Self> {
         for name in ["webp", "lightbox"] {
             if let Some(value) = config["configuration"]["assets"].get(name)
                 && !value.is_boolean()
@@ -350,8 +402,10 @@ impl PipelineConfig {
             }
         }
         let root = config_path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-        let markup = super::markup::Markup::load(root, &mut config)?;
-        let build_hooks = super::build_hooks::BuildHooks::load(root, &config)?;
+        let asset_inputs = super::assets::AssetInputs::resolve(root, raw, config)?;
+        let mut config = asset_inputs.config.clone();
+        let markup = super::markup::Markup::load(root, &mut config, &asset_inputs.plugins)?;
+        let build_hooks = super::build_hooks::BuildHooks::load(root, &asset_inputs.plugins)?;
         super::page_layout::validate(&config)?;
         let configured = &config["configuration"]["baseUrl"];
         let (base_url, source) = match base_url_override {
@@ -386,10 +440,6 @@ impl PipelineConfig {
         if base_url_override.is_some() {
             config["configuration"]["baseUrl"] = json!(base_url);
         }
-        super::assets::local::theme(
-            config_path.parent().ok_or(io::ErrorKind::InvalidInput)?,
-            &mut config,
-        )?;
         // Quartz absorbs the legacy remove-draft entry before disabled plugins are dropped.
         let drafts = &config["configuration"]["drafts"];
         let legacy = config["plugins"].as_array().and_then(|entries| {
@@ -473,7 +523,23 @@ impl PipelineConfig {
             }
         };
 
+        // Index the resolved order once. Rendering asks for options and
+        // layouts for every component on every page.
+        let mut plugin_indices = HashMap::new();
+        for (index, entry) in config["plugins"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
+            if let Some(source) = entry["source"].as_str() {
+                let name = public_plugin_name(source);
+                plugin_indices.entry(name.to_owned()).or_insert(index);
+            }
+        }
+
         Ok(Self {
+            plugin_indices,
             note_properties,
             hide_drafts,
             base_url,
@@ -490,6 +556,7 @@ impl PipelineConfig {
             generate_og: og_plugin.is_some(),
             og_webp_preset,
             raw_config: config,
+            asset_inputs,
             markup,
             build_hooks,
             resources,
@@ -964,58 +1031,20 @@ const glintLocalizedData = fetchData.then(index => {{
     }
 }
 
-const KNOWN_PLUGINS: &[&str] = &[
-    "alias-redirects",
-    "article-title",
-    "backlinks",
-    "bases-page",
-    "breadcrumbs",
-    "canvas-page",
-    "citations",
-    "cname",
-    "comments",
-    "content-index",
-    "content-meta",
-    "content-page",
-    "crawl-links",
-    "created-modified-date",
-    "darkmode",
-    "description",
-    "encrypted-pages",
-    "explicit-publish",
-    "explorer",
-    "favicon",
-    "folder-page",
-    "fonts",
-    "footer",
-    "github-flavored-markdown",
-    "graph",
-    "hard-line-breaks",
-    "latex",
-    "note-properties",
-    "obsidian-flavored-markdown",
-    "obsidian-plugin-excalidraw",
-    "obsidian-plugin-leaflet",
-    "obsidian-plugin-ttrpg-tools-maps",
-    "og-image",
-    "ox-hugo",
-    "page-title",
-    "quartz-fonts",
-    "reader-mode",
-    "reading-order",
-    "recent-notes",
-    "remove-draft",
-    "roam",
-    "search",
-    "short-permalinks",
-    "spacer",
-    "stacked-pages",
-    "syntax-highlighting",
-    "table-of-contents",
-    "tag-list",
-    "tag-page",
-    "unlisted-pages",
-];
+fn known_plugins() -> &'static [String] {
+    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    NAMES.get_or_init(|| {
+        let registry = project_defaults(false).expect("valid embedded plugin registry");
+        registry["plugins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|entry| entry["source"].as_str())
+            .chain(OPTIONAL_PLUGINS.iter().copied())
+            .map(String::from)
+            .collect()
+    })
+}
 
 fn edit_distance(a: &str, b: &str) -> usize {
     let b_bytes = b.as_bytes();
@@ -1033,9 +1062,9 @@ fn edit_distance(a: &str, b: &str) -> usize {
 }
 
 fn suggest_plugin(name: &str) -> Option<&'static str> {
-    KNOWN_PLUGINS
+    known_plugins()
         .iter()
-        .copied()
+        .map(String::as_str)
         .map(|cand| (edit_distance(name, cand), cand))
         .filter(|(dist, _)| *dist <= 3)
         .min_by_key(|(dist, _)| *dist)
@@ -1071,7 +1100,10 @@ pub(crate) fn validate_config_warnings(config: &Value, project_root: Option<&Pat
                 continue;
             };
             if !seen.insert(src) {
-                warnings.push(format!("Duplicate plugin entry '{src}'"));
+                warnings.push(format!(
+                    "Duplicate plugin entry '{}'",
+                    public_plugin_name(src)
+                ));
             }
             if src == "@quartz-themes/core"
                 || src.starts_with("./plugins/")
@@ -1080,12 +1112,12 @@ pub(crate) fn validate_config_warnings(config: &Value, project_root: Option<&Pat
             {
                 continue;
             }
-            let slug = src.strip_prefix("@quartz-community/").unwrap_or(src);
-            if !KNOWN_PLUGINS.contains(&slug) {
+            let slug = public_plugin_name(src);
+            if !known_plugins().iter().any(|name| name == slug) {
                 let hint = suggest_plugin(slug)
-                    .map(|cand| format!(" — did you mean '@quartz-community/{cand}'?"))
+                    .map(|cand| format!(" — did you mean '{cand}'?"))
                     .unwrap_or_default();
-                warnings.push(format!("Unknown plugin '{src}'{hint}"));
+                warnings.push(format!("Unknown plugin '{slug}'{hint}"));
             }
         }
     }
@@ -1278,4 +1310,18 @@ fn validate_config_warnings_catches_typos_and_accepts_fixture() {
             .any(|w| w.contains("explrer") && w.contains("explorer"))
     );
     assert!(warnings.iter().any(|w| w.contains("Duplicate plugin")));
+    assert!(warnings.iter().all(|w| !w.contains("@quartz-community/")));
+}
+
+#[test]
+fn indexed_plugin_lookup_follows_resolved_order_and_enablement() {
+    let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/garden");
+    let cfg = PipelineConfig::load_from(&project.join("glint.config.yaml"), None, None).unwrap();
+    assert!(cfg.plugin_options("explicit-publish").is_none());
+    assert_eq!(cfg.plugin_layout("graph")["priority"], 25);
+    for entry in cfg.raw_config["plugins"].as_array().unwrap() {
+        let source = entry["source"].as_str().unwrap();
+        let name = public_plugin_name(source);
+        assert_eq!(cfg.plugin(name), Some(entry));
+    }
 }

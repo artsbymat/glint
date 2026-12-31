@@ -2,7 +2,6 @@ use super::super::embedded::{COMPONENT_SOURCES, glint_default, lookup};
 use super::super::pipeline_emit::excalidraw::label;
 use super::*;
 use serde_json::{Value, json};
-use std::io::Write;
 
 const GLINT_PALETTE: &str = include_str!("palettes/default.yaml");
 pub(crate) const PALETTES: &[(&str, &str)] = &[
@@ -25,6 +24,7 @@ pub(crate) fn component_names() -> BTreeSet<&'static str> {
     COMPONENT_SOURCES
         .iter()
         .filter_map(|(p, _)| p.split_once('/').map(|x| x.0))
+        .chain(["slides"])
         .collect()
 }
 pub(crate) fn check_name(s: &str) -> io::Result<()> {
@@ -227,37 +227,113 @@ pub(super) fn copy_public(root: &Path, theme: Option<&Path>, out: &Path) -> io::
     Ok(count)
 }
 
-fn style(root: &Path, path: &Path) -> io::Result<String> {
-    validate(root, path)?;
-    let text = fs::read_to_string(path)?;
-    if path.extension().is_some_and(|e| e == "css") {
-        return Ok(text);
+pub(super) fn check_legacy_paths(dir: &Path) -> io::Result<()> {
+    for (old, new) in [("styles", "assets/styles"), ("static", "static")] {
+        if dir.join(old).is_dir() && fs::read_dir(dir.join(old))?.next().is_some() {
+            return Err(io::Error::other(format!(
+                "Move overrides/{old} to {new}. Convert Sass variables, mixins and imports to native CSS before building."
+            )));
+        }
     }
-    let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-    let compile = || dynamic::compile_scss_entry(&text, parent, parent);
-    // Imports can change independently. Never serve a cached result for those entries.
-    if text.contains("@use") || text.contains("@import") {
-        return compile();
-    }
-    let key = sha256_hex(format!("scss-v1\n{text}").as_bytes());
-    let cache = root.join(".glint/cache");
-    let file = cache.join(format!("{key}.css"));
-    validate(root, &file)?;
-    if let Ok(bytes) = fs::read_to_string(&file)
-        && let Some((hash, css)) = bytes.split_once('\n')
-        && sha256_hex(css.as_bytes()) == hash
-    {
-        return Ok(css.into());
-    }
-    let css = compile()?;
-    if safe_dir(&root.join(".glint")).is_ok()
-        && safe_dir(&cache).is_ok()
-        && let Ok(mut f) = fs::File::create_new(file)
-    {
-        let _ = write!(f, "{}\n{css}", sha256_hex(css.as_bytes()));
-    }
-    Ok(css)
+    Ok(())
 }
+
+pub(super) fn style(root: &Path, path: &Path) -> io::Result<String> {
+    validate(root, path)?;
+    let relative = path.strip_prefix(root).unwrap_or(path);
+    if path.extension().is_some_and(|e| e == "scss") {
+        return Err(io::Error::other(format!(
+            "Convert {} to {} using native CSS. Replace Sass variables, mixins and imports before renaming.",
+            relative.display(),
+            relative.with_extension("css").display()
+        )));
+    }
+    let text = fs::read_to_string(path).map_err(|error| {
+        io::Error::new(error.kind(), format!("{}: {error}", relative.display()))
+    })?;
+    if text.lines().any(|line| {
+        let line = line.trim_start();
+        ["@use ", "@mixin ", "@include ", "@forward ", "$"]
+            .iter()
+            .any(|prefix| line.starts_with(prefix))
+    }) {
+        return Err(io::Error::other(format!(
+            "Convert Sass syntax in {} to native CSS",
+            relative.display()
+        )));
+    }
+    let text = if relative.starts_with("assets/styles") {
+        project_urls(&text)
+    } else {
+        text
+    };
+    Ok(format!("\n{text}\n"))
+}
+
+// CSS bundles live at the output root. Rebase project image and font URLs
+// without changing absolute URLs, fragments, strings or comments.
+fn project_urls(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut input = text;
+    while !input.is_empty() {
+        if input.starts_with("/*") {
+            let end = input.find("*/").map_or(input.len(), |i| i + 2);
+            out.push_str(&input[..end]);
+            input = &input[end..];
+            continue;
+        }
+        if input
+            .get(..4)
+            .is_some_and(|s| s.eq_ignore_ascii_case("url("))
+        {
+            out.push_str(&input[..4]);
+            input = &input[4..];
+            let value = input.trim_start();
+            let path = value.strip_prefix(['\'', '"']).unwrap_or(value);
+            if let Some(tail) = path.strip_prefix("../")
+                && (tail.starts_with("images/") || tail.starts_with("fonts/"))
+            {
+                let prefix = input.len() - path.len();
+                out.push_str(&input[..prefix]);
+                out.push_str("static/");
+                input = tail;
+                if value.len() != path.len() {
+                    let quote = value.chars().next().unwrap();
+                    let end = input.find(quote).map_or(input.len(), |i| i + 1);
+                    out.push_str(&input[..end]);
+                    input = &input[end..];
+                }
+            }
+            continue;
+        }
+        let first = input.chars().next().unwrap();
+        out.push(first);
+        input = &input[first.len_utf8()..];
+        if matches!(first, '\'' | '"') {
+            let mut escaped = false;
+            for c in input.chars() {
+                out.push(c);
+                input = &input[c.len_utf8()..];
+                if !escaped && c == first {
+                    break;
+                }
+                escaped = !escaped && c == '\\';
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn project_css_urls_preserve_literals() {
+    assert_eq!(
+        project_urls(
+            r#"/*url(../images/old)*/a{content:"url(../images/old)";background:url('../images/icon.png');src:url(../fonts/font.woff2)}"#
+        ),
+        r#"/*url(../images/old)*/a{content:"url(../images/old)";background:url('static/images/icon.png');src:url(static/fonts/font.woff2)}"#
+    );
+}
+
 type Files = HashMap<String, Vec<u8>>;
 fn module(files: &mut Files, name: &str, code: String) -> String {
     let file = format!(
@@ -270,28 +346,63 @@ fn module(files: &mut Files, name: &str, code: String) -> String {
     )
 }
 
-#[derive(Deserialize)]
-struct Styles {
-    hash: String,
-    ranges: HashMap<String, [usize; 2]>,
+// Preserve the original cascade order without depending on packed byte ranges.
+pub(super) fn component_css(cfg: &Value) -> io::Result<Vec<u8>> {
+    let glint = super::super::pipeline::glint_design(cfg);
+    let mut css = String::from("@layer components{");
+    for name in [
+        "breadcrumbs",
+        "article-title",
+        "note-properties",
+        "content-meta",
+        "canvas-page",
+        "page-title",
+        "search",
+        "darkmode",
+        "reader-mode",
+        "explorer",
+        "graph",
+        "table-of-contents",
+        "backlinks",
+        "footer",
+        "bases-page",
+        "encrypted-pages",
+    ] {
+        if !dynamic::plugin_enabled(cfg, name) {
+            continue;
+        }
+        let key = format!("{name}/style.css");
+        let source = super::super::embedded::component_source(glint, &key)
+            .ok_or_else(|| io::Error::other(format!("Missing component source {key}")))?;
+        let source = std::str::from_utf8(source).map_err(io::Error::other)?;
+        css.push_str(&dynamic::minify_css(source));
+    }
+    if dynamic::plugin_enabled(cfg, "tag-page") || dynamic::plugin_enabled(cfg, "folder-page") {
+        css.push_str(&dynamic::minify_css(include_str!(
+            "../../../baseline/resources/page-listing.css"
+        )));
+    }
+    css.push('}');
+    Ok(css.into_bytes())
 }
 
 pub(super) fn apply(
     root: &Path,
-    cfg: &Value,
-    theme: Option<&Path>,
+    inputs: &super::AssetInputs,
     manifest: &AssetsPackManifest,
     res: &HashedResources,
     files: &mut Files,
 ) -> io::Result<()> {
+    let cfg = &inputs.config;
+    let theme = inputs.theme.as_deref();
     let glint = super::super::pipeline::glint_design(cfg);
-    let mut css = String::new();
+    let mut css = String::from("@layer components{");
     let mut scripts = String::new();
     let glint_style = glint
-        .then(|| glint_default("assets/styles/custom.scss"))
+        .then(|| glint_default("assets/styles/custom.css"))
         .flatten();
     if let Some(source) = glint_style {
-        let css = dynamic::compile_scss_entry(source, root, root)?;
+        let css = format!("@layer theme{{{}}}", dynamic::minify_css(source));
         files
             .get_mut(&res.index_css)
             .ok_or(io::ErrorKind::InvalidData)?
@@ -341,7 +452,9 @@ pub(super) fn apply(
         css.push_str(glint_default("assets/styles/reading-order.css").unwrap());
     }
     let (mut post, extras) = components(root, cfg, manifest, res, files, &mut scripts)?;
-    plugins(root, cfg, files, &mut css, &mut scripts)?;
+    css.push_str("}@layer plugins{");
+    plugins(root, &inputs.plugins, files, &mut css, &mut scripts)?;
+    css.push_str("}@layer theme{");
     if let Some(dir) = theme {
         for path in [
             dir.join("style.scss"),
@@ -365,6 +478,7 @@ pub(super) fn apply(
             }
         }
     }
+    css.push_str("}@layer overrides{");
     for path in extras {
         css.push_str(&style(root, &path)?);
     }
@@ -383,13 +497,14 @@ pub(super) fn apply(
         let path = styles.join(path);
         validate(root, &path)?;
         if let Some(source) = glint_style
-            && path == styles.join("custom.scss")
+            && path == styles.join("custom.css")
             && fs::read(&path)? == source.as_bytes()
         {
             continue;
         }
         css.push_str(&style(root, &path)?);
     }
+    css.push('}');
     let js = root.join("assets/scripts");
     for path in list(root, &js)? {
         if path.extension().is_some_and(|s| s == "js") && !(glint && path == Path::new("custom.js"))
@@ -398,11 +513,7 @@ pub(super) fn apply(
         }
     }
     // Project styles cascade after the embedded Glint component styles.
-    let stylesheet = if glint {
-        &res.component_css
-    } else {
-        &res.index_css
-    };
+    let stylesheet = &res.component_css;
     files
         .get_mut(stylesheet)
         .ok_or(io::ErrorKind::InvalidData)?
@@ -434,17 +545,22 @@ fn components(
             .ok_or(io::ErrorKind::InvalidData)?,
     )
     .map_err(io::Error::other)?;
-    let mut component = files
-        .remove(&res.component_css)
-        .ok_or(io::ErrorKind::InvalidData)?;
-    let map: Styles =
-        serde_json::from_slice(include_bytes!("../../../baseline/components/styles.json"))?;
-    let mut changes = vec![];
     let mut extras = vec![];
     let mut early = false;
     let glint = super::super::pipeline::glint_design(cfg);
-    for name in component_names() {
-        if !dynamic::plugin_enabled(cfg, name) {
+    let mut names = super::super::markup::names();
+    names.extend(["encrypted-pages", "slides"]);
+    for name in names {
+        let enabled = match name {
+            "page-shell" | "404" => true,
+            "canvas-controls" => dynamic::plugin_enabled(cfg, "canvas-page"),
+            "mobile-toc-panel" | "mobile-toc-toggle" => {
+                dynamic::plugin_enabled(cfg, "table-of-contents")
+            }
+            "language-switcher" => !cfg["configuration"]["multilingual"].is_null(),
+            _ => dynamic::plugin_enabled(cfg, name),
+        };
+        if !enabled {
             continue;
         }
         let dir = root.join("components").join(name);
@@ -460,41 +576,13 @@ fn components(
                 .flatten()
                 .map(str::to_owned))
         };
-        let path = dir.join("style.scss");
-        let rel = format!("{name}/style.scss");
-        if let Some(source) = read("style.scss")?
-            && lookup(COMPONENT_SOURCES, &rel) != Some(source.as_bytes())
-        {
-            let replacement = if path.is_file() {
-                style(root, &path)?
-            } else {
-                dynamic::compile_scss_entry(&source, root, root)?
-            };
-            let [start, end] = if let Some(range) = map.ranges.get(name) {
-                if manifest.files.get(&res.component_css) != Some(&map.hash) {
-                    return Err(io::Error::other(
-                        "Cannot replace a component in an incompatible CSS pack",
-                    ));
-                }
-                *range
-            } else {
-                let original = if name == "tag-list" {
-                    include_bytes!("tag-list.css").as_slice()
-                } else {
-                    let rel = manifest
-                        .optional_styles
-                        .get(&format!("plugin:{name}"))
-                        .ok_or(io::ErrorKind::InvalidData)?;
-                    lookup(super::super::embedded::PACKED_ASSETS, rel)
-                        .ok_or(io::ErrorKind::InvalidData)?
-                };
-                let start = component
-                    .windows(original.len())
-                    .position(|w| w == original)
-                    .ok_or(io::ErrorKind::InvalidData)?;
-                [start, start + original.len()]
-            };
-            changes.push((start, end, replacement));
+        if dir.join("style.scss").exists() || dir.join("extra.scss").exists() {
+            return Err(io::Error::other(format!(
+                "Convert Sass syntax in components/{name} to native CSS and merge differences into components/{name}/style.css"
+            )));
+        }
+        if name != "slides" && dir.join("style.css").is_file() {
+            extras.push(dir.join("style.css"));
         }
         if let Some(mut code) = read("script.js")? {
             if matches!(name, "darkmode" | "reader-mode") {
@@ -522,9 +610,6 @@ fn components(
                 scripts.push_str(&module(files, name, code));
             }
         }
-        if dir.join("extra.scss").is_file() {
-            extras.push(dir.join("extra.scss"));
-        }
         if let Some(code) = read("extra.js")? {
             scripts.push_str(&module(files, &format!("{name}-extra"), code));
         }
@@ -551,42 +636,59 @@ fn components(
         }
         files.insert(res.prescript_js.clone(), pre.into_bytes());
     }
-    changes.sort_unstable();
-    for (start, end, value) in changes.into_iter().rev() {
-        if start > end || end > component.len() {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        component.splice(start..end, value.bytes());
-    }
-    files.insert(res.component_css.clone(), component);
     Ok((post, extras))
 }
 
-fn plugins(
-    root: &Path,
-    cfg: &Value,
-    files: &mut Files,
-    css: &mut String,
-    scripts: &mut String,
-) -> io::Result<()> {
-    for plugin in cfg["plugins"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|p| p["enabled"] == true)
-    {
-        let Some(name) = plugin["source"]
+pub(crate) struct LocalPlugin {
+    pub index: usize,
+    pub name: String,
+    pub dir: PathBuf,
+    pub spec: Value,
+    pub options: std::sync::Arc<Value>,
+    pub manifest_hash: [u8; 32],
+    pub order: f64,
+}
+
+pub(super) fn resolve_plugins(root: &Path, cfg: &Value) -> io::Result<Vec<LocalPlugin>> {
+    let mut plugins = Vec::new();
+    for (index, entry) in cfg["plugins"].as_array().into_iter().flatten().enumerate() {
+        if entry["enabled"] != true {
+            continue;
+        }
+        let Some(name) = entry["source"]
             .as_str()
             .and_then(|s| s.strip_prefix("./plugins/"))
         else {
             continue;
         };
-        let (dir, mut spec, options) = load_plugin(root, name, plugin)?;
+        let plugin = load_plugin(root, name, index, entry).map_err(|error| {
+            io::Error::new(error.kind(), format!("plugins/{name}/plugin.yaml: {error}"))
+        })?;
+        plugins.push(plugin);
+    }
+    Ok(plugins)
+}
+
+fn plugins(
+    root: &Path,
+    plugins: &[LocalPlugin],
+    files: &mut Files,
+    css: &mut String,
+    scripts: &mut String,
+) -> io::Result<()> {
+    for LocalPlugin {
+        name,
+        dir,
+        spec,
+        options,
+        ..
+    } in plugins
+    {
         for kind in ["styles", "scripts"] {
             if spec["assets"][kind].is_null() {
                 continue;
             }
-            let paths: Vec<String> = serde_json::from_value(spec["assets"][kind].take())?;
+            let paths: Vec<String> = serde_json::from_value(spec["assets"][kind].clone())?;
             for (i, rel) in paths.iter().enumerate() {
                 if rel.contains('\\')
                     || rel
@@ -597,7 +699,7 @@ fn plugins(
                 }
                 let path = dir.join(rel);
                 validate(root, &path)?;
-                if !path.starts_with(&dir) || Path::new(rel).is_absolute() {
+                if !path.starts_with(dir) || Path::new(rel).is_absolute() {
                     return Err(io::ErrorKind::InvalidInput.into());
                 }
                 match (kind, path.extension().and_then(|e| e.to_str())) {
@@ -618,11 +720,7 @@ fn plugins(
     Ok(())
 }
 
-pub(crate) fn load_plugin(
-    root: &Path,
-    name: &str,
-    plugin: &Value,
-) -> io::Result<(PathBuf, Value, Value)> {
+fn load_plugin(root: &Path, name: &str, index: usize, plugin: &Value) -> io::Result<LocalPlugin> {
     check_name(name)?;
     let dir = root.join("plugins").join(name);
     let path = dir.join("plugin.yaml");
@@ -633,7 +731,9 @@ pub(crate) fn load_plugin(
             format!("Local plugin not found: plugins/{name}/plugin.yaml"),
         ));
     }
-    let mut spec = yaml(&path)?;
+    let bytes = fs::read(&path)?;
+    let mut spec: Value =
+        serde_yaml::from_slice(&bytes).map_err(|_| io::Error::other("Invalid local asset YAML"))?;
     if !spec["assets"].is_object()
         && !(spec["assets"].is_null() && (spec["widget"].is_object() || spec["build"].is_object()))
     {
@@ -655,7 +755,15 @@ pub(crate) fn load_plugin(
     if !plugin["options"].is_null() {
         merge(&mut options, plugin["options"].clone());
     }
-    Ok((dir, spec, options))
+    Ok(LocalPlugin {
+        index,
+        name: name.into(),
+        dir,
+        spec,
+        manifest_hash: Sha256::digest(&bytes).into(),
+        options: options.into(),
+        order: plugin["order"].as_f64().unwrap_or(50.0),
+    })
 }
 
 pub(crate) fn og_path(root: &Path, cfg: &Value) -> io::Result<PathBuf> {

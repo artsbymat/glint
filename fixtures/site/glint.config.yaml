@@ -24,54 +24,89 @@ configuration:
       darkMode:
         secondary: "#7b97aa"
 plugins:
-  - source: "@quartz-community/content-page"
+  content-page:
     enabled: true
-  - source: "@quartz-community/created-modified-date"
+    order: 1
+  created-modified-date:
     enabled: true
-  - source: "@quartz-community/github-flavored-markdown"
+    order: 2
+  github-flavored-markdown:
     enabled: true
-  - source: "@quartz-community/obsidian-flavored-markdown"
+    order: 3
+  obsidian-flavored-markdown:
     enabled: true
-  - source: "@quartz-community/syntax-highlighting"
+    order: 4
+  syntax-highlighting:
     enabled: true
-  - source: "@quartz-community/latex"
+    order: 5
+  latex:
     enabled: true
-  - source: "@quartz-community/explicit-publish"
+    order: 6
+  explicit-publish:
     enabled: true
-  - source: "@quartz-community/unlisted-pages"
+    order: 7
+  unlisted-pages:
     enabled: true
-  - source: "@quartz-community/favicon"
+    order: 8
+  favicon:
     enabled: true
-  - source: "@quartz-community/cname"
+    order: 9
+  cname:
     enabled: true
-  - source: "@quartz-community/og-image"
+    order: 10
+  og-image:
     enabled: true
-  - source: "@quartz-community/canvas-page"
+    order: 11
+  canvas-page:
     enabled: true
-  - source: "@quartz-community/bases-page"
+    order: 12
+  bases-page:
     enabled: true
-  - source: "@quartz-community/tag-page"
+    order: 13
+  tag-page:
     enabled: true
-  - source: "@quartz-community/table-of-contents"
+    order: 14
+  table-of-contents:
     enabled: true
-    layout: {position: right}
-  - source: "@quartz-community/breadcrumbs"
+    layout:
+      position: right
+    order: 15
+  breadcrumbs:
     enabled: true
-    layout: {position: beforeBody}
-  - source: "@quartz-community/darkmode"
+    layout:
+      position: beforeBody
+    order: 16
+  darkmode:
     enabled: true
-  - source: "@quartz-community/reader-mode"
+    order: 17
+  reader-mode:
     enabled: true
-  - source: "@quartz-community/explorer"
+    order: 18
+  explorer:
     enabled: true
-  - source: "@quartz-community/graph"
+    order: 19
+  graph:
     enabled: true
-  - source: "@quartz-community/search"
+    order: 20
+  search:
     enabled: true
-  - source: "@quartz-community/encrypted-pages"
+    order: 21
+  encrypted-pages:
     enabled: true
     options:
       iterations: 600000
       passwordField: password
       outputPath: static/encryptedContentIndex.json
       unlistWhenEncrypted: false
+    order: 22
+  description: false
+  alias-redirects: false
+  short-permalinks: false
+  folder-page: false
+  backlinks: false
+  article-title: false
+  content-meta: false
+  page-title: false
+  footer: false
+  spacer: false
+  note-properties: false

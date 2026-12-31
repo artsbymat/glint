@@ -68,11 +68,7 @@ fn inline_tags_link_to_their_generated_pages() {
 
     let mut config: Value =
         serde_yaml::from_str(&fs::read_to_string(&spec.config_path).unwrap()).unwrap();
-    for plugin in config["plugins"].as_array_mut().unwrap() {
-        if plugin["source"] == "@quartz-community/tag-page" {
-            plugin["enabled"] = false.into();
-        }
-    }
+    config["plugins"]["tag-page"]["enabled"] = false.into();
     spec.config_path = temp.0.join("glint.config.yaml");
     fs::write(&spec.config_path, serde_yaml::to_string(&config).unwrap()).unwrap();
     let disabled = temp.0.join("disabled");
@@ -305,7 +301,7 @@ fn shadow_index() {
     let root = &temp.0;
     fs::create_dir_all(root.join(fixture)).unwrap();
     fs::create_dir_all(root.join("rust/app")).unwrap();
-    for rel in ["rust/app/baseline", "fixtures/site/overrides"] {
+    for rel in ["rust/app/baseline"] {
         symlink(repo().join(rel), root.join(rel)).unwrap();
     }
     let config = Path::new(fixture).join("glint.config.yaml");
@@ -415,7 +411,7 @@ fn dynamic_browser_assets() {
     let root = &temp.0;
     let site = "fixtures/site";
     let fixture = root.join(site);
-    let styles = fixture.join("overrides/styles");
+    let styles = fixture.join("assets/styles");
     fs::create_dir_all(&styles).unwrap();
     fs::create_dir(root.join("rust")).unwrap();
     symlink(repo().join("packages"), root.join("packages")).unwrap();
@@ -434,9 +430,9 @@ fn dynamic_browser_assets() {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::copy(src.join(name), path).unwrap();
     }
-    for file in ["callouts.scss", "custom.scss"] {
+    for file in ["callouts.css", "custom.css"] {
         fs::copy(
-            repo().join(site).join("overrides/styles").join(file),
+            repo().join(site).join("assets/styles").join(file),
             styles.join(file),
         )
         .unwrap();
@@ -448,7 +444,7 @@ fn dynamic_browser_assets() {
         .replace("#7b97aa", "#334455")
         .replace("header: Inter", "header: Test Sans");
     for name in ["graph", "search", "explorer", "reader-mode"] {
-        let source = format!("@quartz-community/{name}\"\n    enabled: ");
+        let source = format!("  {name}:\n    enabled: ");
         yaml = yaml.replace(&format!("{source}true"), &format!("{source}false"));
     }
     fs::write(fixture.join("glint.config.yaml"), &yaml).unwrap();
@@ -475,8 +471,8 @@ fn dynamic_browser_assets() {
     };
     let css = read("index-");
     for token in [
-        "--secondary:#ff0000",
-        "--secondary:#334455",
+        "--color-accent:#ff0000",
+        "--color-accent:#334455",
         "--accent-h:0;--accent-s:100%;--accent-l:50%",
         r#"--titleFont:"Test Sans""#,
         r#"--headerFont:"Test Sans""#,
@@ -507,21 +503,27 @@ fn dynamic_browser_assets() {
     let cfg = PipelineConfig::load(root).unwrap();
     assert!(cfg.google_fonts_href().is_none());
     fs::write(
-        styles.join("custom.scss"),
-        "$gap: 7px; .probe { .inner { margin: $gap; } }",
+        styles.join("custom.css"),
+        ".probe { .inner { margin: 7px; } }",
     )
     .unwrap();
     fs::write(
-        styles.join("callouts.scss"),
+        styles.join("callouts.css"),
         ".callout { &.probe { padding: 11px; } }",
     )
     .unwrap();
     let updated = emit_component_resources(&pack, &fixture, &out).unwrap();
-    let css = fs::read_to_string(out.join(updated.index_css)).unwrap();
+    let css = fs::read_to_string(out.join(updated.component_css)).unwrap();
     assert!(
-        css.contains(".probe .inner{margin:7px}") && css.contains(".callout.probe{padding:11px}")
+        css.contains(".probe { .inner { margin: 7px; } }")
+            && css.contains(".callout { &.probe { padding: 11px; } }")
     );
-    assert!(!css.contains(".fixture-highlight") && css.contains("Test Sans"));
+    assert!(
+        !css.contains(".fixture-highlight")
+            && fs::read_to_string(out.join(updated.index_css))
+                .unwrap()
+                .contains("Test Sans")
+    );
 
     let out_no_spa = temp.0.join("no-spa");
     fs::write(
@@ -553,7 +555,7 @@ fn dynamic_browser_assets() {
         .unwrap()
         .path();
     let pf_js = fs::read_to_string(pf_path).unwrap();
-    assert!(pf_js.contains("window.__glintSpa = false;"));
+    assert!(pf_js.contains("const spa = false"));
 
     fs::write(
         pack.join(manifest["named"]["index.css"].as_str().unwrap()),
@@ -606,11 +608,7 @@ fn publication_toggles() {
     let mut cfg: Value =
         serde_yaml::from_str(&fs::read_to_string(&spec.config_path).unwrap()).unwrap();
     cfg["configuration"]["drafts"] = json!({"publish":true});
-    for p in cfg["plugins"].as_array_mut().unwrap() {
-        if p["source"] == "@quartz-community/unlisted-pages" {
-            p["enabled"] = json!(false);
-        }
-    }
+    cfg["plugins"]["unlisted-pages"]["enabled"] = json!(false);
     fs::write(&spec.config_path, serde_yaml::to_string(&cfg).unwrap()).unwrap();
     let out = root.join("preview");
     let stats = build_project_end_to_end(&spec, &out, None).unwrap();
@@ -654,13 +652,7 @@ fn preview_og_reuses_only_verified_unchanged_cards() {
 
     let mut config: Value =
         serde_yaml::from_str(&fs::read_to_string(&spec.config_path).unwrap()).unwrap();
-    let og_plugin = config["plugins"]
-        .as_array_mut()
-        .unwrap()
-        .iter_mut()
-        .find(|plugin| plugin["source"] == "@quartz-community/og-image")
-        .unwrap();
-    og_plugin["options"]["webpPreset"] = json!("compact");
+    config["plugins"]["og-image"]["options"]["webpPreset"] = json!("compact");
     fs::write(&spec.config_path, serde_yaml::to_string(&config).unwrap()).unwrap();
     fs::write(&note, "---\npublish: true\ntitle: First\n---\nExample").unwrap();
     let compact = build(&stage, &mut cache);
@@ -696,10 +688,7 @@ fn nested_mixed_case_notes_keep_their_page_and_links() {
     spec.no_og = true;
     let mut cfg: Value =
         serde_yaml::from_str(&fs::read_to_string(&spec.config_path).unwrap()).unwrap();
-    cfg["plugins"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({"source": "@quartz-community/alias-redirects", "enabled": true}));
+    cfg["plugins"]["alias-redirects"] = json!(true);
     fs::write(&spec.config_path, serde_yaml::to_string(&cfg).unwrap()).unwrap();
     fs::create_dir(spec.content_dir.join("Some Folder")).unwrap();
     fs::write(
@@ -835,17 +824,18 @@ fn glint_builds_bases_map_view_standalone_and_embed() {
         .unwrap();
     let css = fs::read_to_string(index_css).unwrap();
     assert!(!css.contains("#quartz-body"));
-    let badge_css = css
-        .split(".glint-bases .bases-map-pin-badge{")
+    let bases = css.split_once(".glint-bases{").unwrap().1;
+    let badge_css = bases
+        .split(".bases-map-pin-badge{")
         .nth(1)
         .and_then(|rest| rest.split('}').next())
         .unwrap();
     assert!(
-        badge_css.contains("background-color:var(--bases-marker-color,var(--secondary))"),
+        badge_css.contains("background-color:var(--bases-marker-color,var(--color-accent))"),
         "map pins must show their configured marker color"
     );
-    let marker_css = css
-        .split(".glint-bases .bases-map-pin-link.is-marker{")
+    let marker_css = bases
+        .split(".bases-map-pin-link.is-marker{")
         .nth(1)
         .and_then(|rest| rest.split('}').next())
         .unwrap();
@@ -854,7 +844,7 @@ fn glint_builds_bases_map_view_standalone_and_embed() {
         "MapLibre owns marker transforms; pin animations must stay on the inner badge"
     );
     assert!(
-        css.contains(".glint-bases .bases-map-pin-link.is-marker:hover .bases-map-pin-badge"),
+        bases.contains(".bases-map-pin-link.is-marker:hover .bases-map-pin-badge"),
         "hover scaling must target the inner badge without moving the marker anchor"
     );
 }
@@ -1367,4 +1357,80 @@ fn reading_order_nav_rejects_unclear_lists() {
         );
         build(false).unwrap();
     }
+}
+
+#[test]
+fn plugin_consumers_share_one_build_snapshot() {
+    let temp = Temp::new("plugin-snapshot");
+    let mut spec = fixture_spec(&repo(), &temp.0.join("content"));
+    spec.config_path = temp.0.join("glint.config.yaml");
+    spec.no_og = true;
+    spec.overrides_dir = None;
+    let dir = temp.0.join("plugins/banner");
+    fs::create_dir_all(&dir).unwrap();
+    let manifest = dir.join("plugin.yaml");
+    let configure = |message: &str, prefix: &str| {
+        fs::write(&spec.config_path, format!("configuration: {{}}\nplugins:\n  ./plugins/banner: {{message: {message}}}\n  ./plugins/missing: false\n")).unwrap();
+        fs::write(
+            &manifest,
+            format!(
+                r#"name: banner
+options: {{prefix: {prefix}, message: overridden}}
+assets: {{scripts: [browser.js]}}
+widget:
+  template: banner.html
+  layout: {{position: left, priority: 7}}
+build:
+  apiVersion: 1
+  module: hook.mjs
+  hooks: [preMarkdown]
+"#
+            ),
+        )
+        .unwrap();
+    };
+    fs::write(
+        dir.join("banner.html"),
+        "<aside>Widget {{options.prefix}} {{options.message}}</aside>",
+    )
+    .unwrap();
+    fs::write(dir.join("browser.js"), "window.banner = pluginOptions;").unwrap();
+    fs::write(dir.join("hook.mjs"), "export function preMarkdown(text, {options}) { return text + ' Hook ' + options.prefix + ' ' + options.message; }").unwrap();
+    fs::write(spec.content_dir.join("index.md"), "Example").unwrap();
+    let output = temp.0.join("public");
+    let verify = |prefix: &str, message: &str| {
+        let html = fs::read_to_string(output.join("index.html")).unwrap();
+        assert!(html.contains(&format!("Widget {prefix} {message}")));
+        assert!(html.contains(&format!("Hook {prefix} {message}")));
+        let script = fs::read_dir(output.join("static/scripts"))
+            .unwrap()
+            .flatten()
+            .find(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("plugin-banner-")
+            })
+            .unwrap();
+        let script = fs::read_to_string(script.path()).unwrap();
+        assert!(
+            script.contains(prefix) && script.contains(message) && !script.contains("overridden")
+        );
+    };
+    configure("First", "Original");
+    build_with_phases(
+        &spec,
+        &output,
+        None,
+        &|phase| {
+            if phase == "Preparing assets" {
+                configure("Second", "Updated");
+            }
+        },
+        None,
+        None,
+    )
+    .unwrap();
+    verify("Original", "First");
+    build_project_end_to_end(&spec, &output, None).unwrap();
+    verify("Updated", "Second");
 }

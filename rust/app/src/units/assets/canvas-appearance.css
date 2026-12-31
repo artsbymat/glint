@@ -3,12 +3,12 @@
   box-shadow: none;
 }
 .canvas-container .canvas-node-text {
-  background: color-mix(in srgb, var(--canvas-node-color, var(--light)) 9%, var(--light));
+  background: color-mix(in srgb, var(--canvas-node-color, var(--color-background)) 9%, var(--color-background));
 }
 .canvas-container .canvas-node-group {
   border-style: solid;
   border-radius: 8px;
-  background: color-mix(in srgb, var(--canvas-node-color, var(--gray)) 7%, transparent);
+  background: color-mix(in srgb, var(--canvas-node-color, var(--color-text-muted)) 7%, transparent);
 }
 .canvas-container .canvas-node-group .canvas-group-label {
   top: auto;
@@ -22,7 +22,7 @@
   padding-left: 0;
 }
 .canvas-container .canvas-node :is(.canvas-file-label, .canvas-link-label) a {
-  color: var(--canvas-node-color, var(--gray));
+  color: var(--canvas-node-color, var(--color-text-muted));
 }
 .canvas-container .canvas-node-link .canvas-iframe-wrapper {
   border-radius: inherit;
@@ -47,8 +47,8 @@
   max-width: 300px;
   padding: 4px 8px;
   border-radius: 4px;
-  background: var(--light);
-  color: var(--dark);
+  background: var(--color-background);
+  color: var(--color-heading);
   font-size: 1.4rem;
   line-height: 1.5;
   text-align: center;

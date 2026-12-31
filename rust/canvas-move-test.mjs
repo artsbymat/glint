@@ -32,7 +32,7 @@ async function startDrag(page, grip) {
 }
 
 try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 1280, height: 860 } });
   await page.goto(new URL("board.canvas.html", base).href);
   const canvas = board(page);
   const inside = card(canvas, "inside");

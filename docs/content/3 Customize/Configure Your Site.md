@@ -10,11 +10,20 @@ tags:
   - customize
 ---
 
-The site is online, but it still says "Created with Glint" at the bottom and shows nothing new on the homepage. All of that is in one file, `glint.config.yaml`.
+Set the site title, address, footer and homepage in `glint.config.yaml`. For colors, see [[Change the Theme]].
 
 Keep `glint build --serve --watch` running while you read. Each time you save the file, the preview updates. If you started with Glint Publish, clone your repository first. The file is at the top level.
 
-The file has three parts:
+Glint inherits plugin switches and layout settings when you leave them out.
+The default template records your publishing choice under `plugins`. To see
+the built-in switches and layout in a new project, use `glint create --full`.
+
+Run `glint config defaults` to inspect the full starter file without changing
+your site. The commented examples are optional. Merge the fields you need
+into your existing sections and run `glint config validate`. See
+[[Plugin Settings]] for the available switches and option keys.
+
+These are the three top-level sections you can edit.
 
 ```yaml title="glint.config.yaml"
 configuration:   # the site: title, address, language, theme
@@ -23,6 +32,61 @@ layout:          # how those parts are arranged
 ```
 
 Change only the lines shown below and keep the rest.
+
+## Inspect the active settings
+
+Run `glint config show` from your project folder. The YAML report includes
+inherited plugin switches, execution order, widget positions and publication
+rules. Look under `publication` to check draft filtering, explicit publishing,
+unlisted pages and encryption. The report describes project settings before
+any build-specific URL override.
+
+Some fields are omitted. For example, Glint leaves out analytics identifiers,
+local plugin options and free-form plugin text. The `redactedOptions` flag
+marks plugins whose options are withheld. The report still contains public
+site details, plugin names and ignore patterns. Review it before sharing.
+
+## Preview a plugin migration
+
+If your file uses a list of plugins, run this command before converting
+the list to a mapping.
+
+```sh
+glint config migrate --dry-run
+```
+
+Use `-c path/to/glint.config.yaml` to inspect another project. Both this
+command and `glint config show` leave your files untouched. Use the report
+for review only. Pasting it over your configuration would lose settings.
+
+For an old list, remove each `source` field and use its short name as the
+mapping key. Drop the `@quartz-community/` prefix. Keep `./plugins/name`
+for local plugins. Keep each explicit switch, layout and numeric order.
+Compare a clean build of both versions using the same input timestamps.
+
+Remove the old `crawl-links` and `content-index` plugin entries, even if
+disabled. Use `configuration.links` for link behavior and
+`configuration.contentIndex` for RSS and sitemap settings. The old switches
+had no effect on these features. Check generated feeds before deployment.
+
+A list selects plugins individually. A mapping inherits defaults for missing
+entries. The preview explicitly disables omitted plugins that would otherwise
+turn on. Review these fields before making changes.
+
+- `explicitlyDisabled` lists switches to keep off in the mapping.
+- `enabledAdded` and `enabledRemoved` compare the active plugin names.
+- `executionOrder` shows the sequence before and after conversion. Plugins
+  with equal priorities can change places. Give them distinct numeric
+  `order` values if their relative order matters.
+- `publication` compares the publication rules. Build a test copy and verify
+  the published files separately. The preview does not scan your notes.
+- `optionsChanged`, `layoutChanged` and `pageLayoutChanged` flag inherited
+  differences, including settings omitted from the redacted report.
+
+For example, a list containing only `content-page` will need additional
+disabled switches when converted. Start with the report's `explicitlyDisabled`
+list, then copy your original plugin options and layout into the mapping.
+Run `glint config validate` after editing.
 
 ## Name the site and set its address
 
@@ -39,7 +103,7 @@ Glint uses `baseUrl` for link previews, the sitemap and the RSS feed. If the sit
 
 ## Decide about visitor statistics
 
-A new project includes these lines:
+New projects have analytics turned off. To count visits with a [Plausible](https://plausible.io) account, add `analytics` under the existing `configuration` key.
 
 ```yaml
 configuration:
@@ -47,7 +111,7 @@ configuration:
     provider: plausible
 ```
 
-They load a script from [Plausible](https://plausible.io), which counts visits if you have an account there. If you do not use it, delete the three `analytics` lines.
+Upgrading Glint keeps existing analytics settings. To turn off tracking, remove the `analytics` block and keep the rest of `configuration`.
 
 ## Write your own footer
 
@@ -63,7 +127,7 @@ If you want to change more than the words, see [[Customize a Component]].
 
 ## Show recent notes on the homepage
 
-Readers who come back want to see what changed. Replace `recent-notes: false` with:
+To list recent updates, add or update `recent-notes` under `plugins`.
 
 ```yaml
 plugins:

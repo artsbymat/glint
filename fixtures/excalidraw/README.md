@@ -28,10 +28,13 @@ For browser checks, set SITE to a temporary directory and REF to a separate work
 "$BIN" build --no-og -d fixtures/excalidraw/content -c fixtures/excalidraw/glint.config.yaml -o "$SITE"
 export GLINT_BROWSER=chromium
 node rust/excalidraw-compare.mjs "$SITE" "$REF"
-node rust/excalidraw-test.mjs "$SITE"
+# Check fallback links separately from the default external player tests.
+"$BIN" build --no-og -d fixtures/excalidraw/content -c fixtures/excalidraw/no-external.yaml -o "$SITE-no-external"
+node rust/excalidraw-test.mjs "$SITE-no-external"
 node rust/excalidraw-embed-test.mjs "$SITE"
 node rust/excalidraw-viewer-test.mjs "$SITE"
 node rust/excalidraw-interaction-test.mjs "$SITE"
+node rust/viewer-controls-test.mjs "$SITE"
 ```
 
 Repeat the first three Node commands with firefox, webkit, chrome and msedge. For a nonstandard Chrome or Edge installation, set GLINT_BROWSER_PATH to its executable. The last two suites require Chromium clipboard permissions or DevTools input. Playwright WebKit and touch emulation do not establish Safari or physical device compatibility.

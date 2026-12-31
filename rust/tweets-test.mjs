@@ -40,7 +40,7 @@ try {
   await page.evaluate(() => { window.initialDocument = document; });
   for (const label of ["Open posts", "Open copy"]) {
     await page.locator("main").getByRole("link", {name: label}).click();
-    const tweets = page.locator("article glint-tweet");
+    const tweets = page.locator("main article glint-tweet");
     await tweets.first().waitFor();
     assert.ok(await page.evaluate(() => window.initialDocument === document));
     assert.equal(await tweets.count(), 2);
@@ -59,20 +59,20 @@ try {
       await page.evaluate(() => document.documentElement.setAttribute("saved-theme", "light"));
       await tweets.last().locator('strong[data-theme="light"]').waitFor();
       assert.equal(await tweets.locator('strong[data-theme="dark"]').count(), 0);
-      await page.locator("article").getByRole("link", {name: "More posts"}).click();
-      await page.locator('glint-tweet[data-id="1234567890123456790"]').waitFor();
+      await page.locator("main article").getByRole("link", {name: "More posts"}).click();
+      await page.locator('main glint-tweet[data-id="1234567890123456790"]').waitFor();
       await tweets.first().scrollIntoViewIfNeeded();
       await tweets.last().locator("strong").waitFor();
       assert.deepEqual(await tweets.locator("strong").allTextContents(), ["1234567890123456790", "9876543210987654322"]);
     }
-    await page.locator("article").getByRole("link", {name: "Return home"}).click();
+    await page.locator("main article").getByRole("link", {name: "Return home"}).click();
     await page.locator("main").getByRole("link", {name: "Open copy"}).waitFor();
   }
 
   blocked = true;
   await page.goto(new URL("posts", base).href, { waitUntil: "networkidle" });
   const failed = page.waitForEvent("requestfailed", request => request.url() === widget);
-  const link = page.locator("article glint-tweet a").first();
+  const link = page.locator("main article glint-tweet a").first();
   await link.scrollIntoViewIfNeeded();
   await failed;
   assert.ok(await link.isVisible());

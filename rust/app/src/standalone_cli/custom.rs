@@ -16,7 +16,7 @@ pub(super) fn commands(cli: Command) -> Command {
             .subcommand(Command::new("list"))
             .subcommand(
                 named("eject")
-                    .about("Export readable source without overwriting local changes")
+                    .about("Create additive CSS or export a script or template without overwriting local changes")
                     .arg(
                         Arg::new("html")
                             .long("html")
@@ -25,7 +25,7 @@ pub(super) fn commands(cli: Command) -> Command {
                             .conflicts_with_all(["style", "script"]),
                     )
                     .arg(Arg::new("script").long("script").action(ArgAction::SetTrue))
-                    .arg(Arg::new("style").long("style").action(ArgAction::SetTrue)),
+                    .arg(Arg::new("style").long("style").action(ArgAction::SetTrue).help("Create style.css for additional rules")),
             )
             .subcommand(
                 named("reset")
@@ -305,31 +305,70 @@ pub(super) fn template(m: &ArgMatches, root: &Path, interactive: bool) -> io::Re
             entry["enabled"] = explicit.into();
         }
     }
-    if let Some((_, data)) = PALETTES.iter().find(|(id, _)| *id == selected) {
+    if selected != "default"
+        && let Some((_, data)) = PALETTES.iter().find(|(id, _)| *id == selected)
+    {
         safe_dir(&base)?;
         let dir = base.join(&selected);
         safe_dir(&dir)?;
         write_if_absent(&dir.join("theme.yaml"), data.as_bytes())?;
     }
+    let full = m.get_flag("full");
+    let settings = template_values(
+        cfg,
+        selected,
+        title,
+        m.get_one::<String>("baseUrl").map(String::as_str),
+        full,
+    );
+    format_template(&settings, full)
+}
+
+pub(super) fn starter() -> io::Result<serde_json::Value> {
+    let cfg = serde_yaml::from_str(embedded::DEFAULT_CONFIG_YAML).map_err(io::Error::other)?;
+    Ok(template_values(cfg, "default".into(), None, None, true))
+}
+
+fn template_values(
+    mut cfg: serde_json::Value,
+    selected: String,
+    title: Option<String>,
+    base_url: Option<&str>,
+    full: bool,
+) -> serde_json::Value {
     cfg["configuration"]["theme"]["name"] = selected.into();
     cfg.as_object_mut().unwrap().remove("layout");
     if glint_design(&cfg) {
         cfg["configuration"]["theme"]["typography"] = glint_defaults()["typography"].clone();
-        cfg["layout"] = glint_defaults()["layout"].clone();
+        if full {
+            cfg["layout"] = glint_defaults()["layout"].clone();
+        }
     }
-    cfg["configuration"]["pageTitle"] = "Glint".into();
     if let Some(t) = title {
         cfg["configuration"]["pageTitle"] = t.into();
     }
-    cfg["configuration"]["baseUrl"] = m
-        .get_one::<String>("baseUrl")
-        .map(String::as_str)
-        .unwrap_or("example.com")
-        .into();
+    if let Some(url) = base_url {
+        cfg["configuration"]["baseUrl"] = url.into();
+    }
+    if !full {
+        let settings = &mut cfg["configuration"];
+        settings.as_object_mut().unwrap().retain(|name, _| {
+            matches!(
+                name.as_str(),
+                "pageTitle" | "locale" | "baseUrl" | "ignorePatterns" | "theme"
+            )
+        });
+        settings["theme"]
+            .as_object_mut()
+            .unwrap()
+            .retain(|name, _| name == "name");
+    }
     let switches = cfg["plugins"]
         .as_array()
         .unwrap()
         .iter()
+        // Keep the publication choice explicit even when it matches the default.
+        .filter(|entry| full || entry["source"] == "explicit-publish")
         .map(|entry| {
             (entry["source"].as_str().unwrap().to_owned(), {
                 let enabled = entry["enabled"].clone();
@@ -343,7 +382,21 @@ pub(super) fn template(m: &ArgMatches, root: &Path, interactive: bool) -> io::Re
         })
         .collect();
     cfg["plugins"] = serde_json::Value::Object(switches);
-    serde_yaml::to_string(&cfg).map_err(io::Error::other)
+    cfg
+}
+
+pub(super) fn format_template(cfg: &serde_json::Value, full: bool) -> io::Result<String> {
+    let yaml = serde_yaml::to_string(cfg).map_err(io::Error::other)?;
+    let help = if full {
+        "# Edit plugin switches and layout below. Analytics is disabled unless configured."
+    } else {
+        "# Unspecified plugins and layout settings inherit Glint defaults."
+    };
+    let mut output = format!("{help}\n{yaml}");
+    if full {
+        super::config::append_reference(&mut output, glint_design(cfg))?;
+    }
+    Ok(output)
 }
 
 pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
@@ -403,7 +456,7 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
         let dir = parent.join(name);
         fs::create_dir(&dir)?;
         let mut manifest = format!(
-            "name: \"{name}\"\nversion: 1.0.0\nassets:\n  styles: [style.scss]\n  scripts: [script.js]\n"
+            "name: \"{name}\"\nversion: 1.0.0\nassets:\n  styles: [style.css]\n  scripts: [script.js]\n"
         );
         if m.get_flag("widget") {
             manifest.push_str("options:\n  message: Hello from Glint\nwidget:\n  template: widget.html\n  layout: {position: afterBody, priority: 50}\n");
@@ -419,7 +472,7 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
             fs::write(dir.join("hooks.mjs"), include_str!("plugin_hooks.mjs"))?;
         }
         fs::write(dir.join("plugin.yaml"), manifest)?;
-        fs::write(dir.join("style.scss"), "/* Plugin styles */\n")?;
+        fs::write(dir.join("style.css"), "/* Plugin styles */\n")?;
         fs::write(
             dir.join("script.js"),
             "// pluginOptions contains the merged YAML options.\ndocument.addEventListener('nav', () => {\n  // Initialize on each page. Register cleanup via window.addCleanup.\n})\n",
@@ -546,14 +599,19 @@ pub(super) fn run(root: &Path, cmd: &ArgMatches) -> io::Result<()> {
     }
     let mut exports = vec![];
     for (flag, file) in [
-        ("style", "style.scss"),
+        ("style", "style.css"),
         ("script", "script.js"),
         ("script", "extra.js"),
     ] {
         if (m.get_flag("style") || m.get_flag("script")) && !m.get_flag(flag) {
             continue;
         }
-        if let Some(bytes) = embedded::component_source(glint, &format!("{name}/{file}")) {
+        let source = if file == "style.css" {
+            Some(b"/* Add component rules here. */\n".as_slice())
+        } else {
+            embedded::component_source(glint, &format!("{name}/{file}"))
+        };
+        if let Some(bytes) = source {
             let target = dir.join(file);
             if target.try_exists()? {
                 return Err(io::Error::other(

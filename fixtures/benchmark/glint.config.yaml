@@ -1,0 +1,17 @@
+configuration:
+  pageTitle: Benchmark Garden
+  baseUrl: example.invalid
+  locale: en-US
+  enableSPA: true
+  theme:
+    fontOrigin: local
+  contentIndex:
+    enableSiteMap: true
+    enableRSS: true
+plugins:
+  explicit-publish: true
+  unlisted-pages: true
+  encrypted-pages: true
+  backlinks: true
+  search: true
+  graph: true

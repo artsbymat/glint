@@ -52,8 +52,10 @@ def main():
                 check=True,
             )
 
-        def build(project, output, cache=None, *, succeeds=True):
+        def build(project, output, cache=None, *, succeeds=True, jobs=None):
             command = [args.binary, "build", "-o", output]
+            if jobs is not None:
+                command += ["--jobs", str(jobs)]
             if not args.og:
                 command += ["--no-og"]
             if cache is not None:
@@ -87,7 +89,7 @@ def main():
         git(first, "add", "content", "glint.config.yaml")
         git(first, "commit", "--quiet", "-m", "Synthetic input")
         cache = run / "original-cache"
-        cold = build(first, first / "public", cache)
+        cold = build(first, first / "public", cache, jobs=1)
         assert "Build cache miss" in cold
 
         next_project = run / "second-checkout"
@@ -103,7 +105,7 @@ def main():
         (content / "Target.md").write_text(
             (content / "Target.md").read_text().replace("Original target text.", "Updated target text.")
         )
-        warm = build(next_project, output, restored)
+        warm = build(next_project, output, restored, jobs=4)
         assert "Build cache hit" in warm and "Build cache fallback" not in warm
         work = re.search(r"parsed (\d+), transformed (\d+), rendered (\d+)", warm)
         assert work and tuple(map(int, work.groups())) == (1, 3, 3), warm
@@ -172,6 +174,32 @@ def main():
         build(next_project, output, restored)
         build(next_project, clean)
         same(output, clean)
+
+        project = run / "local-plugin"
+        plugin = project / "plugins" / "banner"
+        plugin.mkdir(parents=True)
+        (project / "content").mkdir()
+        (project / "content/index.md").write_text("Test note.\n")
+        (project / "glint.config.yaml").write_text(
+            "configuration: {}\nplugins:\n  ./plugins/banner: {title: Project}\n"
+        )
+        (plugin / "widget.html").write_text("<aside>{{options.title}} {{options.text}}</aside>")
+        (plugin / "script.js").write_text("window.banner = pluginOptions.text;")
+        output, clean, cache = project / "public", project / "clean", project / "cache"
+        for text in ["Original", "Replaced"]:
+            (plugin / "plugin.yaml").write_text(
+                f"name: banner\noptions: {{title: Default, text: {text}}}\n"
+                "widget:\n  template: widget.html\n  layout: {position: left, priority: 7}\n"
+                "assets: {scripts: [script.js]}\n"
+            )
+            build(project, output, cache)
+            build(project, clean)
+            same(output, clean)
+            assert f"Project {text}" in (output / "index.html").read_text()
+            scripts = list((output / "static/scripts").glob("plugin-banner-*.js"))
+            assert len(scripts) == 1 and text in scripts[0].read_text()
+            assert "Build cache hit" in build(project, output, cache)
+            same(output, clean)
 
         project = run / "drawings"
         content = project / "content"

@@ -43,15 +43,15 @@ fn hash_file(path: &Path) -> io::Result<Hash> {
     Ok(digest.finalize().into())
 }
 
-fn inventory(root: &Path, rel: &Path, files: &mut Inventory) -> io::Result<()> {
+fn collect_files(root: &Path, rel: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
     for entry in fs::read_dir(root.join(rel))? {
         let entry = entry?;
         let path = rel.join(entry.file_name());
         let kind = entry.file_type()?;
         if kind.is_dir() {
-            inventory(root, &path, files)?;
+            collect_files(root, &path, files)?;
         } else if kind.is_file() {
-            files.insert(path, hash_file(&entry.path())?);
+            files.push(path);
         } else {
             return Err(io::Error::other(
                 "Cache inventory contains a non-regular file",
@@ -61,13 +61,48 @@ fn inventory(root: &Path, rel: &Path, files: &mut Inventory) -> io::Result<()> {
     Ok(())
 }
 
-fn asset_inputs(path: Option<&Path>) -> io::Result<Option<Inventory>> {
+fn hash_files<P: AsRef<Path> + Send>(
+    root: &Path,
+    paths: Vec<P>,
+    jobs: usize,
+) -> io::Result<Vec<(P, Hash)>> {
+    parallel::map(
+        paths,
+        jobs,
+        || (),
+        |_, _, path| {
+            let hash = hash_file(&root.join(path.as_ref()))?;
+            Ok((path, hash))
+        },
+    )
+}
+
+// Keep traversal and duplicate checks serial. Hash independent regular files
+// with the same bounded workers as the renderer, then preserve sorted keys.
+fn inventory(root: &Path, mut known: Inventory, jobs: usize) -> io::Result<Inventory> {
+    let mut paths = Vec::new();
+    collect_files(root, Path::new(""), &mut paths)?;
+    paths.retain(|path| !known.contains_key(path));
+    let entries = hash_files(root, paths, jobs)?;
+    known.extend(entries);
+    Ok(known)
+}
+
+fn asset_inputs(path: Option<&Path>, manifests: &Inventory) -> io::Result<Option<Inventory>> {
     let Some(path) = path else { return Ok(None) };
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.is_dir() => {
-            let mut files = Inventory::new();
-            inventory(path, Path::new(""), &mut files)?;
-            Ok(Some(files))
+            // Fingerprint the exact bytes used to resolve enabled plugins.
+            let files = manifests
+                .iter()
+                .filter_map(|(manifest, hash)| {
+                    manifest
+                        .strip_prefix(path)
+                        .ok()
+                        .map(|rel| (rel.to_owned(), *hash))
+                })
+                .collect();
+            inventory(path, files, 1).map(Some)
         }
         Ok(meta) if meta.is_file() => {
             Ok(Some(BTreeMap::from([(PathBuf::new(), hash_file(path)?)])))
@@ -80,7 +115,13 @@ fn asset_inputs(path: Option<&Path>) -> io::Result<Option<Inventory>> {
     }
 }
 
-fn build_key(spec: &ProjectSpec) -> io::Result<Hash> {
+fn build_key(spec: &ProjectSpec, cfg: &PipelineConfig) -> io::Result<Hash> {
+    let manifests = cfg
+        .asset_inputs
+        .plugins
+        .iter()
+        .map(|plugin| (plugin.dir.join("plugin.yaml"), plugin.manifest_hash))
+        .collect();
     let project = spec
         .config_path
         .parent()
@@ -98,7 +139,7 @@ fn build_key(spec: &ProjectSpec) -> io::Result<Hash> {
     ]
     .into_iter()
     .chain(local.iter().map(|p| Some(p.as_path())))
-    .map(asset_inputs)
+    .map(|path| asset_inputs(path, &manifests))
     .collect::<io::Result<Vec<_>>>()?;
     let timezone = std::env::var("TZ").ok();
     let footer_year = footer_year();
@@ -108,7 +149,7 @@ fn build_key(spec: &ProjectSpec) -> io::Result<Hash> {
         &(
             hash_file(&std::env::current_exe()?)?,
             std::env::consts::OS,
-            hash_file(&spec.config_path)?,
+            cfg.asset_inputs.config_hash,
             &spec.base_url_override,
             &spec.preview_base_path,
             spec.no_og,
@@ -125,7 +166,7 @@ fn slot(root: &Path, second: bool) -> PathBuf {
     root.join(if second { "snapshot-b" } else { "snapshot-a" })
 }
 
-fn read_snapshot(root: &Path, current: &Current, build: Hash) -> io::Result<Snapshot> {
+fn read_snapshot(root: &Path, current: &Current, build: Hash, jobs: usize) -> io::Result<Snapshot> {
     let slot = slot(root, current.slot);
     let data = fs::read(slot.join("state.json"))?;
     if Hash::from(Sha256::digest(&data)) != current.state {
@@ -135,8 +176,7 @@ fn read_snapshot(root: &Path, current: &Current, build: Hash) -> io::Result<Snap
     if snapshot.build != build || snapshot.preview.resources.is_none() {
         return Err(io::Error::other("Cache build inputs differ"));
     }
-    let mut actual = Inventory::new();
-    inventory(&slot.join("site"), Path::new(""), &mut actual)?;
+    let actual = inventory(&slot.join("site"), Inventory::new(), jobs)?;
     if snapshot.outputs != actual {
         return Err(io::Error::other("Cached output inventory differs"));
     }
@@ -208,6 +248,7 @@ fn validate_paths(spec: &ProjectSpec, root: &Path, output: &Path) -> io::Result<
 
 fn clean_build(
     spec: &ProjectSpec,
+    cfg: &mut PipelineConfig,
     output: &Path,
     report: impl Fn(&Path, &BuildStats, usize) -> io::Result<()>,
     reason: impl std::fmt::Display,
@@ -215,7 +256,7 @@ fn clean_build(
     println!("Build cache fallback: {reason}");
     let mut og = (!spec.no_og).then(|| OgCache::new(output));
     let stats = crate::progress::phases(|phase| {
-        build_with_phases(spec, output, None, phase, og.as_mut(), None)
+        build_resolved(spec, cfg, output, None, phase, og.as_mut(), None)
     })?;
     let mut files = HashSet::new();
     super::super::serve::collect(output, Path::new(""), &mut files)?;
@@ -225,6 +266,7 @@ fn clean_build(
 pub(crate) fn run(
     verbose: bool,
     spec: &ProjectSpec,
+    mut cfg: PipelineConfig,
     output: &Path,
     root: &Path,
     report: impl Fn(&Path, &BuildStats, usize) -> io::Result<()>,
@@ -235,27 +277,27 @@ pub(crate) fn run(
         fixed_now_ms: Some(now_ms),
         ..spec.clone()
     };
-    let cfg = PipelineConfig::load_for_build(
-        &spec.config_path,
-        spec.pack_dir.as_deref(),
-        spec.repo_root.as_deref(),
-        spec.base_url_override.as_ref(),
-        spec.preview_base_path.as_deref(),
-    )?;
     if !cfg.build_hooks.is_empty() {
         return clean_build(
             spec,
+            &mut cfg,
             output,
             report,
             "enabled Markdown hooks require a clean build",
         );
     }
     if cfg.multilingual.is_some() || spec.check_links {
-        return clean_build(spec, output, report, "configuration requires a clean build");
+        return clean_build(
+            spec,
+            &mut cfg,
+            output,
+            report,
+            "configuration requires a clean build",
+        );
     }
-    let build = match build_key(spec) {
+    let build = match build_key(spec, &cfg) {
         Ok(key) => key,
-        Err(err) => return clean_build(spec, output, report, err),
+        Err(err) => return clean_build(spec, &mut cfg, output, report, err),
     };
     fs::create_dir_all(root)?;
     let root = root.canonicalize()?;
@@ -275,16 +317,15 @@ pub(crate) fn run(
             None
         }
     };
-    let previous =
-        current
-            .as_ref()
-            .and_then(|current| match read_snapshot(&root, current, build) {
-                Ok(snapshot) => Some(snapshot),
-                Err(err) => {
-                    println!("Build cache fallback: {err}");
-                    None
-                }
-            });
+    let previous = current.as_ref().and_then(|current| {
+        match read_snapshot(&root, current, build, spec.worker_count()) {
+            Ok(snapshot) => Some(snapshot),
+            Err(err) => {
+                println!("Build cache fallback: {err}");
+                None
+            }
+        }
+    });
     if verbose || !crate::terminal::out() {
         println!(
             "Build cache {}",
@@ -298,10 +339,9 @@ pub(crate) fn run(
     let stage = next.join("site");
     let files: Vec<String> =
         serde_json::from_value(discover(&spec.content_dir, &cfg.raw_config)?["all"].take())?;
-    let inputs: BTreeMap<_, _> = files
-        .iter()
-        .map(|rel| Ok((rel.clone(), hash_file(&spec.content_dir.join(rel))?)))
-        .collect::<io::Result<_>>()?;
+    let inputs: BTreeMap<_, _> = hash_files(&spec.content_dir, files.clone(), spec.worker_count())?
+        .into_iter()
+        .collect();
     let mut changes = super::super::serve::ChangedPaths::default();
     let restored = previous.is_some();
     let previous_site = slot(&root, !next_slot).join("site");
@@ -329,15 +369,23 @@ pub(crate) fn run(
 
     let mut og = (!spec.no_og).then(|| OgCache::new(output));
     let result = crate::progress::phases(|phase| {
-        let result = build_with_phases(spec, &stage, None, phase, og.as_mut(), Some(&mut state))
-            .and_then(|stats| {
-                for rel in &state.keep {
-                    if !stage.join(rel).is_file() {
-                        copy_file(&previous_site, &stage, rel)?;
-                    }
+        let result = build_resolved(
+            spec,
+            &mut cfg,
+            &stage,
+            None,
+            phase,
+            og.as_mut(),
+            Some(&mut state),
+        )
+        .and_then(|stats| {
+            for rel in &state.keep {
+                if !stage.join(rel).is_file() {
+                    copy_file(&previous_site, &stage, rel)?;
                 }
-                Ok(stats)
-            });
+            }
+            Ok(stats)
+        });
         if let Err(err) = &result
             && restored
             && !clean_build_required(err)
@@ -346,7 +394,15 @@ pub(crate) fn run(
             state = Preview::new(&previous_site);
             state.persistent = true;
             state.changes.files = Some(files);
-            build_with_phases(spec, &stage, None, phase, og.as_mut(), Some(&mut state))
+            build_resolved(
+                spec,
+                &mut cfg,
+                &stage,
+                None,
+                phase,
+                og.as_mut(),
+                Some(&mut state),
+            )
         } else {
             result
         }
@@ -354,7 +410,7 @@ pub(crate) fn run(
     if let Err(err) = &result
         && clean_build_required(err)
     {
-        return clean_build(spec, output, report, err);
+        return clean_build(spec, &mut cfg, output, report, err);
     }
     let stats = result?;
     if verbose || !crate::terminal::out() {
@@ -363,12 +419,16 @@ pub(crate) fn run(
             state.parsed, state.transformed, state.rendered
         );
     }
-    let mut outputs = Inventory::new();
-    inventory(&stage, Path::new(""), &mut outputs)?;
+    let outputs = inventory(&stage, Inventory::new(), spec.worker_count())?;
     prepare_clean_output_dir(spec, output)?;
-    for rel in outputs.keys() {
-        copy_file(&stage, output, rel)?;
-    }
+    // The inventory contains unique relative paths. Wait for every copy
+    // before reporting success or committing the next snapshot.
+    parallel::map(
+        outputs.keys().collect(),
+        spec.worker_count(),
+        || (),
+        |_, _, rel| copy_file(&stage, output, rel),
+    )?;
 
     report(output, &stats, outputs.len())?;
 

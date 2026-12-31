@@ -1,0 +1,787 @@
+html {
+  scroll-behavior: smooth;
+  text-size-adjust: none;
+  overflow-x: hidden;
+  width: 100vw;
+
+  @media (max-width: 800px) {
+    scroll-padding-top: 4rem;
+  }
+}
+
+body {
+  margin: 0;
+  box-sizing: border-box;
+  background-color: var(--color-background);
+  font-family: var(--bodyFont);
+  color: var(--color-text);
+}
+
+.text-highlight {
+  background-color: var(--color-mark);
+  padding: 0 0.1rem;
+  border-radius: 5px;
+}
+::selection {
+  /* 40%: text stays readable on it (4.5:1 for --color-text in both default palettes). */
+  background: color-mix(in srgb, var(--color-accent-hover) 40%, rgba(255, 255, 255, 0));
+  color: var(--color-text);
+}
+
+p,
+ul,
+text,
+a,
+tr,
+td,
+li,
+ol,
+ul,
+.katex,
+.math,
+.typst-doc,
+g[class~="typst-text"] {
+  color: var(--color-text);
+  fill: var(--color-text);
+  overflow-wrap: break-word;
+  text-wrap: pretty;
+}
+
+path[class~="typst-shape"] {
+  stroke: var(--color-text);
+}
+
+.math {
+  &.math-display {
+    text-align: center;
+  }
+}
+
+article {
+  /* callouts are <div class="callout"> since obsidian-flavored-markdown 2.3, <blockquote> before; */
+  /* a note's blocks are in Obsidian's wrappers (div.el-div) since rehype-obsidian 1.5, and */
+  /* display maths in Obsidian's div.math-block since @quartz-community/latex 1.1 */
+  > mjx-container.MathJax,
+  .el-div > mjx-container.MathJax,
+  .math-block > mjx-container.MathJax,
+  :is(blockquote, .callout) > div > mjx-container.MathJax {
+    display: flex;
+    > svg {
+      margin-left: auto;
+      margin-right: auto;
+    }
+  }
+  :is(blockquote, .callout)
+    > div
+    > :is(mjx-container.MathJax, .math-block > mjx-container.MathJax)
+    > svg {
+    margin-top: 1rem;
+    margin-bottom: 1rem;
+  }
+}
+
+strong {
+  font-weight: 600;
+}
+
+a {
+  font-weight: 600;
+  text-decoration: none;
+  transition: color 0.2s ease;
+  color: var(--color-link);
+
+  &:hover {
+    color: var(--color-accent-hover);
+  }
+
+  &.internal {
+    text-decoration: none;
+    background-color: var(--color-highlight);
+    padding: 0 0.1rem;
+    border-radius: 5px;
+    line-height: 1.4rem;
+
+    &.broken {
+      color: var(--color-link);
+      opacity: 0.5;
+      transition: opacity 0.2s ease;
+      &:hover {
+        opacity: 0.8;
+      }
+    }
+
+    &:has(> img) {
+      background-color: transparent;
+      border-radius: 0;
+      padding: 0;
+    }
+    &.tag-link {
+      &::before {
+        content: "#";
+      }
+    }
+  }
+
+  &.external .external-icon {
+    height: 1ex;
+    margin: 0 0.15em;
+
+    > path {
+      fill: var(--color-heading);
+    }
+  }
+}
+
+.flex-component {
+  display: flex;
+}
+
+.desktop-only {
+  display: contents;
+  &.flex-component {
+    display: flex;
+  }
+  @media (max-width: 800px) {
+    &.flex-component {
+      display: none;
+    }
+    display: none;
+  }
+}
+
+.mobile-only {
+  display: none;
+  &.flex-component {
+    display: none;
+  }
+  @media (max-width: 800px) {
+    &.flex-component {
+      display: flex;
+    }
+    display: contents;
+  }
+}
+
+.page {
+  max-width: calc(1200px + 300px);
+  margin: 0 auto;
+  & article {
+    & > h1 {
+      font-size: 2rem;
+    }
+
+    & li:has(> input[type="checkbox"]) {
+      list-style-type: none;
+      padding-left: 0;
+    }
+
+    & li:has(> input[type="checkbox"]:checked) {
+      text-decoration: line-through;
+      text-decoration-color: var(--color-text-muted);
+      color: var(--color-text-muted);
+    }
+
+    & li > * {
+      margin-top: 0;
+      margin-bottom: 0;
+    }
+
+    p > strong {
+      color: var(--color-heading);
+    }
+  }
+
+  & > #glint-body {
+    display: grid;
+    grid-template-columns: 320px auto 320px;
+    grid-template-rows: auto auto auto;
+    column-gap: 5px;
+    row-gap: 5px;
+    grid-template-areas: "grid-sidebar-left grid-header grid-sidebar-right" "grid-sidebar-left grid-center grid-sidebar-right" "grid-sidebar-left grid-footer grid-sidebar-right";
+
+    @media (800px < width <= 1200px) {
+      grid-template-columns: 320px minmax(0, 1fr);
+      grid-template-rows: auto auto auto auto;
+      column-gap: 5px;
+      row-gap: 5px;
+      grid-template-areas: "grid-sidebar-left grid-header" "grid-sidebar-left grid-center" "grid-sidebar-left grid-sidebar-right" "grid-sidebar-left grid-footer";
+    }
+    @media (max-width: 800px) {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto auto auto auto auto;
+      column-gap: 5px;
+      row-gap: 5px;
+      grid-template-areas: "grid-sidebar-left" "grid-header" "grid-center" "grid-sidebar-right" "grid-footer";
+    }
+
+    @media (width <= 1200px) {
+      padding: 0 1rem;
+    }
+    @media (max-width: 800px) {
+      margin: 0 auto;
+    }
+
+    & .sidebar {
+      gap: 1.2rem;
+      top: 0;
+      box-sizing: border-box;
+      padding: 6rem 2rem 2rem 2rem;
+      display: flex;
+      height: 100vh;
+      position: sticky;
+    }
+
+    & .sidebar.left {
+      z-index: 1;
+      grid-area: grid-sidebar-left;
+      flex-direction: column;
+      @media (max-width: 800px) {
+        gap: 0;
+        align-items: center;
+        position: initial;
+        display: flex;
+        height: unset;
+        flex-direction: row;
+        padding: 0;
+        padding-top: 2rem;
+        /* text in the header row (a long page title) may break anywhere, so the row fits the */
+        /* screen; the buttons keep their size. Links set their own overflow-wrap. */
+        & > *,
+        & > * a {
+          overflow-wrap: anywhere;
+        }
+      }
+    }
+
+    & .sidebar.right {
+      grid-area: grid-sidebar-right;
+      margin-right: 0;
+      flex-direction: column;
+      @media (max-width: 800px) {
+        margin-left: inherit;
+        margin-right: inherit;
+      }
+      @media (width <= 1200px) {
+        position: initial;
+        height: unset;
+        width: 100%;
+        flex-direction: row;
+        /* Wrap what does not fit side by side: on a phone the graph and backlinks are each about */
+        /* 180px at their narrowest, and a row that cannot wrap pushed the page wider than the */
+        /* screen (horizontal scroll). */
+        flex-wrap: wrap;
+        padding: 0;
+        & > * {
+          flex: 1;
+          max-height: 24rem;
+        }
+        & > .toc {
+          display: none;
+        }
+      }
+    }
+    /* sidebar modes apply where a sidebar is a column: the left one above mobile width, the */
+    /* right one on desktop (narrower layouts turn them into rows) */
+    & .sidebar.left {
+      @media (width > 800px) {
+        /* stays in view, scrolls itself; components take their natural height */
+        &[data-sidebar-mode="scroll"] {
+          overflow-y: auto;
+          overscroll-behavior: contain;
+          & > * {
+            flex-shrink: 0;
+          }
+        }
+        /* scrolls away with the page */
+        &[data-sidebar-mode="static"] {
+          position: static;
+          height: auto;
+          align-self: start;
+          & > * {
+            flex-shrink: 0;
+          }
+        }
+      }
+    }
+    & .sidebar.right {
+      @media (width > 1200px) {
+        /* stays in view, scrolls itself; components take their natural height */
+        &[data-sidebar-mode="scroll"] {
+          overflow-y: auto;
+          overscroll-behavior: contain;
+          & > * {
+            flex-shrink: 0;
+          }
+        }
+        /* scrolls away with the page */
+        &[data-sidebar-mode="static"] {
+          position: static;
+          height: auto;
+          align-self: start;
+          & > * {
+            flex-shrink: 0;
+          }
+        }
+      }
+    }
+
+    & .page-header,
+    & .page-footer {
+      margin-top: 1rem;
+    }
+
+    & .page-header {
+      grid-area: grid-header;
+      margin: 6rem 0 0 0;
+      @media (max-width: 800px) {
+        margin-top: 0;
+        padding: 0;
+      }
+    }
+
+    & .center > article {
+      grid-area: grid-center;
+    }
+
+    & footer {
+      grid-area: grid-footer;
+    }
+
+    & .center,
+    & footer {
+      max-width: 100%;
+      min-width: 100%;
+      margin-left: auto;
+      margin-right: auto;
+      @media (800px < width <= 1200px) {
+        margin-right: 0;
+      }
+      @media (max-width: 800px) {
+        margin-right: 0;
+        margin-left: 0;
+      }
+    }
+    & footer {
+      margin-left: 0;
+    }
+  }
+}
+
+/* ============================================================================ */
+/* Page Frame Overrides */
+/* ============================================================================ */
+
+/* Full-width frame: no sidebars, center content spans full width */
+.page[data-frame="full-width"] > #glint-body {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto;
+  grid-template-areas:
+    "grid-header"
+    "grid-center"
+    "grid-footer";
+
+  @media (800px < width <= 1200px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  & .center.full-width {
+    max-width: 100%;
+    min-width: 100%;
+  }
+}
+
+/* Minimal frame: no sidebars, no header/footer chrome, body content only + footer */
+.page[data-frame="minimal"] > #glint-body {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  grid-template-areas:
+    "grid-center"
+    "grid-footer";
+
+  @media (800px < width <= 1200px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  & .center.minimal {
+    max-width: 100%;
+    min-width: 100%;
+    margin: 0;
+  }
+}
+
+.footnotes {
+  margin-top: 2rem;
+  border-top: 1px solid var(--color-border);
+}
+
+input[type="checkbox"] {
+  transform: translateY(2px);
+  color: var(--color-accent);
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  background-color: var(--color-background);
+  position: relative;
+  margin-inline-end: 0.2rem;
+  margin-inline-start: -1.4rem;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+
+  &:checked {
+    border-color: var(--color-accent);
+    background-color: var(--color-accent);
+
+    &::after {
+      content: "";
+      position: absolute;
+      left: 4px;
+      top: 1px;
+      width: 4px;
+      height: 8px;
+      display: block;
+      border: solid var(--color-background);
+      border-width: 0 2px 2px 0;
+      transform: rotate(45deg);
+    }
+  }
+}
+
+blockquote,
+.transclude {
+  margin: 1rem 0;
+  border-left: 3px solid var(--color-accent);
+  padding-left: 1rem;
+  transition: border-color 0.2s ease;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+thead {
+  font-family: var(--headerFont);
+  color: var(--color-heading);
+  font-weight: revert;
+  margin-bottom: 0;
+
+  article > & > a[role="anchor"] {
+    color: var(--color-heading);
+    background-color: transparent;
+  }
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  &[id] > a[href^="#"] {
+    margin: 0 0.5rem;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+    transform: translateY(-0.1rem);
+    font-family: var(--codeFont);
+    user-select: none;
+  }
+
+  &[id]:hover > a {
+    opacity: 1;
+  }
+
+  &:not([id]) > a[role="anchor"] {
+    display: none;
+  }
+}
+
+/* Obsidian's fold arrows in headings and in list items with a sublist; hidden unless */
+/* obsidian-flavored-markdown's foldHeadings / foldLists turn folding on */
+.heading-collapse-indicator,
+.list-collapse-indicator {
+  display: none;
+}
+
+/* typography improvements */
+h1 {
+  font-size: 1.75rem;
+  margin-top: 2.25rem;
+  margin-bottom: 1rem;
+}
+
+h2 {
+  font-size: 1.4rem;
+  margin-top: 1.9rem;
+  margin-bottom: 1rem;
+}
+
+h3 {
+  font-size: 1.12rem;
+  margin-top: 1.62rem;
+  margin-bottom: 1rem;
+}
+
+h4,
+h5,
+h6 {
+  font-size: 1rem;
+  margin-top: 1.5rem;
+  margin-bottom: 1rem;
+}
+
+figure[data-rehype-pretty-code-figure] {
+  margin: 0;
+  position: relative;
+  line-height: 1.6rem;
+  position: relative;
+
+  & > [data-rehype-pretty-code-title] {
+    font-family: var(--codeFont);
+    font-size: 0.9rem;
+    padding: 0.1rem 0.5rem;
+    border: 1px solid var(--color-border);
+    width: fit-content;
+    border-radius: 5px;
+    margin-bottom: -0.5rem;
+    color: var(--color-text);
+  }
+
+  & > pre {
+    padding: 0;
+  }
+}
+
+pre {
+  font-family: var(--codeFont);
+  padding: 0 0.5rem;
+  border-radius: 5px;
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  position: relative;
+
+  &:has(> code.mermaid) {
+    border: none;
+  }
+
+  & > code {
+    background: none;
+    padding: 0;
+    font-size: 0.85rem;
+    counter-reset: line;
+    counter-increment: line 0;
+    display: grid;
+    padding: 0.5rem 0;
+    overflow-x: auto;
+
+    & [data-highlighted-chars] {
+      background-color: var(--color-highlight);
+      border-radius: 5px;
+    }
+
+    & > [data-line] {
+      padding: 0 0.25rem;
+      box-sizing: border-box;
+      border-left: 3px solid transparent;
+
+      &[data-highlighted-line] {
+        background-color: var(--color-highlight);
+        border-left: 3px solid var(--color-accent);
+      }
+
+      &::before {
+        content: counter(line);
+        counter-increment: line;
+        width: 1rem;
+        margin-right: 1rem;
+        display: inline-block;
+        text-align: right;
+        color: rgba(115, 138, 148, 0.6);
+      }
+    }
+
+    &[data-line-numbers-max-digits="2"] > [data-line]::before {
+      width: 2rem;
+    }
+
+    &[data-line-numbers-max-digits="3"] > [data-line]::before {
+      width: 3rem;
+    }
+  }
+}
+
+code {
+  font-size: 0.9em;
+  color: var(--color-heading);
+  font-family: var(--codeFont);
+  font-variant-ligatures: none;
+  border-radius: 5px;
+  padding: 0.1rem 0.2rem;
+  background: var(--color-surface);
+}
+
+/* Long words break only where they would not fit, so a phone does not scroll sideways: a page */
+/* title such as "ObsidianFlavoredMarkdown", or `configuration.links.disableBrokenWikilinks` in a */
+/* callout. Inline code takes `anywhere`, which also lets the box around it shrink (with */
+/* `break-word` the callout widened to the identifier instead). Code blocks keep scrolling. */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  overflow-wrap: break-word;
+}
+
+:not(pre) > code {
+  overflow-wrap: anywhere;
+}
+
+tbody,
+li,
+p {
+  line-height: 1.6rem;
+}
+
+.table-container {
+  overflow-x: auto;
+
+  & > table {
+    margin: 1rem;
+    padding: 1.5rem;
+    border-collapse: collapse;
+
+    th,
+    td {
+      min-width: 75px;
+    }
+
+    & > * {
+      line-height: 2rem;
+    }
+  }
+}
+
+th {
+  text-align: left;
+  padding: 0.4rem 0.7rem;
+  border-bottom: 2px solid var(--color-text-muted);
+}
+
+td {
+  padding: 0.2rem 0.7rem;
+}
+
+tr {
+  border-bottom: 1px solid var(--color-border);
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+img {
+  max-width: 100%;
+  border-radius: 5px;
+  margin: 1rem 0;
+  content-visibility: auto;
+}
+
+p > img + em {
+  display: block;
+  transform: translateY(-1rem);
+}
+
+hr {
+  width: 100%;
+  margin: 2rem auto;
+  height: 1px;
+  border: none;
+  background-color: var(--color-surface);
+}
+
+audio,
+video {
+  width: 100%;
+  border-radius: 5px;
+}
+
+.spacer {
+  flex: 2 1 auto;
+}
+
+div:has(> .overflow) {
+  max-height: 100%;
+  overflow-y: hidden;
+}
+
+ul.overflow,
+ol.overflow {
+  max-height: 100%;
+  overflow-y: auto;
+  width: 100%;
+  margin-bottom: 0;
+
+  /* clearfix */
+  content: "";
+  clear: both;
+
+  & > li.overflow-end {
+    height: 0.5rem;
+    margin: 0;
+  }
+
+  &.gradient-active {
+    mask-image: linear-gradient(to bottom, black calc(100% - 50px), transparent 100%);
+  }
+}
+
+.transclude {
+  ul {
+    padding-left: 1rem;
+  }
+
+  /* Obsidian's embed title (the note's title, for a whole-note embed), styled as the */
+  /* heading it replaces */
+  > .markdown-embed-title {
+    font-family: var(--headerFont);
+    color: var(--color-heading);
+    font-size: 1.75rem;
+    font-weight: bold;
+    margin: 2.25rem 0 1rem;
+
+    &:empty {
+      display: none;
+    }
+  }
+
+  /* Obsidian's icon link to the embedded note, for Obsidian themes (whose styles show */
+  /* it); Quartz links to the original below the content instead */
+  > .markdown-embed-link {
+    display: none;
+  }
+}
+
+.katex-display {
+  display: initial;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.external-embed.youtube,
+iframe.pdf {
+  aspect-ratio: 16 / 9;
+  height: 100%;
+  width: 100%;
+  border-radius: 5px;
+}
+
+.navigation-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 3px;
+  background: var(--color-accent);
+  transition: width 0.2s ease;
+  z-index: 9999;
+}

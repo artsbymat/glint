@@ -198,16 +198,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "build-plan-rs"
-version = "0.1.0"
-dependencies = [
- "ryu-js",
- "serde",
- "serde_json",
- "serde_yaml",
-]
-
-[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -690,11 +680,10 @@ dependencies = [
 
 [[package]]
 name = "glint"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "ast-rs",
  "base64",
- "build-plan-rs",
  "chrono",
  "clap",
  "clap_complete",

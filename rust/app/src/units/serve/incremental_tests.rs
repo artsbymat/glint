@@ -12,7 +12,7 @@ fn incremental_matches_clean_build() {
     let stage = root.join("stage");
     let clean = root.join("clean");
     let overrides = root.join("overrides");
-    fs::create_dir_all(overrides.join("styles")).unwrap();
+    fs::create_dir_all(root.join("assets/styles")).unwrap();
     fs::create_dir(&content).unwrap();
     fs::create_dir(&output).unwrap();
     let config = root.join("glint.config.yaml");
@@ -21,11 +21,7 @@ fn incremental_matches_clean_build() {
     )
     .unwrap();
     let mut cfg: serde_json::Value = serde_yaml::from_str(&raw).unwrap();
-    for entry in cfg["plugins"].as_array_mut().unwrap() {
-        if entry["source"] == "@quartz-community/explicit-publish" {
-            entry["enabled"] = true.into();
-        }
-    }
+    cfg["plugins"]["explicit-publish"]["enabled"] = true.into();
     fs::write(&config, serde_yaml::to_string(&cfg).unwrap()).unwrap();
     let note = |name: &str, props: &str, body: &str| {
         fs::write(
@@ -141,7 +137,7 @@ fn incremental_matches_clean_build() {
     fs::write(content.join("A.md"), "---\npublish: false\n---\nPrivate").unwrap();
     check();
     fs::write(
-        overrides.join("styles/custom.scss"),
+        root.join("assets/styles/custom.css"),
         "article { color: blue; }",
     )
     .unwrap();
@@ -149,7 +145,7 @@ fn incremental_matches_clean_build() {
     assert_eq!((parsed, transformed), (0, 0));
     for (path, text) in [
         ("assets/scripts/custom.js", "window.testMarker = 1"),
-        ("components/graph/extra.scss", ".graph { color: blue; }"),
+        ("components/graph/style.css", ".graph { color: blue; }"),
         ("static/robots.txt", "User-agent: *"),
     ] {
         let file = root.join(path);
@@ -260,6 +256,28 @@ views:
     fs::write(&board, r#"{"nodes":[]}"#).unwrap();
     check();
     assert!(!host().contains("Updated canvas text"));
+
+    // A manifest edit affects both rendered widgets and browser modules.
+    let plugin = root.join("plugins/banner");
+    fs::create_dir_all(&plugin).unwrap();
+    fs::write(
+        plugin.join("widget.html"),
+        "<aside>{{options.message}}</aside>",
+    )
+    .unwrap();
+    fs::write(
+        plugin.join("script.js"),
+        "window.banner = pluginOptions.message;",
+    )
+    .unwrap();
+    fs::write(&config, format!("{raw}\n  ./plugins/banner: true\n")).unwrap();
+    for message in ["Original banner", "Edited banner text"] {
+        fs::write(plugin.join("plugin.yaml"), format!(
+            "name: banner\noptions: {{message: {message}}}\nassets: {{scripts: [script.js]}}\nwidget:\n  template: widget.html\n  layout: {{position: left, priority: 10}}\n"
+        )).unwrap();
+        check();
+        assert!(host().contains(message));
+    }
 
     // Compare with the prior publication because encryption uses fresh salts.
     note(

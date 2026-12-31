@@ -5729,6 +5729,8 @@ async function zr() {
       },
       U = async (E) => {
         let A = E.target.value;
+        const isActiveQuery = () =>
+          isCurrentSearch && u.value === A && n.isConnected && n.classList.contains("active");
         We = A;
         let I = Au(A);
         if (I === null) v();
@@ -5741,9 +5743,26 @@ async function zr() {
           if (I === null) return;
         }
         if (!Ze) {
-          if (G) c.textContent = "Preparing search…";
-          await Xr();
-          if (!isCurrentSearch || u.value !== A || !n.isConnected || !n.classList.contains("active")) return;
+          if (G && !c.firstElementChild?.matches("progress")) {
+            const progress = document.createElement("progress");
+            progress.setAttribute("aria-label", "Preparing search");
+            progress.style.cssText = "display:block;width:calc(100% - 2rem);margin:1rem;accent-color:var(--color-accent)";
+            if (searchFraction !== undefined) progress.value = searchFraction;
+            searchProgress = progress;
+            c.replaceChildren(progress);
+          }
+          try {
+            await Xr();
+          } catch {
+            if (G && isActiveQuery()) {
+              const status = document.createElement("p");
+              status.setAttribute("role", "status");
+              status.textContent = "Could not prepare search. Reload the page and try again.";
+              c.replaceChildren(status);
+            }
+            return;
+          }
+          if (!isActiveQuery()) return;
         }
         if (I !== null) j(I);
         if (!G) return;
@@ -5761,7 +5780,7 @@ async function zr() {
                 index: ["tags"],
               }))
             : (Y = []);
-        if (!isCurrentSearch || u.value !== A || !n.isConnected || !n.classList.contains("active")) return;
+        if (!isActiveQuery()) return;
         let se = [...new Set(du(Y, a))].filter((ze) => {
             if (P.tags.length === 0) return !0;
             let an = Ge[ze];
@@ -5946,8 +5965,16 @@ async function buildSearchIndex() {
   const [entries, notes] = [await fetchData, await loadNoteText()];
   le = Object.create(null);
   const tags = new Set();
+  const slugs = Object.keys(entries);
+  let indexed = 0;
+  function reportProgress() {
+    searchFraction = slugs.length ? indexed / slugs.length : 1;
+    if (searchProgress?.isConnected) searchProgress.value = searchFraction;
+  }
+  reportProgress();
   let deadline = performance.now() + 8;
-  for (const slug of Object.keys(entries)) {
+  for (const slug of slugs) {
+    indexed++;
     const entry = searchEntry({ content: notes[slug]?.content, ...entries[slug] });
     if (!entry) continue;
     const id = Ge.length;
@@ -5962,19 +5989,28 @@ async function buildSearchIndex() {
       tags: entry.tags || [],
     });
     if (performance.now() >= deadline) {
+      reportProgress();
       await (globalThis.scheduler?.yield?.() ?? new Promise(resolve => setTimeout(resolve, 0)));
       deadline = performance.now() + 8;
     }
   }
   wordTokens.clear();
   qe = [...tags].sort();
+  reportProgress();
+  searchProgress = undefined;
   Ze = true;
 }
 
 let Ze = false;
 let searchIndex;
+let searchProgress;
+let searchFraction;
 function Xr() {
-  return searchIndex ??= buildSearchIndex();
+  return searchIndex ??= buildSearchIndex().catch((error) => {
+    searchProgress = undefined;
+    console.warn("[Search] Could not build the index", error);
+    throw error;
+  });
 }
 async function Jr(e) {
   if (!Ze || !le) return 0;

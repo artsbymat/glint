@@ -10,6 +10,9 @@ pub(crate) fn glint_default(key: &str) -> Option<&'static str> {
 }
 
 pub(crate) fn component_source(glint: bool, key: &str) -> Option<&'static [u8]> {
+    if key == "slides/script.js" {
+        return Some(include_bytes!("assets/slides.js"));
+    }
     if glint && let Some(bytes) = lookup(GLINT_DEFAULTS, &format!("components/{key}")) {
         return Some(bytes);
     }
@@ -30,4 +33,3 @@ pub(crate) fn og_source(glint: bool, key: &str) -> &'static str {
 
 pub const DEFAULT_CONFIG_YAML: &str = include_str!("../../baseline/default.yaml");
 pub const DEFAULT_PALETTE: &str = include_str!("../../baseline/classic-palette.yaml");
-pub const POPOVER_SCSS: &[u8] = include_bytes!("../../baseline/popover.scss");

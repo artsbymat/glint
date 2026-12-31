@@ -158,7 +158,7 @@ fn wizard_symlinks_existing_content_and_builds_it() {
 #[test]
 fn wizard_eject_replace_extend_reset() {
     let p = Project::new("components");
-    p.cli("create", "1\nA: title\n2\n1\n", true);
+    p.cli("create --full", "1\nA: title\n2\n1\n", true);
     let yaml = p.read("glint.config.yaml");
     let cfg: serde_json::Value = serde_yaml::from_str(&yaml).unwrap();
     assert_eq!(cfg["configuration"]["pageTitle"], "A: title");
@@ -167,23 +167,19 @@ fn wizard_eject_replace_extend_reset() {
     assert_eq!(cfg["plugins"]["graph"]["enabled"], true);
     assert!(p.run("component list").contains("explorer"));
     p.write("assets/styles/custom.scss", ".unfinished {");
-    p.cli("build", "", false);
-    p.write("assets/styles/custom.scss", "");
+    assert!(p.fails("build").contains("assets/styles/custom.css"));
+    fs::remove_file(p.0.join("assets/styles/custom.scss")).unwrap();
     p.run("component eject explorer --style");
     assert!(!p.0.join("components/explorer/script.js").exists());
     p.run("component eject explorer --script");
     assert!(p.read("components/explorer/script.js").lines().count() > 100);
     p.write(
-        "components/explorer/style.scss",
-        ".my-explorer { content: 'م'; }",
+        "components/explorer/style.css",
+        ".my-explorer { content: 'م'; } .extended { opacity: .5; }",
     );
     p.write(
         "components/explorer/script.js",
         "window.customExplorer = true;",
-    );
-    p.write(
-        "components/explorer/extra.scss",
-        ".extended { opacity: .5; }",
     );
     p.write(
         "components/explorer/extra.js",
@@ -197,7 +193,7 @@ fn wizard_eject_replace_extend_reset() {
     assert!(
         comp.contains(".my-explorer")
             && comp.contains("م")
-            && !comp.contains(".explorer{flex-direction:")
+            && comp.contains(".explorer{flex-direction:")
     );
     let index = p.asset("index-");
     assert!(comp.contains(".extended") && index.contains("#8839ef"));
@@ -238,7 +234,7 @@ fn local_plugin_theme_and_public_files() {
     p.write("static/robots.txt", "User-agent: *");
     p.write("static/.hidden", "do not publish");
     p.write("assets/fonts/example.woff2", "font");
-    p.write("plugins/demo/style.scss", ".plugin-example{color:red}");
+    p.write("plugins/demo/style.css", ".plugin-example{color:red}");
     p.write(
         "plugins/demo/script.js",
         "window.value=pluginOptions.value;",
@@ -247,8 +243,8 @@ fn local_plugin_theme_and_public_files() {
         "themes/sample/theme.yaml",
         "colors:\n  lightMode:\n    secondary: '#123456'\n",
     );
-    p.write("themes/sample/theme.css", ".theme-example{color:blue}");
-    p.write("assets/styles/custom.scss", ".last-example{color:green}");
+    p.write("themes/sample/style.css", ".theme-example{color:blue}");
+    p.write("assets/styles/custom.css", ".last-example{color:green}");
     let config = p
         .read("glint.config.yaml")
         .replacen("name: default", "name: sample", 1)
@@ -298,7 +294,8 @@ fn design_modes_use_their_own_assets_and_config_discovery() {
     let p = Project::new("design-modes");
     p.run("create --no-interactive");
     let config = p.read("glint.config.yaml");
-    let palette = p.read("themes/default/theme.yaml");
+    assert!(!p.0.join("themes/default").exists());
+    let palette = include_str!("../src/units/assets/palettes/default.yaml");
     assert!(palette.contains("#fdf6e3"));
     assert!(p.read("content/index.md").contains("Welcome to Glint"));
     for path in ["components", "assets", "themes/default/og"] {
@@ -377,11 +374,15 @@ fn wizard_offers_glint_palettes_and_keeps_the_default_layout() {
     default.run("create --no-interactive");
     let default: serde_json::Value =
         serde_yaml::from_str(&default.read("glint.config.yaml")).unwrap();
-    assert_eq!(config["layout"], default["layout"]);
-    assert_eq!(
-        config["configuration"]["theme"]["typography"],
-        default["configuration"]["theme"]["typography"]
-    );
+    for template in [config, default] {
+        assert!(template.get("layout").is_none());
+        assert!(
+            template["configuration"]["theme"]
+                .get("typography")
+                .is_none()
+        );
+        assert_eq!(template["configuration"]["ignorePatterns"][0], "private");
+    }
 }
 
 #[test]
@@ -486,7 +487,10 @@ fn native_html_og_uses_css_and_invalidates_cache() {
     let first = card();
     assert!(first == original);
     let css = "themes/default/og/style.css";
-    p.write(css, &p.read(css).replace("var(--light)", "#124578"));
+    p.write(
+        css,
+        &p.read(css).replace("var(--color-background)", "#124578"),
+    );
     p.run("build");
     let second = card();
     assert!(first != second);
@@ -517,7 +521,7 @@ fn native_html_og_uses_css_and_invalidates_cache() {
 #[test]
 fn plugin_switches_and_links() {
     let p = Project::new("switches");
-    p.run("create --no-interactive");
+    p.run("create --no-interactive --full");
     let base = p.read("glint.config.yaml");
     let build = |cfg: &str| {
         p.write("glint.config.yaml", cfg);
@@ -908,7 +912,7 @@ fn font_sources_and_plugin_roles() {
 #[test]
 fn markdown_listings_and_shortlinks() {
     let p = Project::new("listings");
-    p.run("create --no-interactive");
+    p.run("create --no-interactive --full");
     let config = p.read("glint.config.yaml").replace(
         "short-permalinks: true",
         "short-permalinks:\n    optIn: true\n    prefix: go",
@@ -956,7 +960,7 @@ fn markdown_listings_and_shortlinks() {
 #[test]
 fn accessible_math_from_yaml() {
     let p = Project::new("mathml");
-    p.run("create --no-interactive");
+    p.run("create --no-interactive --full");
     p.write("content/index.md", r"Inline $\ratio{a}{b}$");
     let cfg = p.read("glint.config.yaml").replace(
         "latex: true",
@@ -1088,10 +1092,10 @@ fn plugin_order_controls_local_asset_order() {
     for (name, color) in [("pa", "red"), ("pb", "blue")] {
         p.write(
             &format!("plugins/{name}/plugin.yaml"),
-            &format!("name: \"{name}\"\nversion: 1.0.0\nassets:\n  styles: [style.scss]\n"),
+            &format!("name: \"{name}\"\nversion: 1.0.0\nassets:\n  styles: [style.css]\n"),
         );
         p.write(
-            &format!("plugins/{name}/style.scss"),
+            &format!("plugins/{name}/style.css"),
             &format!(".order-probe {{ color: {color}; }}\n"),
         );
     }
@@ -1107,15 +1111,15 @@ fn plugin_order_controls_local_asset_order() {
     p.write("glint.config.yaml", &config(10, 90));
     p.run("build --no-og");
     let css = p.asset("component-");
-    let red = css.find(".order-probe{color:red}").unwrap();
-    let blue = css.find(".order-probe{color:blue}").unwrap();
+    let red = css.find(".order-probe { color: red; }").unwrap();
+    let blue = css.find(".order-probe { color: blue; }").unwrap();
     assert!(red < blue, "pa should render before pb");
 
     p.write("glint.config.yaml", &config(90, 10));
     p.run("build --no-og");
     let css = p.asset("component-");
-    let red = css.find(".order-probe{color:red}").unwrap();
-    let blue = css.find(".order-probe{color:blue}").unwrap();
+    let red = css.find(".order-probe { color: red; }").unwrap();
+    let blue = css.find(".order-probe { color: blue; }").unwrap();
     assert!(blue < red, "pb should render before pa after reordering");
 }
 
@@ -1211,10 +1215,7 @@ fn build_uses_the_selected_public_url_for_subpaths_and_metadata() {
 fn resolves_slug_links_under_a_subpath() {
     let project = Project::new("slug-links");
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    project.write(
-        "glint.config.yaml",
-        include_str!("../baseline/default.yaml"),
-    );
+    project.write("glint.config.yaml", &project.run("config defaults"));
     let output = Command::new(env!("CARGO_BIN_EXE_glint"))
         .current_dir(&project.0)
         .args([
@@ -1341,13 +1342,12 @@ fn media_embeds_use_players_and_reach_bases() {
 fn renders_lazy_tweet_embeds() {
     let p = Project::new("tweet-html");
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let config = fs::read_to_string(repo.join("fixtures/site/glint.config.yaml")).unwrap();
+    let mut config: serde_json::Value =
+        serde_yaml::from_str(include_str!("../../../fixtures/site/glint.config.yaml")).unwrap();
+    config["plugins"]["explicit-publish"] = false.into();
     p.write(
         "glint.config.yaml",
-        &config.replace(
-            "\"@quartz-community/explicit-publish\"\n    enabled: true",
-            "\"@quartz-community/explicit-publish\"\n    enabled: false",
-        ),
+        &serde_yaml::to_string(&config).unwrap(),
     );
     let result = Command::new(env!("CARGO_BIN_EXE_glint"))
         .current_dir(&p.0)
@@ -2970,7 +2970,7 @@ fn passwords_stay_out_of_properties_when_encryption_is_off() {
 #[test]
 fn lightbox_is_opt_in_and_uses_the_site_language() {
     let p = Project::new("lightbox");
-    p.run("create --no-interactive");
+    p.run("create --no-interactive --full");
     let config = p.read("glint.config.yaml");
     let module = |p: &Project| {
         fs::read_dir(p.0.join("public/static/scripts"))
@@ -3000,4 +3000,307 @@ fn lightbox_is_opt_in_and_uses_the_site_language() {
         p.fails("build --no-og")
             .contains("configuration.assets.lightbox")
     );
+}
+
+#[test]
+fn config_commands_check_projects_without_building() {
+    let p = Project::new("config-commands");
+    let defaults = p.run("config defaults");
+    let schema: serde_json::Value = serde_json::from_str(&p.run("config schema")).unwrap();
+    assert_eq!(
+        schema["properties"]["plugins"]["properties"]["explicit-publish"]["default"],
+        false
+    );
+    assert_eq!(
+        schema["properties"]["configuration"]["properties"]["enableSPA"]["type"],
+        "boolean"
+    );
+    assert_eq!(fs::read_dir(&p.0).unwrap().count(), 0);
+    p.run("create --full --no-interactive");
+    assert_eq!(p.read("glint.config.yaml"), defaults);
+    p.run("config validate");
+    assert!(!p.0.join("public").exists());
+    p.write(
+        "other.yaml",
+        "configuration: {}\nplugins:\n  explicit-publsh: true\n",
+    );
+    let err = p.fails("config validate -c other.yaml");
+    assert!(
+        err.contains("other.yaml") && err.contains("Did you mean 'explicit-publish'"),
+        "{err}"
+    );
+    p.write(
+        "other.yaml",
+        "configuration: {}\nplugins:\n  search: {enabled: wrong}\n",
+    );
+    assert!(
+        p.fails("config validate -c other.yaml")
+            .contains("plugins.search.enabled")
+    );
+    p.write(
+        "other.yaml",
+        "configuration:\n  enableSPA: invalid-private-value\nplugins: {}\n",
+    );
+    let error = p.fails("config validate -c other.yaml");
+    assert!(
+        error.contains("configuration.enableSPA") && !error.contains("invalid-private-value"),
+        "{error}"
+    );
+    p.write("other.yaml", "configuration:\n  theme:\n    typography:\n      header: {name: Inter, weights: [400]}\nplugins: {}\n");
+    p.run("config validate -c other.yaml");
+    assert!(!p.0.join("public").exists());
+}
+
+#[test]
+fn config_reference_covers_plugin_options_without_enabling_examples() {
+    let p = Project::new("plugin-reference");
+    let defaults = p.run("config defaults");
+    let cfg: serde_json::Value = serde_yaml::from_str(&defaults).unwrap();
+    let schema: serde_json::Value = serde_json::from_str(&p.run("config schema")).unwrap();
+    let plugins = &schema["properties"]["plugins"]["properties"];
+    let baseline: serde_json::Value =
+        serde_yaml::from_str(glint::units::embedded::DEFAULT_CONFIG_YAML).unwrap();
+    for entry in baseline["plugins"].as_array().unwrap() {
+        let name = entry["source"].as_str().unwrap();
+        assert!(cfg["plugins"].get(name).is_some(), "{name}");
+        assert!(plugins.get(name).is_some(), "{name}");
+        assert!(defaults.contains(&format!("#   {name}:")), "{name}");
+    }
+    for name in [
+        "fonts",
+        "remove-draft",
+        "hard-line-breaks",
+        "obsidian-plugin-excalidraw",
+    ] {
+        assert!(cfg["plugins"].get(name).is_none());
+        assert!(plugins.get(name).is_some());
+        assert!(defaults.contains(&format!("#   {name}: false")));
+    }
+    assert_eq!(
+        plugins["graph"]["oneOf"][1]["properties"]["layout"]["properties"]["priority"]["type"],
+        "integer"
+    );
+    let settings = &schema["properties"]["configuration"]["properties"];
+    assert_eq!(
+        settings["multilingual"]["properties"]["languages"]["items"]["properties"]["code"]["type"],
+        "string"
+    );
+    assert_eq!(
+        settings["fonts"]["properties"]["body"]["type"],
+        serde_json::json!(["string", "object"])
+    );
+    for (raw, field) in [
+        (
+            "configuration: {fonts: {h6: {weights: [heavy]}}}",
+            "fonts.h6.weights[0]",
+        ),
+        (
+            "configuration: {}\nplugins: {comments: {enabled: false, options: {options: {strict: 1}}}}",
+            "comments.options.strict",
+        ),
+    ] {
+        p.write("invalid.yaml", raw);
+        assert!(p.fails("config validate -c invalid.yaml").contains(field));
+    }
+    for (name, field) in [("crawl-links", "links"), ("content-index", "contentIndex")] {
+        assert!(plugins.get(name).is_none());
+        p.write(
+            "old.yaml",
+            &format!("configuration: {{}}\nplugins:\n  {name}: false\n"),
+        );
+        assert!(
+            p.fails("config validate -c old.yaml")
+                .contains(&format!("configuration.{field}"))
+        );
+    }
+    let toc = &plugins["table-of-contents"]["oneOf"][1]["properties"];
+    assert_eq!(toc["minDepth"]["type"], "number");
+    assert_eq!(toc["minDepth"], toc["options"]["properties"]["minDepth"]);
+    assert!(toc["minDepth"].get("default").is_none());
+    for settings in [
+        "{enabled: false, mobile: 'yes'}",
+        "{options: {mobile: 'yes'}}",
+    ] {
+        p.write(
+            "glint.config.yaml",
+            &format!("configuration: {{}}\nplugins:\n  table-of-contents: {settings}\n"),
+        );
+        let err = p.fails("config validate");
+        assert!(err.contains("plugins.table-of-contents.mobile"), "{err}");
+    }
+}
+
+#[test]
+fn config_reports_are_read_only_and_hide_private_options() {
+    let p = Project::new("config-report");
+    let input = r#"configuration:
+  pageTitle: Garden
+  analytics: {provider: google, tagId: synthetic-hidden-marker}
+  theme: {name: default}
+  ignorePatterns: [private]
+plugins:
+  explicit-publish: true
+  graph: false
+  table-of-contents: {mobile: true, order: 12, layout: {priority: 22}}
+  comments: {enabled: false, options: {options: {token: synthetic-hidden-marker}}}
+  ./plugins/example: {enabled: false, arbitrary: synthetic-hidden-marker, limit: 99991}
+"#;
+    p.write("custom.yaml", input);
+    let report = |cmd| {
+        let text = p.run(cmd);
+        assert!(!text.contains("synthetic-hidden-marker") && !text.contains("99991"));
+        serde_yaml::from_str::<serde_json::Value>(&text).unwrap()
+    };
+    let shown = report("config show -c custom.yaml");
+    assert_eq!(shown["configuration"]["pageTitle"], "Garden");
+    assert_eq!(shown["configuration"]["contentIndex"]["rssLimit"], 10);
+    assert_eq!(shown["publication"]["explicitPublish"], true);
+    assert_eq!(shown["publication"]["hideDrafts"], true);
+    assert_eq!(shown["plugins"]["graph"]["enabled"], false);
+    assert_eq!(
+        shown["plugins"]["./plugins/example"]["redactedOptions"],
+        true
+    );
+    assert_eq!(
+        shown["plugins"]["table-of-contents"]["options"]["mobile"],
+        true
+    );
+    assert_eq!(
+        shown["plugins"]["table-of-contents"]["layout"]["priority"],
+        22
+    );
+    assert_eq!(shown["layout"]["groups"]["toolbar"]["priority"], 25);
+    let preview = report("config migrate --dry-run --config custom.yaml");
+    assert_eq!(preview["sourceFormat"], "mapping");
+    assert_eq!(preview["executionOrder"]["changed"], false);
+    assert_eq!(preview["proposedPlugins"], shown["plugins"]);
+    assert_eq!(preview["optionsChanged"], serde_json::json!([]));
+    assert!(
+        p.fails("config migrate -c custom.yaml")
+            .contains("--dry-run")
+    );
+    assert_eq!(p.read("custom.yaml"), input);
+    assert_eq!(fs::read_dir(&p.0).unwrap().count(), 1);
+}
+
+#[test]
+fn migration_reports_ties_and_preserves_publication_filters() {
+    let p = Project::new("migration-list");
+    let input = r#"configuration:
+  pageTitle: Example
+plugins:
+  - {source: "@quartz-community/content-page", enabled: true, order: 9}
+  - {source: explicit-publish, enabled: true, order: 9}
+  - {source: remove-draft, enabled: false}
+  - {source: unlisted-pages, enabled: false}
+  - {source: encrypted-pages, enabled: true, options: {unlistWhenEncrypted: true}}
+"#;
+    p.write("glint.config.yaml", input);
+    assert!(
+        p.fails("config validate")
+            .contains("config migrate --dry-run")
+    );
+    let preview: serde_json::Value =
+        serde_yaml::from_str(&p.run("config migrate --dry-run")).unwrap();
+    assert_eq!(preview["sourceFormat"], "list");
+    assert_eq!(preview["enabledAdded"], serde_json::json!([]));
+    assert_eq!(preview["enabledRemoved"], serde_json::json!([]));
+    assert_eq!(preview["executionOrder"]["changed"], true);
+    assert_eq!(preview["executionOrder"]["before"][0], "content-page");
+    assert_eq!(preview["executionOrder"]["after"][0], "explicit-publish");
+    assert_eq!(preview["publication"]["changed"], false);
+    let rules = &preview["publication"]["after"];
+    assert_eq!(rules["hideDrafts"], false);
+    assert_eq!(rules["unlistedPages"], false);
+    assert_eq!(rules["explicitPublish"], true);
+    assert_eq!(rules["unlistWhenEncrypted"], true);
+    assert_eq!(preview["proposedPlugins"]["search"]["enabled"], false);
+    assert_eq!(preview["proposedPlugins"]["content-page"]["order"], 9.0);
+    assert!(
+        preview["explicitlyDisabled"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("search"))
+    );
+    assert_eq!(p.read("glint.config.yaml"), input);
+    assert_eq!(fs::read_dir(&p.0).unwrap().count(), 1);
+}
+
+#[test]
+fn invalid_config_reports_never_echo_option_values_or_collapse_duplicates() {
+    let p = Project::new("migration-errors");
+    for input in [
+        "configuration: {}\nplugins:\n  og-image: {webpPreset: synthetic-hidden-marker}\n",
+        "configuration: {}\nplugins:\n  - {source: search, enabled: true}\n  - {source: '@quartz-community/search', enabled: false}\n",
+    ] {
+        p.write("glint.config.yaml", input);
+        for command in ["config show", "config migrate --dry-run"] {
+            let error = p.fails(command);
+            assert!(
+                error.contains("glint.config.yaml") && !error.contains("synthetic-hidden-marker")
+            );
+        }
+        assert_eq!(p.read("glint.config.yaml"), input);
+    }
+}
+
+#[test]
+fn config_show_includes_local_widget_layout_without_manifest_options() {
+    let p = Project::new("widget-report");
+    p.write(
+        "glint.config.yaml",
+        "configuration: {}\nplugins:\n  ./plugins/banner: {layout: {priority: 7}}\n",
+    );
+    p.write("plugins/banner/plugin.yaml", "name: banner\noptions: {message: synthetic-widget-marker}\nwidget:\n  template: banner.html\n  layout: {position: left, priority: 10}\n");
+    p.write("plugins/banner/banner.html", "<span>Banner</span>");
+    let text = p.run("info");
+    let json: serde_json::Value = serde_json::from_str(&p.run("info --json")).unwrap();
+    let names: Vec<_> = text
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("- "))
+        .collect();
+    assert!(names.contains(&"graph"));
+    assert!(names.contains(&"./plugins/banner"));
+    assert!(!text.contains("@quartz-community/"));
+    assert_eq!(json["activePlugins"], serde_json::json!(names));
+    for (command, field) in [
+        ("config show", "plugins"),
+        ("config migrate --dry-run", "proposedPlugins"),
+    ] {
+        let output = p.run(command);
+        assert!(!output.contains("synthetic-widget-marker"));
+        let report: serde_json::Value = serde_yaml::from_str(&output).unwrap();
+        let widget = &report[field]["./plugins/banner"];
+        assert_eq!(widget["layout"]["position"], "left");
+        assert_eq!(widget["layout"]["priority"], 7);
+        assert_eq!(widget["redactedOptions"], true);
+    }
+}
+
+#[test]
+fn native_component_rules_are_additive_and_invalidate_cached_pages() {
+    let p = Project::new("native-tag-list");
+    p.run("create --no-interactive");
+    p.write(
+        "glint.config.yaml",
+        "configuration:\n  theme: {name: default, fontOrigin: local}\nplugins: {tag-list: true}\n",
+    );
+    p.run("component eject page-shell --style");
+    p.write("components/page-shell/style.css", "body { --shell: 1; }");
+    p.run("component eject tag-list --style");
+    assert!(!p.read("components/tag-list/style.css").contains(".tags"));
+    p.run("build --no-og --cache-dir cache");
+    let before = p.read("public/index.html");
+    p.write(
+        "components/tag-list/style.css",
+        ".tags :is(a, span) { --sample: 1  2; }",
+    );
+    p.write("assets/styles/custom.css", ".tags { --global: 2; }");
+    p.run("build --no-og --cache-dir cache");
+    let css = p.asset("component-");
+    assert!(css.contains("span.tag-link"));
+    assert!(css.contains("--shell: 1"));
+    assert!(css.contains(".tags :is(a, span) { --sample: 1  2; }"));
+    assert!(css.find("--sample").unwrap() < css.find("--global").unwrap());
+    assert_ne!(before, p.read("public/index.html"));
 }

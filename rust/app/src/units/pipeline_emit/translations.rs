@@ -120,14 +120,14 @@ impl<'a> Translations<'a> {
         }
         Ok(Some(json!({
             "t": "span",
-            "p": {"style": "position: relative; display: inline-grid; width: max-content; flex: none; color: var(--dark);"},
+            "p": {"style": "position: relative; display: inline-grid; width: max-content; flex: none; color: var(--color-heading);"},
             "c": [
                 {
                     "t": "select",
                     "p": {
                         "className": "language-switcher",
                         "aria-label": "Language",
-                        "style": "appearance: none; box-sizing: border-box; min-height: 44px; min-width: 44px; padding-inline: 0.75rem 2rem; border: 1px solid var(--lightgray); border-radius: 6px; background: var(--light); color: inherit; font: inherit; font-size: 16px;"
+                        "style": "appearance: none; box-sizing: border-box; min-height: 44px; min-width: 44px; padding-inline: 0.75rem 2rem; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-background); color: inherit; font: inherit; font-size: 16px;"
                     },
                     "c": items
                 },

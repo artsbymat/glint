@@ -7,9 +7,7 @@ tags:
   - plugins
 ---
 
-Each city note has a property such as `days: 3`. You want readers to see it as a box at the top of the page, and you do not want to type that box in every note.
-
-A widget cannot do this, because it does not see your text. A build plugin can. It gets each note while Glint builds the site and returns a changed version. Your files stay as they are.
+This plugin reads the `days` property from each city note and adds a box at the top of the published page. It leaves the Markdown files in your vault unchanged.
 
 ![[Markdown Hooks.excalidraw|static]]
 
@@ -58,6 +56,25 @@ plugins:
 Build the site and open Kyoto. The box is there, and nothing changed in `Kyoto.md`:
 
 ![[hook-planned-stay.webp]]
+
+## Override a plugin setting
+
+Replace the switch above with a mapping to change the label for this site.
+
+```yaml title="glint.config.yaml"
+plugins:
+  ./plugins/days:
+    label: Time in town
+```
+
+Glint combines the defaults in `plugin.yaml` with your project settings once
+per build. A plugin's hooks, widget and browser scripts share those settings.
+Keep secrets out of plugin options because Glint includes them in any browser
+script the plugin supplies.
+
+Saving the manifest during a watched build applies the change on the next
+rebuild. When Markdown hooks are enabled, Glint runs a clean build even
+with `--cache-dir`. A hook can read files outside the inputs Glint tracks.
 
 ## Which hook to use
 

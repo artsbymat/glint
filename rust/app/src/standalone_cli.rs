@@ -2,7 +2,7 @@ use crate::terminal as ui;
 use crate::units::{
     embedded,
     pipeline::PipelineConfig,
-    pipeline_emit::{OgCache, Preview, ProjectSpec, build_with_phases},
+    pipeline_emit::{OgCache, Preview, ProjectSpec, build_resolved, resolve_build},
     serve,
 };
 use clap::{Arg, ArgAction, ArgMatches, Command, ValueHint, value_parser};
@@ -12,6 +12,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+mod config;
 mod custom;
 pub fn command() -> Command {
     use clap::builder::styling::{AnsiColor, Styles};
@@ -178,6 +179,12 @@ pub fn command() -> Command {
         .subcommand(
             Command::new("create")
                 .arg(
+                    Arg::new("full")
+                        .long("full")
+                        .action(ArgAction::SetTrue)
+                        .help("Include built-in plugin switches and layout settings"),
+                )
+                .arg(
                     Arg::new("no-interactive")
                         .long("no-interactive")
                         .action(ArgAction::SetTrue)
@@ -217,6 +224,33 @@ pub fn command() -> Command {
                         .long("force")
                         .action(ArgAction::SetTrue)
                         .help("Overwrite an existing config file"),
+                ),
+        )
+        .subcommand(
+            Command::new("config")
+                .about("Inspect project configuration")
+                .subcommand_required(true)
+                .subcommand(
+                    Command::new("schema").about("Print a JSON Schema for editor completion"),
+                )
+                .subcommand(Command::new("defaults").about("Print the full starter YAML"))
+                .subcommand(config::project_command(
+                    "validate",
+                    "Check project configuration without building the site",
+                ))
+                .subcommand(config::project_command(
+                    "show",
+                    "Print resolved project settings as redacted YAML",
+                ))
+                .subcommand(
+                    config::project_command("migrate", "Preview conversion to a plugin mapping")
+                        .arg(
+                            Arg::new("dry-run")
+                                .long("dry-run")
+                                .required(true)
+                                .action(ArgAction::SetTrue)
+                                .help("Compare settings in memory without modifying the project"),
+                        ),
                 ),
         )
         .subcommand(
@@ -370,14 +404,16 @@ pub fn run_build(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
     let verbose = m.get_flag("verbose");
     let strict_links = m.get_flag("strict-links");
     let watching = m.get_flag("serve") || m.get_flag("watch");
-    if let Ok(cfg) = PipelineConfig::load_from(&spec.config_path, None, None) {
+    let resolve = || -> io::Result<PipelineConfig> {
+        let cfg = resolve_build(&spec)?;
         for warning in crate::units::pipeline::validate_config_warnings(
             &cfg.raw_config,
             spec.config_path.parent(),
         ) {
             ui::warning(warning);
         }
-    }
+        Ok(cfg)
+    };
     let human = ui::out();
     let report = |out: &Path, stats: &crate::units::pipeline_emit::BuildStats, count: usize| {
         if human {
@@ -448,7 +484,14 @@ pub fn run_build(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
     if let Some(path) = m.get_one::<String>("cache-dir") {
         let path = absolutize(cwd, path);
         return crate::progress::timed(false, || {
-            crate::units::pipeline_emit::cache::run(verbose, &spec, &output, &path, report)
+            crate::units::pipeline_emit::cache::run(
+                verbose,
+                &spec,
+                resolve()?,
+                &output,
+                &path,
+                report,
+            )
         });
     }
     let mut cache = (!spec.no_og).then(|| OgCache::new(&output));
@@ -458,9 +501,11 @@ pub fn run_build(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
             state.begin(changes);
         }
         let stats = crate::progress::phases(|phase| {
+            let mut cfg = resolve()?;
             let incremental = session.as_ref().is_some_and(|s| s.resources.is_some());
-            let result = build_with_phases(
+            let result = build_resolved(
                 &spec,
+                &mut cfg,
                 out,
                 reload_script.clone(),
                 phase,
@@ -471,8 +516,9 @@ pub fn run_build(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
                 // The published article may have disappeared or changed outside the watcher.
                 session = Some(Preview::new(&output));
                 cache = Some(OgCache::new(&output));
-                build_with_phases(
+                build_resolved(
                     &spec,
+                    &mut cfg,
                     out,
                     reload_script,
                     phase,
@@ -573,7 +619,9 @@ pub fn run_info(cwd: &Path, m: &ArgMatches) -> io::Result<()> {
                 .as_array()
                 .map(|arr| {
                     arr.iter()
-                        .filter_map(|p| p["source"].as_str().map(str::to_string))
+                        .filter_map(|p| p["source"].as_str())
+                        .map(crate::units::pipeline::public_plugin_name)
+                        .map(str::to_owned)
                         .collect()
                 })
                 .unwrap_or_default();
@@ -679,6 +727,7 @@ where
         Some(("build", sub)) => run_build(&cwd, sub),
         Some(("create", sub)) => run_create(&cwd, sub),
         Some(("component" | "plugin", sub)) => custom::run(&cwd, sub),
+        Some(("config", sub)) => config::run(&cwd, sub),
         Some(("info", sub)) => run_info(&cwd, sub),
         Some(("completion", sub)) => run_completion(sub),
         _ => Ok(()),
@@ -773,7 +822,7 @@ mod tests {
     }
 
     #[test]
-    fn creates_and_builds_standalone_project_with_custom_scss_pure_rust() {
+    fn creates_and_builds_standalone_project_with_native_css() {
         let root = std::env::temp_dir().join(format!("glint-standalone-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
@@ -785,6 +834,7 @@ mod tests {
                 "--no-interactive",
                 "--title",
                 "My Digital Garden",
+                "--full",
             ])
             .unwrap();
         let ("create", csub) = cm.subcommand().unwrap() else {
@@ -805,27 +855,60 @@ mod tests {
         let config: serde_json::Value =
             serde_yaml::from_str(&fs::read_to_string(root.join("glint.config.yaml")).unwrap())
                 .unwrap();
+        assert!(config["configuration"].get("analytics").is_none());
         assert!(!embedded::DEFAULT_CONFIG_YAML.contains("@quartz-"));
         assert!(config["configuration"]["theme"]["colors"].is_null());
         assert_eq!(config["configuration"]["baseUrl"], "example.com");
         for removed in ["stacked-pages", "citations", "ox-hugo", "roam", "core"] {
             assert!(config["plugins"].get(removed).is_none());
         }
-        assert!(root.join("themes/default/theme.yaml").is_file());
+        assert!(!root.join("themes/default").exists());
         assert_eq!(config["layout"]["groups"]["toolbar"]["priority"], 25);
         assert_eq!(config["plugins"]["tag-list"], false);
         assert_eq!(config["plugins"]["recent-notes"], false);
+        let compact = command()
+            .try_get_matches_from([
+                "glint",
+                "create",
+                "--no-interactive",
+                "--title",
+                "My Digital Garden",
+            ])
+            .unwrap();
+        let yaml = custom::template(compact.subcommand().unwrap().1, &root, false).unwrap();
+        let minimal: serde_json::Value = serde_yaml::from_str(&yaml).unwrap();
+        assert!(minimal.get("layout").is_none());
+        assert_eq!(
+            minimal["plugins"],
+            serde_json::json!({"explicit-publish": false})
+        );
+        let compact_path = root.join("compact.yaml");
+        fs::write(&compact_path, yaml).unwrap();
+        let compact = PipelineConfig::load_from(&compact_path, None, None).unwrap();
+        let full = PipelineConfig::load_from(&root.join("glint.config.yaml"), None, None).unwrap();
+        for key in ["plugins", "layout"] {
+            assert_eq!(compact.raw_config[key], full.raw_config[key]);
+        }
+        assert_eq!(compact.page_title, full.page_title);
+        assert_eq!(compact.page_title_suffix, full.page_title_suffix);
+        assert_eq!(compact.locale, full.locale);
+        assert_eq!(compact.base_url, full.base_url);
+        assert_eq!(compact.hide_drafts, full.hide_drafts);
+        assert_eq!(
+            compact.raw_config["configuration"]["ignorePatterns"],
+            full.raw_config["configuration"]["ignorePatterns"]
+        );
+        assert_eq!(
+            compact.raw_config["configuration"]["theme"]["typography"],
+            full.raw_config["configuration"]["theme"]["typography"]
+        );
         fs::write(
             root.join("content/example.md"),
             "---\ntitle: Example\npublish: true\ntags: [rust]\n---\nDemo",
         )
         .unwrap();
-        // Add custom SCSS override using variables, nesting, and & without Node.
-        fs::write(
-            root.join("assets/styles/custom.scss"),
-            "@use \"./variables.scss\" as *;\n$brand: #123456;\narticle { & .custom-badge { color: $brand; font-weight: $boldWeight; } }\n",
-        )
-        .unwrap();
+        let rules = "article { & .custom-badge { color: #123456; font-weight: 700; } }";
+        fs::write(root.join("assets/styles/custom.css"), rules).unwrap();
 
         let bm = command()
             .try_get_matches_from(["glint", "build", "-o", "out"])
@@ -869,7 +952,7 @@ mod tests {
         assert!(!index_html.contains(r#"data-glint-plugin="tag-list""#));
         assert!(!article.contains("stacked-pages-container") && !article.contains("recent-ul"));
 
-        // Verify custom SCSS was compiled in pure Rust and reflected in output CSS.
+        // Verify native nesting survives bundling.
         let mut css_contents = String::new();
         for entry in fs::read_dir(root.join("out")).unwrap() {
             let p = entry.unwrap().path();
@@ -884,8 +967,8 @@ mod tests {
             }
         }
         assert!(
-            css_contents.contains("article .custom-badge{color:#123456;font-weight:700}"),
-            "compiled custom SCSS missing from component stylesheet: {}",
+            css_contents.contains(rules),
+            "native CSS missing from component stylesheet: {}",
             &css_contents[css_contents.len().saturating_sub(200)..]
         );
 
@@ -904,18 +987,10 @@ mod tests {
         fs::create_dir(root.join("assets-pack")).unwrap();
         fs::write(root.join("assets-pack/manifest.json"), "invalid local pack").unwrap();
 
-        let mut cfg: serde_json::Value =
-            serde_yaml::from_str(embedded::DEFAULT_CONFIG_YAML).unwrap();
-        for plugin in cfg["plugins"].as_array_mut().unwrap() {
-            match plugin["source"].as_str().unwrap() {
-                "tag-list" => plugin["enabled"] = false.into(),
-                "recent-notes" => {
-                    plugin["enabled"] = true.into();
-                    plugin["options"] = serde_json::json!({"title":"Latest","limit":1,"hideFolderPages":true,"hideTagPages":true,"showTags":false,"linkToMore":"archive"});
-                }
-                _ => {}
-            }
-        }
+        let cfg = serde_json::json!({"configuration": {}, "plugins": {
+            "tag-list": false,
+            "recent-notes": {"title":"Latest","limit":1,"hideFolderPages":true,"hideTagPages":true,"showTags":false,"linkToMore":"archive"}
+        }});
         fs::write(
             root.join("glint.config.yaml"),
             serde_yaml::to_string(&cfg).unwrap(),

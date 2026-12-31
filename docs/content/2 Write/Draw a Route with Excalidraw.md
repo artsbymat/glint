@@ -29,7 +29,9 @@ If you use Glint Publish, open **Settings → Glint Publish → Site features** 
 
 ![[Kyoto Route.excalidraw]]
 
-Click the drawing, then use the mouse wheel to zoom and drag to move. Click **Nishiki Market** to open the food note. In Excalidraw that is a normal link on a shape: `[[Street Food]]`.
+Click or tap the drawing to activate it. Drag or scroll to pan. Hold **Ctrl** (or **Cmd** on Mac) while scrolling to zoom at the pointer. On a phone, pinch to zoom or double-tap empty space. Press **Esc** or tap outside to scroll the article again.
+
+Click **Nishiki Market** to open the food note. In Excalidraw that is a normal link on a shape: `[[Street Food]]`.
 
 If you want a still picture without controls, add `|static`.
 

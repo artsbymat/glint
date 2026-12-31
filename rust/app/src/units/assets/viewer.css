@@ -1,0 +1,64 @@
+:is(glint-drawing, .canvas-container) .viewer-tools {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  overflow: auto;
+  max-height: calc(100% - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  gap: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-background);
+  color: var(--color-heading);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 14%);
+  touch-action: pan-y;
+}
+:is(glint-drawing, .canvas-container) .viewer-tools > button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: auto;
+  min-width: 40px;
+  height: 36px;
+  flex: none;
+  padding: 0 5px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: 600 12px/1 var(--bodyFont);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.viewer-tools > button:is(:hover, :focus-visible) {
+  background: var(--color-surface);
+}
+.viewer-tools > button:focus-visible {
+  outline-offset: -3px;
+}
+.viewer-tools > button:is(.canvas-reset-view, .canvas-fullscreen-toggle) {
+  border-top: 1px solid var(--color-border);
+}
+.canvas-container[data-viewer-embed]:not(:focus-within, :fullscreen) {
+  touch-action: pan-y;
+}
+.canvas-container[data-viewer-embed]:not(:focus-within, :fullscreen) > .viewer-tools,
+glint-drawing[data-slide] .viewer-tools,
+.canvas-container[data-interactive="false"] > .viewer-tools {
+  display: none;
+}
+.page[data-frame="canvas"] .viewer-tools > .canvas-fullscreen-toggle {
+  display: flex;
+}
+@media (pointer: coarse), (max-width: 600px) {
+  :is(glint-drawing, .canvas-container) .viewer-tools > button {
+    min-width: 44px;
+    height: 44px;
+  }
+  glint-drawing[data-mode="inline"]:not([data-live]) > .drawing-controls .viewer-tools {
+    display: none;
+  }
+}

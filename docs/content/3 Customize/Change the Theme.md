@@ -1,5 +1,5 @@
 ---
-description: Switch to a built-in palette, make your own and add a few lines of CSS.
+description: Switch palettes without changing fonts or layout, or define your own light and dark colors.
 aliases:
   - customize/themes-and-colors
 tags:
@@ -7,11 +7,11 @@ tags:
   - theme
 ---
 
-The default colors are fine, but the trip notes should feel like evenings and old maps. You can get there in three steps, and you can stop after any of them.
+Glint ships with four palettes. Switching between them changes the colors in light and dark mode. Your fonts, page layout, components and controls stay the same.
 
-## 1. Try a built-in theme
+## Switch palettes
 
-Change one word:
+In `glint.config.yaml`, change only `configuration.theme.name`. Keep any other settings under `theme`.
 
 ```yaml title="glint.config.yaml"
 configuration:
@@ -19,17 +19,28 @@ configuration:
     name: nord
 ```
 
+| Choice in `glint create` | Value of `name` |
+| --- | --- |
+| 1 | `default` |
+| 2 | `catppuccin` |
+| 3 | `nord` |
+| 4 | `tokyo-night` |
+
+Run `glint build --serve` and use the button next to Search to check both modes. Here’s the site with `nord`.
+
 ![[theme-nord.webp]]
 
-The choices are `default`, `catppuccin`, `nord` and `tokyo-night`. Each has a light and a dark version, and readers switch with the button next to search.
+Set `name: default` to switch back.
 
-## 2. Make your own palette
+All four palettes are built in. When you choose a palette other than `default` during setup, `glint create` also saves a copy in `themes/<name>/theme.yaml`. If a color looks different from the built-in version, check that file for local edits.
 
-First see which color does what. This is the default theme:
+## Make your own palette
+
+This diagram shows where Glint uses each color in the default palette.
 
 ![[Theme Colors.excalidraw|static]]
 
-Create `themes/evening/theme.yaml`:
+Save the following palette as `themes/evening/theme.yaml`. Set `configuration.theme.name` to `evening` to use it.
 
 ```yaml title="themes/evening/theme.yaml"
 name: evening
@@ -56,32 +67,20 @@ colors:
     textHighlight: "#f2c14e55"
 ```
 
-In dark mode the names keep their jobs: `light` is still the background, so it is the darkest color there. `tertiary` is the color of links under the pointer, `highlight` is the tint behind selected items, and `textHighlight` marks `==text==`.
+In both modes, `light` sets the background and `dark` sets the heading color. Use `tertiary` for hovered links, `highlight` for selections and `textHighlight` for `==marked text==`.
 
-Use the folder name as the theme name, and pick a heading font from Google Fonts:
+## Style the article title
 
-```yaml title="glint.config.yaml"
-configuration:
-  theme:
-    name: evening
-    typography:
-      header: Lora
-      body: Inter
-      code: JetBrains Mono
-```
-
-## 3. Add a line under the title
-
-A palette changes colors only. For anything else, put a CSS file in `assets/styles/`. Glint adds every file in that folder.
+To underline the title in every palette, save this rule in `assets/styles/travel.css`. To apply it only to `evening`, use `themes/evening/style.css` instead.
 
 ```css title="assets/styles/travel.css"
 .article-title {
-  border-bottom: 3px solid var(--secondary);
+  border-bottom: 3px solid var(--color-accent);
   padding-bottom: 0.4rem;
 }
 ```
 
-`var(--secondary)` is the color from your theme, so the line changes with it. Here are both versions:
+`var(--color-accent)` is the color from your theme, so the line changes with it. The examples below use the evening palette with Lora headings.
 
 ![[theme-evening.webp]]
 
@@ -89,10 +88,41 @@ A palette changes colors only. For anything else, put a CSS file in `assets/styl
 
 ## From Obsidian
 
-With Glint Publish, open **Settings → Glint Publish → Appearance** and choose **Create** for CSS. The new `glint.css` in your vault lists every color between comment marks. Remove the marks around the ones you want to change:
+With Glint Publish, open **Settings → Glint Publish → Appearance** and choose **Create** for CSS. Open `glint.css` in your vault and uncomment the properties you want to change. For example, set the accent color here.
 
 ```css title="glint.css"
---secondary: #b4532a; /* Links */
+--color-accent: #b4532a;
 ```
 
-Run **Preview site** to look at it. Then run **Publish changes** and tick `glint.css` under **Site customization**. It is never ticked for you.
+Run **Preview site** to check the colors. To publish the stylesheet, run **Publish changes** and select `glint.css` under **Site customization**.
+
+## Migrate CSS colors
+
+If your stylesheet uses the old variable names, replace them using this table. Keep the keys in `theme.yaml` unchanged.
+
+| Previous CSS property | Native CSS property |
+| --- | --- |
+| `--light` | `--color-background` |
+| `--lightgray` | `--color-border` for lines and `--color-surface` for fills |
+| `--gray` | `--color-text-muted` |
+| `--darkgray` | `--color-text` |
+| `--dark` | `--color-heading` |
+| `--secondary` | `--color-link` for links and `--color-accent` for controls |
+| `--tertiary` | `--color-accent-hover` |
+| `--highlight` | `--color-highlight` |
+| `--textHighlight` | `--color-mark` |
+
+The link and accent colors start with the same value. Set either one
+independently. Use `:root` for a shared value and
+`:root[saved-theme="dark"]` for a dark-mode change.
+
+```css
+:root { --color-link: #805420; }
+:root[saved-theme="dark"] { --color-link: #efc58b; }
+```
+
+Normal declarations follow the layer order
+`reset, base, components, plugins, theme, overrides`. Local component rules
+precede project styles in the last layer. Specificity still matters within
+a layer. Normal unlayered rules take precedence over the named layers.
+Important declarations reverse layer precedence.

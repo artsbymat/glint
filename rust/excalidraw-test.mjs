@@ -7,7 +7,7 @@ import {launch} from "./excalidraw-browser.mjs"
 
 const browser = await launch()
 try {
-  const page = await browser.newPage({deviceScaleFactor: 2})
+  const page = await browser.newPage({deviceScaleFactor: 2,reducedMotion:"reduce"})
   const errors = []
   const fonts = []
   const external = []
@@ -22,7 +22,7 @@ try {
     if (/^(?:static\/)?[\w-]+\.css$/.test(file)) {
       return route.fulfill({path:join(process.argv[2],file),contentType:"text/css"})
     }
-    if (/^postscript-[a-f0-9]+\.js$/.test(file)) {
+    if (/^(?:postscript|static\/scripts\/(?:drawing|viewer))-[a-f0-9]+\.js$/.test(file)) {
       return route.fulfill({path:join(process.argv[2],file),contentType:"text/javascript"})
     }
     if (/^static\/excalidraw\/[A-Za-z]+-Regular(?:-[A-Za-z0-9_-]+)?\.woff2$/.test(file)) {
@@ -141,14 +141,19 @@ try {
   const root = viewers.locator(":scope > svg").first()
   const theme = viewers.getByLabel("Drawing theme")
   const paper = () => root.evaluate(el => getComputedStyle(el).backgroundColor)
+  assert.equal(await root.getAttribute("data-original"), "light")
   await page.evaluate(() => document.documentElement.setAttribute("saved-theme", "dark"))
-  assert.equal(await paper(), "rgb(255, 255, 255)")
+  assert.equal(await paper(), "rgb(18, 18, 18)")
   await viewers.getByRole("button", {name:"Zoom in"}).click()
   const camera = await root.getAttribute("viewBox")
   await theme.selectOption("dark")
   assert.equal(await paper(), "rgb(18, 18, 18)")
   assert.equal(await root.getAttribute("viewBox"), camera)
   await theme.selectOption("original")
+  assert.equal(await paper(), "rgb(255, 255, 255)")
+  await theme.selectOption("auto")
+  assert.equal(await paper(), "rgb(18, 18, 18)")
+  await page.evaluate(() => document.documentElement.setAttribute("saved-theme", "light"))
   assert.equal(await paper(), "rgb(255, 255, 255)")
   await viewers.getByRole("button", {name:"Fit drawing"}).click()
   assert.equal(await root.getAttribute("viewBox"), "-16 -36.5 272 212.5")
@@ -217,6 +222,7 @@ try {
   await page.waitForFunction(() => document.querySelector("glint-drawing text").getAttribute("textLength")==="40")
   await page.setViewportSize({width:1280,height:720})
   await page.goto("https://fixture.invalid/fonts.excalidraw.html")
+  await theme.selectOption("dark")
   const adaptive = root.locator('[data-element="adaptive"]')
   const original = root.locator('[data-element="original"]')
   assert.match(await adaptive.locator("image").getAttribute("href"), /^data:image\/svg\+xml;base64,/)

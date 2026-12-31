@@ -6,7 +6,7 @@ tags:
   - customize
 ---
 
-Your notes are long, and you want the outline next to the folder list. The graph is pretty, but on a phone nobody asks for it. Both changes are in `glint.config.yaml`.
+Use `glint.config.yaml` to move the outline below Explorer and choose where the graph appears. These settings apply to all four built-in palettes.
 
 ## Know the regions
 
