@@ -2066,23 +2066,6 @@ fn render_site_doc_html(
     if let Some(switcher) = switcher {
         nodes.push(("language-switcher", switcher));
     }
-    if mobile_toc {
-        nodes.push((
-            "mobile-toc-toggle",
-            json!({
-                "t": "button",
-                "p": {
-                    "type": "button",
-                    "className": "mobile-toc-toggle",
-                    "aria-label": cfg.markup.label(locale, "toc"),
-                    "aria-controls": "mobile-toc-panel",
-                    "aria-expanded": "false",
-                    "hidden": doc.encrypted,
-                },
-                "c": {"t": "span", "p": {"className": "mobile-toc-icon", "aria-hidden": "true"}}
-            }),
-        ));
-    }
     if cfg.plugin_options("backlinks").is_some() {
         let simple_cur = simplify_slug(doc.slug.clone()).unwrap_or_else(|_| doc.slug.clone());
         if let Some(arr) = index.backlinks.get(simple_cur.as_str()) {
@@ -2222,6 +2205,13 @@ fn render_site_doc_html(
             nodes.push(("article-title", article_w));
         }
     }
+    let toc_title = cfg.markup.label(locale, "toc");
+    let toc_button_html = show_toc.then(|| {
+        format!(
+            r#"<h3>{}</h3><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="fold" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>"#,
+            html_escape(toc_title)
+        )
+    });
     if mobile_toc {
         nodes.push((
             "mobile-toc-panel",
@@ -2238,8 +2228,16 @@ fn render_site_doc_html(
                     },
                 },
                 "c": [
-                    {"t": "h3", "c": cfg.markup.label(locale, "toc")},
+                    {"t": "button", "p": {
+                        "type": "button",
+                        "className": "toc-header mobile-toc-toggle collapsed",
+                        "aria-controls": "mobile-toc-list",
+                        "aria-expanded": "false",
+                        "dangerouslySetInnerHTML": {"__html": toc_button_html.as_deref().unwrap_or_default()},
+                    }},
+                    {"t": "h3", "p": {"className": "mobile-toc-tablet-title"}, "c": toc_title},
                     {"t": "ul", "p": {
+                        "id": "mobile-toc-list",
                         "className": "toc-content overflow",
                         "dangerouslySetInnerHTML": {"__html": toc_html}
                     }}
@@ -2431,17 +2429,19 @@ fn render_site_doc_html(
     };
 
     if show_toc {
-        let toc_title = cfg.markup.label(locale, "toc");
-        let btn_inner = format!(
-            r#"<h3>{}</h3><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="fold"><polyline points="6 9 12 15 18 9"></polyline></svg>"#,
-            html_escape(toc_title)
-        );
+        let toc_class = if mobile_toc {
+            "toc mobile-toc-replaced"
+        } else if toc_layout["display"].is_null() {
+            "toc toc-desktop-only"
+        } else {
+            "toc"
+        };
         let mut node = with_attr(
             json!({
                 "t": "div",
-                "p": {"className": if mobile_toc { "toc mobile-toc-replaced" } else { "toc" }},
+                "p": {"className": toc_class},
                 "c": [
-                    {"t": "button", "p": {"type": "button", "className": "toc-header", "aria-controls": "toc-list-0", "aria-expanded": "true", "dangerouslySetInnerHTML": {"__html": btn_inner}}},
+                    {"t": "button", "p": {"type": "button", "className": "toc-header", "aria-controls": "toc-list-0", "aria-expanded": "true", "dangerouslySetInnerHTML": {"__html": toc_button_html.as_deref().unwrap_or_default()}}},
                     {"t": "ul", "p": {"className": "toc-content overflow", "id": "toc-list-0", "dangerouslySetInnerHTML": {"__html": toc_html}}}
                 ]
             }),

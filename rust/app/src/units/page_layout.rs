@@ -336,43 +336,38 @@ impl<'a> PageLayout<'a> {
             let display = (display != "all").then_some(display);
             let group = if layout.get("group").is_some() {
                 layout["group"].as_str().filter(|s| !s.is_empty())
-            } else if matches!(
-                name,
-                "search" | "darkmode" | "reader-mode" | "mobile-toc-toggle"
-            ) {
+            } else if matches!(name, "search" | "darkmode" | "reader-mode") {
                 Some("toolbar")
             } else {
                 None
             };
             if let Some(group) = group {
                 let options = &layout["groupOptions"];
-                if name != "mobile-toc-toggle" {
-                    let flex = |key: &str, default: &str| match &options[key] {
-                        Value::Bool(value) => u8::from(*value).to_string(),
-                        Value::Number(value) => value.to_string(),
-                        Value::String(value) => value.to_owned(),
-                        _ => default.to_owned(),
-                    };
-                    let grow = flex("grow", if name == "search" { "1" } else { "0" });
-                    let style = format!(
-                        "flex-grow: {grow}; flex-shrink: {}; flex-basis: {}; order: {}; align-self: {}; justify-self: {};",
-                        flex("shrink", "1"),
-                        flex("basis", "auto"),
-                        flex("order", "0"),
-                        flex("alignSelf", "center"),
-                        flex("justifySelf", "center")
-                    );
-                    if let Some(display) = display {
-                        // The visibility wrapper must remove the entire flex item when hidden.
-                        node = json!({"t":"div","p":{"className":format!("flex-component {display}"),"style":style},"c":node});
-                    } else {
-                        node = json!({"t":"div","p":{"style":style},"c":node});
-                    }
+                let flex = |key: &str, default: &str| match &options[key] {
+                    Value::Bool(value) => u8::from(*value).to_string(),
+                    Value::Number(value) => value.to_string(),
+                    Value::String(value) => value.to_owned(),
+                    _ => default.to_owned(),
+                };
+                let grow = flex("grow", if name == "search" { "1" } else { "0" });
+                let style = format!(
+                    "flex-grow: {grow}; flex-shrink: {}; flex-basis: {}; order: {}; align-self: {}; justify-self: {};",
+                    flex("shrink", "1"),
+                    flex("basis", "auto"),
+                    flex("order", "0"),
+                    flex("alignSelf", "center"),
+                    flex("justifySelf", "center")
+                );
+                if let Some(display) = display {
+                    // The visibility wrapper must remove the entire flex item when hidden.
+                    node = json!({"t":"div","p":{"className":format!("flex-component {display}"),"style":style},"c":node});
+                } else {
+                    node = json!({"t":"div","p":{"style":style},"c":node});
                 }
                 groups
                     .entry((region, group))
                     .or_default()
-                    .push((index, priority, name, node));
+                    .push((index, priority, node));
             } else {
                 if let Some(display) = display {
                     node = json!({"t":"div","p":{"className":display},"c":node});
@@ -384,27 +379,19 @@ impl<'a> PageLayout<'a> {
             }
         }
         for ((region, group), mut entries) in groups {
-            entries.sort_by_key(|(index, priority, _, _)| (index.is_none(), *index, *priority));
+            entries.sort_by_key(|(index, priority, _)| (index.is_none(), *index, *priority));
             let settings = &self.cfg.raw_config["layout"]["groups"][group];
             let direction = settings["direction"].as_str().unwrap_or("row");
             let gap = settings["gap"].as_str().unwrap_or("0.5rem");
             let wrap = settings["wrap"].as_str().unwrap_or("nowrap");
             let priority = settings["priority"].as_i64().unwrap_or(25);
-            let mobile_toc = entries
-                .iter()
-                .any(|(_, _, name, _)| *name == "mobile-toc-toggle");
-            let class = match (mobile_toc, entries.len()) {
-                (true, 1) => "flex-component mobile-only mobile-toc-toolbar",
-                (true, _) => "flex-component mobile-toc-toolbar",
-                _ => "flex-component",
-            };
             let index = entries[0].0;
-            let children: Vec<_> = entries.into_iter().map(|(_, _, _, node)| node).collect();
+            let children: Vec<_> = entries.into_iter().map(|(_, _, node)| node).collect();
             let style = format!("flex-direction: {direction}; flex-wrap: {wrap}; gap: {gap};");
             regions.get_mut(region).unwrap().push((
                 index,
                 priority,
-                json!({"t":"div","p":{"className":class,"style":style},"c":children}),
+                json!({"t":"div","p":{"className":"flex-component","style":style},"c":children}),
             ));
         }
         regions

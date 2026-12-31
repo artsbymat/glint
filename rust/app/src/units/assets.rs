@@ -770,6 +770,12 @@ pub(super) fn emit_resolved_resources(
         .get_mut(&res.component_css)
         .ok_or(io::ErrorKind::InvalidData)?
         .extend_from_slice(b"@layer components{");
+    if dynamic::plugin_enabled(config, "table-of-contents") {
+        files
+            .get_mut(&res.component_css)
+            .ok_or(io::ErrorKind::InvalidData)?
+            .extend_from_slice(b"@media (max-width: 1200px){.toc.toc-desktop-only{display:none}}");
+    }
     if config["plugins"].as_array().is_some_and(|plugins| {
         plugins.iter().any(|plugin| {
             is_community_plugin_source(&plugin["source"], "table-of-contents")
