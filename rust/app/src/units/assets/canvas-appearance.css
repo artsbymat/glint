@@ -55,3 +55,17 @@
   white-space: pre-wrap;
   transform: translate(-50%, -50%);
 }
+
+.search .search-preview > .preview-container:has(> .preview-inner > .canvas-page > .canvas-container) {
+  padding: 0;
+  overflow: hidden;
+}
+
+.search-preview .preview-inner:has(> .canvas-page > .canvas-container),
+.search-preview .preview-inner > .canvas-page:has(> .canvas-container) {
+  height: 100%;
+}
+
+.search-preview .canvas-container:focus-visible {
+  outline-offset: -2px;
+}

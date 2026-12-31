@@ -30,6 +30,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 function mount(board) {
   const viewport = board.querySelector(":scope > .canvas-viewport")
   if (!viewport || board.dataset.initialized === "true") return
+  const preview = board.closest(".preview-inner")
   const page = board.matches(".canvas-stage > .canvas-page > .canvas-container")
   const alias = board
     .closest(".transclude")
@@ -37,23 +38,24 @@ function mount(board) {
     .split(/[|\s]+/)
   const interactive =
     page ||
+    preview !== null ||
     alias?.includes("interactive") ||
     (!alias?.includes("static") && board.dataset.enableInteraction !== "false")
   board.dataset.initialized = "true"
   board.dataset.interactive = String(interactive)
-  board.toggleAttribute("data-viewer-embed", !page)
+  board.toggleAttribute("data-viewer-embed", !page && !preview)
   const key = "glint:canvas:" + location.pathname
   const min = Number(board.dataset.minZoom) || 0.1
   const max = Number(board.dataset.maxZoom) || 5
   const width = parseFloat(viewport.style.width)
   const height = parseFloat(viewport.style.height)
-  const clamp = (value) => Math.min(max, Math.max(min, value))
+  const fitScale = () => 0.9 * Math.min(board.clientWidth / width, board.clientHeight / height, 1)
+  const clamp = (value) => {
+    const lower = preview ? Math.min(min, fitScale() || min) : min
+    return Math.min(max, Math.max(lower, value))
+  }
   const home = () => {
-    const scale = clamp(
-      0.9 *
-        Math.min(board.clientWidth / width, board.clientHeight / height, 1) *
-        (Number(board.dataset.initialZoom) || 1),
-    )
+    const scale = clamp(fitScale() * (preview ? 1 : Number(board.dataset.initialZoom) || 1))
     return [(board.clientWidth - width * scale) / 2, (board.clientHeight - height * scale) / 2, scale]
   }
   const events = new AbortController()
@@ -97,7 +99,7 @@ function mount(board) {
       board,
       bar,
       {
-        page,
+        page: page || preview !== null,
         root: board,
         surface: () => board,
         read: () => view,
@@ -150,13 +152,34 @@ function mount(board) {
       { signal },
     )
   }
-  window.addCleanup?.(() => {
+  const dispose = () => {
     events.abort()
     observer.disconnect()
     board.dataset.initialized = "false"
-  })
+  }
+  if (preview) {
+    preview.addEventListener("canvas-preview-remove", dispose, { once: true, signal })
+    document.addEventListener("nav", dispose, { once: true, signal, capture: true })
+  } else window.addCleanup?.(dispose)
 }
+// Search replaces the preview without triggering page navigation.
+const previews = new MutationObserver((records) => {
+  for (const { addedNodes, removedNodes } of records) {
+    for (const node of removedNodes) {
+      if (node.matches?.(".preview-inner")) node.dispatchEvent(new Event("canvas-preview-remove"))
+    }
+    for (const node of addedNodes) {
+      if (node.isConnected && node.matches?.(".preview-inner")) {
+        node.querySelectorAll(".canvas-container").forEach(mount)
+      }
+    }
+  }
+})
 for (const event of ["nav", "render"])
   document.addEventListener(event, () => {
+    previews.disconnect()
+    document.querySelectorAll(".search-space").forEach((panel) => {
+      previews.observe(panel, { childList: true, subtree: true })
+    })
     document.querySelectorAll(".canvas-container").forEach(mount)
   })
