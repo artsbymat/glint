@@ -21,7 +21,7 @@ const COMPONENT: &str = "{{{open}}}{{{content}}}{{{close}}}";
 pub(crate) fn names() -> BTreeSet<&'static str> {
     component_names()
         .into_iter()
-        .filter(|name| *name != "encrypted-pages")
+        .filter(|name| !matches!(*name, "encrypted-pages" | "slides"))
         .chain([
             "404",
             "canvas-controls",

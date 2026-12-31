@@ -24,6 +24,7 @@ pub(crate) fn component_names() -> BTreeSet<&'static str> {
     COMPONENT_SOURCES
         .iter()
         .filter_map(|(p, _)| p.split_once('/').map(|x| x.0))
+        .chain(["slides"])
         .collect()
 }
 pub(crate) fn check_name(s: &str) -> io::Result<()> {
@@ -237,7 +238,7 @@ pub(super) fn check_legacy_paths(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn style(root: &Path, path: &Path) -> io::Result<String> {
+pub(super) fn style(root: &Path, path: &Path) -> io::Result<String> {
     validate(root, path)?;
     let relative = path.strip_prefix(root).unwrap_or(path);
     if path.extension().is_some_and(|e| e == "scss") {
@@ -548,7 +549,7 @@ fn components(
     let mut early = false;
     let glint = super::super::pipeline::glint_design(cfg);
     let mut names = super::super::markup::names();
-    names.insert("encrypted-pages");
+    names.extend(["encrypted-pages", "slides"]);
     for name in names {
         let enabled = match name {
             "page-shell" | "404" => true,
@@ -580,7 +581,7 @@ fn components(
                 "Convert Sass syntax in components/{name} to native CSS and merge differences into components/{name}/style.css"
             )));
         }
-        if dir.join("style.css").is_file() {
+        if name != "slides" && dir.join("style.css").is_file() {
             extras.push(dir.join("style.css"));
         }
         if let Some(mut code) = read("script.js")? {

@@ -10,6 +10,7 @@ reading-order:
   - "[[Write Your First Notes]]"
   - "[[Plan a Trip with Canvas and Bases]]"
   - "[[Draw a Route with Excalidraw]]"
+  - "[[Present a Note]]"
   - "[[Configure Your Site]]"
   - "[[Change the Theme]]"
   - "[[Arrange the Layout]]"
@@ -39,7 +40,7 @@ Both routes produce the same kind of project, so you can start with the plugin a
 
 1. [[Write Your First Notes]] and connect them.
 2. [[Plan a Trip with Canvas and Bases]].
-3. [[Draw a Route with Excalidraw]].
+3. [[Draw a Route with Excalidraw]] or [[Present a Note]].
 4. [[Configure Your Site]]: title, footer, recent notes and comments.
 5. [[Change the Theme]].
 6. [[Arrange the Layout]].

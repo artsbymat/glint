@@ -96,6 +96,8 @@ plugins:
   enabled: true
 - source: canvas-page
   enabled: true
+- source: slides
+  enabled: true
 - source: content-page
   enabled: true
 - source: folder-page

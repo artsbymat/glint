@@ -876,6 +876,26 @@ pub(super) fn emit_resolved_resources(
         .get_mut(&res.component_css)
         .ok_or(io::ErrorKind::InvalidData)?
         .push(b'}');
+    if dynamic::plugin_enabled(config, "slides") {
+        let dir = root.join("components/slides");
+        // The component loader imports a local replacement as an ES module.
+        if !dir.join("script.js").is_file() {
+            let postscript = files
+                .get_mut(&res.postscript_js)
+                .ok_or(io::ErrorKind::InvalidData)?;
+            postscript.splice(..0, include_bytes!("assets/slides.js").iter().copied());
+        }
+        // Keep both sets of slide rules above the unlayered article typography.
+        let css = files
+            .get_mut(&res.component_css)
+            .ok_or(io::ErrorKind::InvalidData)?;
+        css.extend_from_slice(include_bytes!("assets/slides.css"));
+        let path = dir.join("style.css");
+        if path.is_file() {
+            local::validate(root, &path)?;
+            css.extend_from_slice(local::style(root, &path)?.as_bytes());
+        }
+    }
     // Normalize embedded resources after verifying the adopted sources.
     let mut renamed_resources = HashMap::new();
     for (path, bytes) in &mut files {

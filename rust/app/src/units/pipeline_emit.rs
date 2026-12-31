@@ -1234,6 +1234,15 @@ impl<'a> ListingScope<'a> {
     }
 }
 
+fn presentation_body<'a>(html: &'a str, slides: Option<&Value>) -> std::borrow::Cow<'a, str> {
+    if let Some(auto) = slides.and_then(Value::as_bool) {
+        return std::borrow::Cow::Owned(format!(
+            r#"<button type="button" data-glint-slides="{auto}" aria-haspopup="dialog"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 5 12 7-12 7z"/></svg><span>Start presentation</span></button>{html}"#
+        ));
+    }
+    std::borrow::Cow::Borrowed(html)
+}
+
 fn markdown_page_type(cfg: &PipelineConfig, slug: &str) -> &'static str {
     let scope = ListingScope::new(Some(cfg), slug, &cfg.locale);
     let local_slug = scope.local_slug(slug);
@@ -2396,8 +2405,13 @@ fn render_site_doc_html(
                 }
             }
         }
+        let content = if doc.encrypted || cfg.plugin_options("slides").is_none() {
+            std::borrow::Cow::Borrowed(doc.body_html.as_str())
+        } else {
+            presentation_body(&doc.body_html, doc.frontmatter.get("slides"))
+        };
         with_attr(
-            json!({"t": "article", "p": {"className": classes.join(" "), "dangerouslySetInnerHTML": {"__html": doc.body_html}}}),
+            json!({"t": "article", "p": {"className": classes.join(" "), "dangerouslySetInnerHTML": {"__html": content}}}),
             "content-page",
             "ContentPage",
         )
@@ -2992,6 +3006,17 @@ pub(crate) fn build_resolved(
     let mut kept_metas = Vec::new();
     let mut removed: HashMap<String, String> = HashMap::new();
     for mut meta in parsed_metas {
+        if cfg.plugin_options("slides").is_some()
+            && meta
+                .raw_frontmatter
+                .get("slides")
+                .is_some_and(|v| !v.is_boolean())
+        {
+            crate::terminal::warning(format_args!(
+                "{}: expected a boolean for slides, ignoring the property",
+                meta.relative_path
+            ));
+        }
         if let Some(reason) = excluded_by(cfg, &meta.frontmatter, &meta.relative_path, &[])? {
             // The metadata cache is populated before publication filters run.
             // Never serialize private frontmatter into a persistent snapshot.
@@ -3428,7 +3453,7 @@ pub(crate) fn build_resolved(
         && docs.iter().any(|d| d.encrypted && !d.toc.is_empty());
     if let Some(enc) = encryption {
         enc.finish(
-            cfg.encrypted_toc,
+            cfg,
             &mut docs,
             markdown_count,
             output_dir,

@@ -61,6 +61,7 @@ setup wizard can change `explicit-publish` based on your publishing choice.
 | `remove-draft` | Omitted | `publish` |
 | `search` | On | — |
 | `short-permalinks` | On | `idLength`, `optIn`, `prefix`, `property` |
+| `slides` | On | — |
 | `spacer` | On | — |
 | `syntax-highlighting` | On | `keepBackground`, `theme`, `tokenClassification` |
 | `table-of-contents` | On | `maxDepth`, `minDepth`, `minEntries`, `mobile`, `showByDefault` |

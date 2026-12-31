@@ -64,6 +64,9 @@ impl PropertyOptions {
         if crate::units::assets::dynamic::plugin_enabled(config, "reading-order") {
             excluded.insert(reading_order::PROPERTY.into());
         }
+        if crate::units::assets::dynamic::plugin_enabled(config, "slides") {
+            excluded.insert("slides".into());
+        }
         Ok(Self {
             include_all: flag("includeAll")?,
             included: names("includedProperties")?

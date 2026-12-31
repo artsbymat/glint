@@ -181,7 +181,7 @@ impl Encryption {
 
     pub(super) fn finish(
         self,
-        encrypted_toc: bool,
+        cfg: &PipelineConfig,
         docs: &mut [SiteDoc],
         markdown_count: usize,
         output: &Path,
@@ -224,12 +224,17 @@ impl Encryption {
                     hast_to_html(tree)
                 );
             }
-            if encrypted_toc && !doc.toc.is_empty() {
+            if cfg.encrypted_toc && !doc.toc.is_empty() {
                 doc.body_html.push_str(r#"<template data-private-toc>"#);
                 doc.body_html.push_str(&toc_items(&doc.toc));
                 doc.body_html.push_str("</template>");
             }
-            doc.body_html = self.locked_html(&doc.slug, &doc.body_html, true)?;
+            let content = super::presentation_body(
+                &doc.body_html,
+                cfg.plugin_options("slides")
+                    .and_then(|_| doc.frontmatter.get("slides")),
+            );
+            doc.body_html = self.locked_html(&doc.slug, &content, true)?;
             doc.hast = None;
             doc.bases_blocks.clear();
             if doc.unlisted && doc.frontmatter.get("stealth") != Some(&Value::Bool(true)) {

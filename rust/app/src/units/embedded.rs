@@ -10,6 +10,9 @@ pub(crate) fn glint_default(key: &str) -> Option<&'static str> {
 }
 
 pub(crate) fn component_source(glint: bool, key: &str) -> Option<&'static [u8]> {
+    if key == "slides/script.js" {
+        return Some(include_bytes!("assets/slides.js"));
+    }
     if glint && let Some(bytes) = lookup(GLINT_DEFAULTS, &format!("components/{key}")) {
         return Some(bytes);
     }
