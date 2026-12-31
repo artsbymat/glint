@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v0.1.16 · Slides, plugin configuration and native CSS
+
+- Added the built-in Slides plugin for Markdown presentations, with themed
+  controls, progress, transitions and component overrides for CSS and JavaScript.
+
 - `glint info` and the `activePlugins` array in `glint info --json` now use
   the same short built-in names as the configuration. Local plugin names
   keep their `./plugins/` prefix.
