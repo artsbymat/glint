@@ -795,6 +795,7 @@ fn glint_builds_bases_map_view_standalone_and_embed() {
     build_project_end_to_end(&spec, &out, None).unwrap();
 
     let base_page = fs::read_to_string(out.join("places.base.html")).unwrap();
+    assert!(base_page.contains(r#"class="bases-page popover-hint""#));
     assert!(base_page.contains(r#"data-view-type="map""#));
     assert!(base_page.contains(r#"data-frame="canvas""#));
     assert!(base_page.contains(r#"class="canvas-sidebar-toggle""#));

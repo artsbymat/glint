@@ -480,7 +480,7 @@ async function initMapElement(mapEl) {
       })
     : null;
   observer?.observe(mapEl);
-  window.addCleanup?.(() => {
+  const dispose = () => {
     observer?.disconnect();
     document.removeEventListener("themechange", onThemeChange);
     closeActivePopovers();
@@ -490,8 +490,11 @@ async function initMapElement(mapEl) {
       // Ignore teardown errors.
     }
     mapEl._glintMap = null;
-    if (mapEl.isConnected) delete mapEl.dataset.mapState;
-  });
+    delete mapEl.dataset.mapState;
+  };
+  const preview = mapEl.closest(".preview-inner");
+  if (preview) preview.addEventListener("glint:preview-remove", dispose, { once: true });
+  else window.addCleanup?.(dispose);
 }
 
 function initActiveMaps(root = document) {
@@ -543,6 +546,10 @@ function watchOverflow() {
 document.addEventListener("scroll", (event) => {
   if (event.target instanceof Element && event.target.matches(scrollAreas)) markOverflow(event.target);
 }, true);
+document.addEventListener("glint:preview-add", ({ target }) => {
+  initActiveMaps(target);
+  watchOverflow();
+});
 document.addEventListener("nav", watchOverflow);
 document.addEventListener("render", watchOverflow);
 watchOverflow();

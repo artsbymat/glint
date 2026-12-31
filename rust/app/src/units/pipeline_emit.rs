@@ -2351,7 +2351,12 @@ fn render_site_doc_html(
                 "CanvasBody",
             )
         } else {
-            ("div", "bases-page", "bases-page", "BasesBody")
+            let class = if doc.encrypted {
+                "bases-page"
+            } else {
+                "bases-page popover-hint"
+            };
+            ("div", class, "bases-page", "BasesBody")
         };
         let mut vnode = json!({"t":tag,"p":{"className":class,"dangerouslySetInnerHTML":{"__html":doc.body_html}}});
         if bases {

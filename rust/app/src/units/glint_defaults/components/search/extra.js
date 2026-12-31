@@ -15,9 +15,19 @@ document.addEventListener("nav", () => {
 });
 
 const previewObserver = new MutationObserver((records) => {
-  for (const { target: panel, addedNodes } of records) {
+  for (const { target: panel, addedNodes, removedNodes } of records) {
+    for (const node of removedNodes) {
+      if (node instanceof HTMLElement && node.matches(".preview-inner")) {
+        node.dispatchEvent(new Event("glint:preview-remove"));
+      }
+    }
     for (const preview of addedNodes) {
       if (!(preview instanceof HTMLElement) || !preview.matches(".preview-inner")) continue;
+      if (preview.querySelector(".glint-bases")) {
+        // A standalone map normally fills its canvas. Use its inline dimensions here.
+        preview.querySelector(".bases-page[data-glint-base-map]")?.removeAttribute("data-glint-base-map");
+        preview.dispatchEvent(new Event("glint:preview-add", { bubbles: true }));
+      }
       const originalScroll = panel.scrollTop;
       // Search queues its own scroll in the same frame before the observer runs.
       requestAnimationFrame(() => {
