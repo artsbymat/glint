@@ -3604,6 +3604,28 @@ pub(crate) fn build_resolved(
                 .filter(|d| !index.listings.contains_key(d.slug.as_str()))
                 .count()
         };
+    // Record the rendered type before releasing the listings and article HTML.
+    let search_types: Vec<_> = docs
+        .iter()
+        .map(|doc| {
+            if doc.encrypted || doc.unlisted {
+                return None;
+            }
+            let scope = ListingScope::new(Some(cfg), &doc.slug, &cfg.locale);
+            if doc.body_html.starts_with(excalidraw::START) {
+                Some("Excalidraw")
+            } else if doc.is_folder_or_tag_virtual || index.listings.contains_key(doc.slug.as_str())
+            {
+                (!is_tag_route(scope.local_slug(&doc.slug))).then_some("Folder")
+            } else if cfg.plugin_options("slides").is_some()
+                && doc.frontmatter.get("slides").is_some_and(Value::is_boolean)
+            {
+                Some("Slides")
+            } else {
+                None
+            }
+        })
+        .collect();
     drop(index);
     // Published raster files by address, for drawings that show them.
     let mut pictures = HashMap::new();
@@ -3790,6 +3812,9 @@ pub(crate) fn build_resolved(
             .to_string(),
         ))?;
         if !row.is_null() {
+            if let Some(kind) = search_types[idx] {
+                row["searchType"] = json!(kind);
+            }
             if let Some(short) = &doc.short_link {
                 row["shortPermalink"] = json!(short);
             }

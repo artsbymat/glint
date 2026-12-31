@@ -36,25 +36,3 @@ article video {
   height: 100%;
   border: 0;
 }
-
-.search .result-card[id$=".base" i] > .card-title::after {
-  content: "Bases";
-}
-
-.search .result-card[id$=".canvas" i] > .card-title::after {
-  content: "Canvas";
-}
-
-.search .result-card:is([id$=".base" i], [id$=".canvas" i]) > .card-title::after {
-  display: inline-block;
-  vertical-align: middle;
-  margin-inline-start: 0.6em;
-  padding: 0.1em 0.55em;
-  border: 1px solid var(--color-border);
-  border-radius: 0.4em;
-  background: color-mix(in srgb, currentColor 8%, transparent);
-  color: var(--color-text-muted, currentColor);
-  font-size: 0.7em;
-  font-weight: 600;
-  line-height: 1.4;
-}

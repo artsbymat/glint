@@ -3,14 +3,18 @@ const explorerObserver = new MutationObserver(updateExplorerItems);
 function updateExplorerItems() {
   markCurrentFolder();
 
-  const pages = document.querySelectorAll(
-    '.explorer-ul .nav-file-title:is([data-path$=".canvas" i], [data-path$=".base" i])',
-  );
-  for (const page of pages) {
+  for (const page of document.querySelectorAll(".explorer-ul .nav-file-title[data-path]")) {
     if (page.querySelector(".explorer-page-type")) continue;
+    const path = page.dataset.path.toLowerCase();
+    let type;
+    if (path.endsWith(".canvas")) type = "Canvas";
+    else if (path.endsWith(".base")) type = "Bases";
+    else if (/\.excalidraw(?:\.md)?$/.test(path)) type = "Excalidraw";
+    else continue;
+
     const badge = document.createElement("span");
     badge.className = "explorer-page-type";
-    badge.textContent = page.dataset.path.toLowerCase().endsWith(".canvas") ? "Canvas" : "Bases";
+    badge.textContent = type;
     page.append(badge);
   }
 }

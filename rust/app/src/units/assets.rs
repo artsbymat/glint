@@ -792,6 +792,16 @@ pub(super) fn emit_resolved_resources(
             .ok_or(io::ErrorKind::InvalidData)?
             .extend_from_slice(include_bytes!("assets/mobile-toc.js"));
     }
+    if dynamic::plugin_enabled(config, "search") {
+        files
+            .get_mut(&res.component_css)
+            .ok_or(io::ErrorKind::InvalidData)?
+            .extend_from_slice(include_bytes!("assets/search-results.css"));
+        files
+            .get_mut(&res.postscript_js)
+            .ok_or(io::ErrorKind::InvalidData)?
+            .extend_from_slice(include_bytes!("assets/search-results.js"));
+    }
     let canvas = dynamic::plugin_enabled(config, "canvas-page");
     let drawings = dynamic::plugin_enabled(config, "obsidian-plugin-excalidraw");
     let viewer_import = if canvas || drawings {

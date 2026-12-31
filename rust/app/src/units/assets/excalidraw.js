@@ -111,8 +111,9 @@ if (!customElements.get("glint-drawing")) {
         }
       })
       // Popovers show the fitted SVG without a second live viewer.
-      if (this.dataset.mode === "static" || this.closest(".popover")) return
+      if (this.dataset.mode === "static" || this.closest(".popover:not(.search-preview)")) return
       const page = this.dataset.mode === "page"
+      const preview = Boolean(this.closest(".preview-inner"))
       const initial = svg.getAttribute("viewBox").split(" ").map(Number)
       const key = "glint:camera:" + location.pathname
       const styles = svg.style.cssText
@@ -284,7 +285,7 @@ if (!customElements.get("glint-drawing")) {
         svg.style.cssText = styles
         if (full || page) {
           svg.style.width = "100%"
-          svg.style.height = "100vh"
+          svg.style.height = preview && !full ? "100%" : "100vh"
           svg.style.maxHeight = "100vh"
         }
         activate(full || page || this.contains(document.activeElement))
@@ -337,7 +338,7 @@ if (!customElements.get("glint-drawing")) {
         view = next
         svg.setAttribute("viewBox", view.join(" "))
         tools?.update()
-        if (page && slide === null) try { sessionStorage.setItem(key, JSON.stringify(view)) } catch {}
+        if (page && !preview && slide === null) try { sessionStorage.setItem(key, JSON.stringify(view)) } catch {}
       }
       let frame
       const move = next => {
@@ -451,7 +452,7 @@ if (!customElements.get("glint-drawing")) {
         const group = kind?.toLowerCase() === "group" && item.dataset.group
         return group ? items.filter(other => other.dataset.group === group) : [item]
       }
-      if (page) {
+      if (page && !preview) {
         const follow = () => {
           const nodes = target(location.hash)
           if (nodes) show(nodes)
