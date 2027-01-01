@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v0.1.17 · Slides, search previews and mobile navigation
+
+- Fixed Slides spacing for double-digit list numbers and scaled callout icons
+  and checkboxes with the presentation text.
+- Added content-specific search previews, keyboard hints, and Explorer badges,
+  including interactive Canvas and Bases previews.
+- Made the mobile table of contents collapsible and gave the title more room
+  on screens narrower than 360 pixels.
+
 ## v0.1.16 · Slides, plugin configuration and native CSS
 
 - Added the built-in Slides plugin for Markdown presentations, with themed
