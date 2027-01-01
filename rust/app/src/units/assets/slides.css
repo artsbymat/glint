@@ -98,8 +98,35 @@ dialog.glint-slides[open] {
   margin: 0 auto;
   text-align: start;
 }
-.glint-slides .markdown-preview-view :is(ul,ol) { padding-inline-start: 1.3em; }
+.glint-slides .markdown-preview-view ul { padding-inline-start: 1.3em; }
+.glint-slides .markdown-preview-view ol { padding-inline-start: 2.25em; }
 .glint-slides :is(pre,blockquote,.callout) { text-align: start; }
+.glint-slides .callout-title {
+  --icon-size: 1em;
+  gap: .35em;
+}
+.glint-slides .callout-title :is(.callout-icon, .fold-callout-icon) {
+  padding: 0;
+  margin-block-start: calc((1lh - var(--icon-size)) / 2);
+}
+.glint-slides .markdown-preview-view input.task-list-item-checkbox {
+  font: inherit;
+  width: .85em;
+  height: .85em;
+  margin: 0;
+  margin-inline-start: -1.15em;
+  transform: none;
+  border-radius: .15em;
+  vertical-align: -.06em;
+}
+.glint-slides input.task-list-item-checkbox:checked::after {
+  left: 50%;
+  top: 45%;
+  width: .2em;
+  height: .42em;
+  border-width: 0 .09em .09em 0;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
 .glint-slides img, .glint-slides video {
   max-width: 100%;
   max-height: 65dvh;

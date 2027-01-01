@@ -1,9 +1,10 @@
-// Serve fixtures/slides with docs/glint.config.yaml and pass the site URL.
+// Serve fixtures/slides with docs/glint.config.yaml and pass the site URL and optional browser name.
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
+import { chromium, firefox, webkit } from "playwright";
 
 const base = new URL(process.argv[2]);
-const browser = await chromium.launch();
+const engine = { chromium, firefox, webkit }[process.argv[3] ?? "chromium"];
+const browser = await engine.launch();
 try {
   const backgrounds = new Set();
   for (const width of [1280, 390]) {
@@ -104,12 +105,85 @@ try {
     }
     const viewport = dialog.locator(".markdown-preview-view");
     assert(await viewport.evaluate(node => {
+      const tenth = node.querySelector("ol > li:nth-child(10)");
+      const context = document.createElement("canvas").getContext("2d");
+      context.font = getComputedStyle(tenth).font;
+      const space = tenth.getBoundingClientRect().left - node.getBoundingClientRect().left;
+      if (space < context.measureText("10. ").width) return false;
       node.scrollTop = node.scrollHeight;
       return node.lastElementChild.getBoundingClientRect().bottom <= node.getBoundingClientRect().bottom + 1;
     }));
+    await page.keyboard.press("ArrowRight");
+    const tasks = dialog.getByRole("checkbox");
+    assert.equal(await tasks.nth(0).isChecked(), true);
+    assert.equal(await tasks.nth(1).isChecked(), false);
+    for (const item of [tasks.first(), dialog.locator(".callout-icon")]) {
+      assert(await item.evaluate(node => {
+        const font = parseFloat(getComputedStyle(node.parentElement).fontSize);
+        const box = node.getBoundingClientRect();
+        return box.width >= .8 * font && box.height >= .8 * font;
+      }));
+    }
+    assert(await tasks.nth(1).evaluate(input =>
+      getComputedStyle(input.closest("li")).textDecorationLine === "none"));
+    await tasks.nth(1).click();
+    assert(await tasks.nth(1).isChecked());
+    await page.keyboard.press("Escape");
+    const article = page.locator("article > .markdown-preview-view");
+    assert(await article.getByRole("checkbox").nth(1).isChecked());
+    await start.click();
+    assert.equal(await dialog.locator("output").innerText(), "1 / 4");
+    await page.keyboard.press("Alt+ArrowRight");
+    assert.equal(await dialog.locator("output").innerText(), "1 / 4");
+    for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowRight");
+    assert.equal(await dialog.locator("output").innerText(), "4 / 4");
+    assert(await tasks.nth(1).isChecked());
     await page.close();
   }
   assert.equal(backgrounds.size, 2);
+  for (const colorScheme of ["light", "dark"]) {
+    const page = await browser.newPage({ colorScheme, hasTouch: true, reducedMotion: "reduce" });
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.route("**/*", route => new URL(route.request().url()).origin === base.origin
+      ? route.continue() : route.abort());
+    await page.goto(new URL("layout", base).href);
+    const dialog = page.locator("dialog.glint-slides[open]");
+    const view = dialog.locator(".markdown-preview-view");
+    const next = dialog.getByLabel("Next slide");
+    const previous = dialog.getByLabel("Previous slide");
+    await dialog.waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    assert(await next.evaluate(button => button.getBoundingClientRect().width >= 44));
+    for (const [width, height] of [[320, 568], [844, 390], [768, 1024], [1366, 768], [1920, 960], [2560, 1440]]) {
+      await page.setViewportSize({ width, height });
+      const label = engine.name() + " " + colorScheme + " " + width;
+      await page.keyboard.press("ArrowLeft");
+      assert(await previous.isDisabled(), label);
+      for (let index = 0; index < 4; index++) {
+        if (index) await next.tap();
+        assert.equal(await dialog.locator("output").innerText(), (index + 1) + " / 4", label);
+        const bounds = await view.boundingBox();
+        const close = await dialog.getByLabel("Close presentation").boundingBox();
+        const controls = await dialog.locator(".slide-controls").boundingBox();
+        assert(close.y + close.height <= bounds.y + 1, label + " close");
+        assert(bounds.y + bounds.height <= controls.y + 1, label + " controls");
+        assert(await view.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.scrollTop === 0),
+          label + " overflow on slide " + (index + 1));
+        if (index === 2) await view.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      }
+      assert(await next.isDisabled(), label);
+      await page.keyboard.press("ArrowRight");
+      await previous.tap();
+      assert.equal(await view.evaluate(el => el.scrollTop), 0, label);
+      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("ArrowLeft");
+      assert(await previous.isDisabled(), label);
+    }
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
 } finally {
   await browser.close();
 }
