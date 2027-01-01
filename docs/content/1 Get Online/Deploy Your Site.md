@@ -1,5 +1,5 @@
 ---
-description: Put a Glint project online with GitHub Pages, Cloudflare Workers or Pages, Netlify, Vercel or your own server.
+description: Put a Glint project online with GitHub Pages, GitLab Pages, Cloudflare Workers or Pages, Netlify, Vercel or your own server.
 aliases:
   - start/publishing-online
   - customize/incremental-builds
@@ -98,6 +98,30 @@ git push -u origin main
 Open the **Actions** tab and wait for the green check. The site is at `https://<your-name>.github.io/travel-notes/`. The workflow passes that address to Glint, so you do not need to set it yourself.
 
 From now on, publishing is a commit and a push.
+
+## GitLab Pages
+
+Save this as `.gitlab-ci.yml` next to `glint.config.yaml`. The job uses the x86-64 Linux release from the [build script](#1-add-the-build-script) and publishes `public/` on pushes to the default branch. This configuration uses GitLab 17.10 or later.
+
+```yaml title=".gitlab-ci.yml"
+publish-glint:
+  stage: deploy
+  image: debian:bookworm-slim
+  before_script:
+    - apt-get update && apt-get install -y --no-install-recommends ca-certificates curl
+  script:
+    - 'export GLINT_BASE_URL="${GLINT_BASE_URL:-${CI_PAGES_URL:?Enable GitLab Pages or set GLINT_BASE_URL}}"'
+    - bash scripts/build-site.sh -o public
+    - test -s public/index.html
+  pages:
+    publish: public
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+```
+
+Commit the CI configuration and build script, then push to your GitLab project's default branch. Once the pipeline succeeds, open **Deploy > Pages** to find the site URL.
+
+Glint uses GitLab's `CI_PAGES_URL`, including any project subpath. To use a custom domain, set `GLINT_BASE_URL` to the public site address under **Settings > CI/CD > Variables**, then push again to rebuild. See the [GitLab Pages documentation](https://docs.gitlab.com/user/project/pages/).
 
 ## Cloudflare Workers
 

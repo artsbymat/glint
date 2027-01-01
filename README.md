@@ -67,7 +67,8 @@ light and dark colors and local overrides.
 
 Run `glint build --cache-dir .glint-cache` to reuse a prior build across CLI
 invocations. The output is a complete deploy directory. See the
-[deploy guide](docs/content/1%20Get%20Online/Deploy%20Your%20Site.md) for a GitHub Actions setup.
+[deploy guide](docs/content/1%20Get%20Online/Deploy%20Your%20Site.md) for GitHub Pages,
+[GitLab Pages](docs/content/1%20Get%20Online/Deploy%20Your%20Site.md#gitlab-pages), and other hosts.
 
 ## Publish translations
 
